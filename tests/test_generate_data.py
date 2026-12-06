@@ -702,3 +702,28 @@ def test_checkpoint_loader_tolerates_corrupt_file(tmp_path):
 
     assert state.rejected == {}
     assert state.batches_completed == 0
+
+
+def test_num_ctx_cli_overrides_teacher(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_generate(*args, **kwargs):
+        captured.update(kwargs)
+        return gd.GenerationSummary(1, 0, 0, 0)
+
+    monkeypatch.setattr(gd, "generate_dataset", fake_generate)
+
+    code = gd.main(
+        ["--mock", "--out", str(tmp_path / "raw.jsonl"), "--count", "1",
+         "--num-ctx", "512"]
+    )
+
+    assert code == 0
+    assert captured["num_ctx"] == 512
+
+
+def test_num_ctx_must_be_positive(tmp_path):
+    with pytest.raises(SystemExit):
+        gd.main(
+            ["--mock", "--out", str(tmp_path / "raw.jsonl"), "--num-ctx", "0"]
+        )

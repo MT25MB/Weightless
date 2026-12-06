@@ -81,7 +81,18 @@ ollama pull qwen3.8:27b
 python scripts/run_pipeline.py --work-dir D:\weightless\runs\full --count 500
 ```
 
-`configs/teacher.yaml` defaults to `qwen3.8:27b` at `http://localhost:11434/v1`, with `num_ctx: 2048`, `temperature: 0.2`, a checkpoint sidecar every 25 rows, think-block stripping, and storage directories you can point at a fast SSD. Flags (`--endpoint`, `--model`, `--seed`, `--out`, `--teacher-config`) override it. Add `--dry-run` to print the resolved settings without writing anything.
+`configs/teacher.yaml` defaults to `qwen3.8:27b` at `http://localhost:11434/v1`, with `num_ctx: 2048`, `temperature: 0.2`, a checkpoint sidecar every 25 rows, think-block stripping, and storage directories you can point at a fast SSD. Flags (`--endpoint`, `--model`, `--seed`, `--num-ctx`, `--out`, `--teacher-config`) override it. Add `--dry-run` to print the resolved settings without writing anything.
+
+On PowerShell (Windows or `pwsh` on Linux/WSL), `scripts/run_ollama.ps1` wraps the local teacher checks and the generation/evaluation commands:
+
+```powershell
+./scripts/run_ollama.ps1 -Action check      # is Ollama up with qwen3.8:27b?
+./scripts/run_ollama.ps1 -Action serve      # start Ollama and pull the model if needed
+./scripts/run_ollama.ps1 -Action generate -Count 50 -Out data/raw/cli_helper.jsonl
+./scripts/run_ollama.ps1 -Action generate -Mock -Out data/raw/mock.jsonl
+```
+
+If Windows blocks the script, run it as `powershell -ExecutionPolicy Bypass -File scripts/run_ollama.ps1 -Action check`.
 
 One prompt through the runner:
 
@@ -159,6 +170,7 @@ scripts/build_dataset.py       filters tasks and writes train/val splits
 scripts/check_quality.py       release gate: pytest, references, artifact hygiene
 scripts/sync_site.py           syncs report JSON into the site data
 scripts/build_release_manifest.py  records release identity and metadata checksums
+scripts/run_ollama.ps1         PowerShell: check/serve Ollama, run generation or eval
 runtime/runner.py              single-prompt inference runner
 docs/                          static project site (GitHub Pages ready)
 docs/data/                     site data (benchmark payload and task examples)

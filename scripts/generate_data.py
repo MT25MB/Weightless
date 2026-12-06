@@ -971,6 +971,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--seed", type=int, default=None, help="override teacher.yaml seed")
     parser.add_argument(
+        "--num-ctx",
+        type=int,
+        default=None,
+        help="override teacher.yaml context window (default: 2048)",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=None,
@@ -1006,6 +1012,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--paraphrases must be >= 0")
     if args.hard_prompts < 0:
         parser.error("--hard-prompts must be >= 0")
+    if args.num_ctx is not None and args.num_ctx < 1:
+        parser.error("--num-ctx must be >= 1")
     if args.batch_size < 0:
         parser.error("--batch-size must be >= 0")
     for path in args.mine_failures:
@@ -1037,7 +1045,7 @@ def main(argv: list[str] | None = None) -> int:
         mock=args.mock,
         dry_run=args.dry_run,
         checkpoint_every=teacher.checkpoint_every,
-        num_ctx=teacher.num_ctx,
+        num_ctx=args.num_ctx if args.num_ctx is not None else teacher.num_ctx,
         temperature=teacher.temperature,
         max_tokens=teacher.max_tokens,
         timeout=timeout,
