@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -1050,3 +1051,55 @@ def test_mock_multi_sample_is_deterministic(tmp_path, config):
 def test_sample_flags_are_validated(tmp_path, extra):
     with pytest.raises(SystemExit):
         gd.main(["--mock", "--out", str(tmp_path / "raw.jsonl"), *extra])
+
+
+def test_all_tasks_batch_writes_one_file_per_task(tmp_path, capsys):
+    out = tmp_path / "raw"
+
+    code = gd.main(
+        ["--mock", "--all-tasks", "--out", str(out), "--count", "2", "--no-precheck"]
+    )
+
+    assert code == 0
+    printed = capsys.readouterr().out
+    for task_id in ("cli_helper_v1", "json_formatter_v1", "regex_builder_v1"):
+        path = out / f"{task_id}.jsonl"
+        assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+        assert path.with_name(path.name + ".checkpoint.json").is_file()
+        assert f"task={task_id}" in printed
+
+
+def test_all_tasks_batch_resumes_without_duplicates(tmp_path, capsys):
+    out = tmp_path / "raw"
+    args = [
+        "--mock", "--all-tasks", "--out", str(out),
+        "--count", "2", "--no-precheck",
+    ]
+
+    assert gd.main(args) == 0
+    capsys.readouterr()
+    assert gd.main(args) == 0
+
+    printed = capsys.readouterr().out
+    assert printed.count("already_present=2") == 3
+    for task_id in ("cli_helper_v1", "json_formatter_v1", "regex_builder_v1"):
+        path = out / f"{task_id}.jsonl"
+        assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_all_tasks_rejects_mining(tmp_path):
+    with pytest.raises(SystemExit):
+        gd.main(
+            ["--mock", "--all-tasks", "--out", str(tmp_path / "raw"),
+             "--mine-failures", str(tmp_path / "rejected.jsonl")]
+        )
+
+
+def test_request_completion_hints_when_teacher_is_down(monkeypatch):
+    def boom(*args, **kwargs):
+        raise urllib.error.URLError(ConnectionRefusedError("refused"))
+
+    monkeypatch.setattr(gd.urllib.request, "urlopen", boom)
+
+    with pytest.raises(gd.GenerationError, match="local teacher"):
+        gd.request_completion("http://localhost:11434/api/chat", {})

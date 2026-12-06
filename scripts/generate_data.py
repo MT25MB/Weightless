@@ -45,6 +45,11 @@ DEFAULT_ENDPOINT = "http://localhost:11434"
 DEFAULT_MODEL = "local-teacher"
 DEFAULT_COUNT = 10
 DEFAULT_SEED = 42
+ALL_TASK_CONFIGS = (
+    REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml",
+    REPO_ROOT / "configs" / "tasks" / "json_formatter.yaml",
+    REPO_ROOT / "configs" / "tasks" / "regex_builder.yaml",
+)
 MAX_ATTEMPTS = 3
 BACKOFF_BASE_SECONDS = 0.25
 DEFAULT_TIMEOUT = 120.0  # a 32B teacher on first token can be slow on CPU offload
@@ -576,7 +581,10 @@ def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT
             raise RateLimitError(f"HTTP {exc.code} from {url}", retry_after) from exc
         raise GenerationError(f"HTTP {exc.code} from {url}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise GenerationError(f"network error from {url}: {exc}") from exc
+        raise GenerationError(
+            f"network error from {url}: {exc} "
+            "(is the local teacher running? try --mock for an offline run)"
+        ) from exc
     try:
         data = json.loads(body)
     except json.JSONDecodeError as exc:
@@ -1032,6 +1040,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", default=None, help="override teacher.yaml model")
     parser.add_argument("--teacher-config", type=Path, default=DEFAULT_TEACHER_CONFIG_PATH, help="local teacher YAML")
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH, help="task YAML")
+    parser.add_argument(
+        "--all-tasks",
+        action="store_true",
+        help="run cli_helper, json_formatter and regex_builder in one seeded batch",
+    )
     parser.add_argument("--out", type=Path, help="JSONL file to append generated rows to (default: <datasets_dir>/raw/<task_id>.jsonl)")
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="total number of prompts requested")
     parser.add_argument(
@@ -1150,19 +1163,21 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--samples must be >= 1")
     if not 0 < args.consistency_threshold <= 1:
         parser.error("--consistency-threshold must be in (0, 1]")
+    if args.all_tasks:
+        if args.mine_failures:
+            parser.error("--all-tasks cannot be combined with --mine-failures")
+        if args.out is not None and args.out.suffix:
+            parser.error("--all-tasks needs --out to be a directory (or omit --out)")
     for path in args.mine_failures:
         if not path.is_file():
             parser.error(f"failure file not found: {path}")
-    config = load_task_config(args.task_config)
+    configs = (
+        [load_task_config(path) for path in ALL_TASK_CONFIGS]
+        if args.all_tasks
+        else [load_task_config(args.task_config)]
+    )
     teacher = load_teacher_config(args.teacher_config)
     settings = resolve_settings(args, teacher)
-    out_path = args.out
-    if out_path is None and not args.dry_run:
-        out_path = (
-            resolve_storage_path(teacher.storage.datasets_dir)
-            / "raw"
-            / f"{config.task_id}.jsonl"
-        )
 
     think_strip = teacher.think_strip if args.think_strip is None else args.think_strip
     enable_thinking = (
@@ -1171,34 +1186,71 @@ def main(argv: list[str] | None = None) -> int:
     timeout = args.timeout if args.timeout is not None else teacher.timeout_sec
     num_ctx = args.num_ctx if args.num_ctx is not None else teacher.num_ctx
 
-    summary = generate_dataset(
-        config,
-        out_path=out_path,
-        count=args.count,
-        seed=settings.seed,
-        endpoint=settings.endpoint,
-        model=settings.model,
-        mock=args.mock,
-        dry_run=args.dry_run,
-        checkpoint_every=teacher.checkpoint_every,
-        num_ctx=num_ctx,
-        temperature=teacher.temperature,
-        top_p=teacher.top_p,
-        top_k=teacher.top_k,
-        presence_penalty=teacher.presence_penalty,
-        max_tokens=teacher.max_tokens,
-        timeout=timeout,
-        think_strip=think_strip,
-        enable_thinking=enable_thinking,
-        paraphrases=args.paraphrases,
-        hard_prompts=args.hard_prompts,
-        batch_size=args.batch_size,
-        precheck=args.precheck,
-        retry_rejected=args.retry_rejected,
-        samples=args.samples,
-        consistency_threshold=args.consistency_threshold,
-        extra_seeds=args.seed_prompt,
+    print(
+        f"teacher: endpoint={settings.endpoint} model={settings.model} "
+        f"seed={settings.seed} num_ctx={num_ctx} "
+        f"temperature={teacher.temperature} checkpoint_every={teacher.checkpoint_every} "
+        f"enable_thinking={enable_thinking} think_strip={think_strip}"
     )
+
+    generation_kwargs = {
+        "count": args.count,
+        "seed": settings.seed,
+        "endpoint": settings.endpoint,
+        "model": settings.model,
+        "mock": args.mock,
+        "dry_run": args.dry_run,
+        "checkpoint_every": teacher.checkpoint_every,
+        "num_ctx": num_ctx,
+        "temperature": teacher.temperature,
+        "top_p": teacher.top_p,
+        "top_k": teacher.top_k,
+        "presence_penalty": teacher.presence_penalty,
+        "max_tokens": teacher.max_tokens,
+        "timeout": timeout,
+        "think_strip": think_strip,
+        "enable_thinking": enable_thinking,
+        "paraphrases": args.paraphrases,
+        "hard_prompts": args.hard_prompts,
+        "batch_size": args.batch_size,
+        "precheck": args.precheck,
+        "retry_rejected": args.retry_rejected,
+        "samples": args.samples,
+        "consistency_threshold": args.consistency_threshold,
+        "extra_seeds": args.seed_prompt,
+    }
+
+    out_path: Path | None
+    if args.all_tasks:
+        exit_code = 0
+        for config in configs:
+            if args.out is not None:
+                out_path = args.out / f"{config.task_id}.jsonl"
+            else:
+                out_path = (
+                    resolve_storage_path(teacher.storage.datasets_dir)
+                    / "raw"
+                    / f"{config.task_id}.jsonl"
+                )
+            summary = generate_dataset(config, out_path=out_path, **generation_kwargs)
+            print(f"out[{config.task_id}]={out_path}")
+            print(summary.summary_text())
+            if summary.failed:
+                exit_code = 1
+        if args.dry_run:
+            print("[dry-run] no rows written")
+        return exit_code
+
+    config = configs[0]
+    out_path = args.out
+    if out_path is None and not args.dry_run:
+        out_path = (
+            resolve_storage_path(teacher.storage.datasets_dir)
+            / "raw"
+            / f"{config.task_id}.jsonl"
+        )
+
+    summary = generate_dataset(config, out_path=out_path, **generation_kwargs)
     if args.dry_run:
         print("[dry-run] no rows written")
 
@@ -1236,13 +1288,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"examples={len(training)} test_cases={len(tests)}"
             )
 
-    print(
-        f"teacher: endpoint={settings.endpoint} model={settings.model} "
-        f"seed={settings.seed} num_ctx={teacher.num_ctx} "
-        f"temperature={teacher.temperature} checkpoint_every={teacher.checkpoint_every} "
-        f"enable_thinking={teacher.enable_thinking} think_strip={teacher.think_strip} "
-        f"out={out_path}"
-    )
+    print(f"out={out_path}")
     print(summary.summary_text())
     return 0 if summary.failed == 0 else 1
 
