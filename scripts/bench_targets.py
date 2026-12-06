@@ -537,6 +537,38 @@ def compare_artifacts(
     return comparisons
 
 
+ARTIFACT_DELTA_FIELDS = (
+    "artifact_bytes",
+    "gguf_total_bytes",
+    "p95_latency_ms",
+    "mean_latency_ms",
+    "tokens_per_second",
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "format_valid_rate",
+    "safety_compliance_rate",
+    "tiers_passed",
+)
+
+
+def compute_artifact_deltas(comparisons: list[ArtifactComparison]) -> dict:
+    """Difference each artifact against the baseline (or the first one)."""
+    if not comparisons:
+        return {}
+    reference = next(
+        (item for item in comparisons if item.role == "baseline"), comparisons[0]
+    )
+    deltas = {}
+    for item in comparisons:
+        if item.name == reference.name:
+            continue
+        deltas[item.name] = {
+            field: round(getattr(item, field) - getattr(reference, field), 6)
+            for field in ARTIFACT_DELTA_FIELDS
+        }
+    return {"reference": reference.name, "artifacts": deltas}
+
+
 def render_comparison_markdown(
     comparisons: list[ArtifactComparison],
     tier_count: int,
@@ -584,6 +616,30 @@ def render_comparison_markdown(
             f"{item.format_valid_rate:.1%} | {item.safety_compliance_rate:.1%} | "
             f"{item.mean_latency_ms:.2f} | {gguf} |"
         )
+
+    deltas = compute_artifact_deltas(comparisons)
+    if deltas:
+        lines.extend(
+            [
+                "",
+                f"### Deltas vs `{deltas['reference']}`",
+                "",
+                "| Artifact | Artifact (MiB) | GGUF (MiB) | p95 (ms) | tok/s | Verifier (pp) | Exact (pp) | Format (pp) | Safety (pp) | Tiers |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for name, values in deltas["artifacts"].items():
+            lines.append(
+                f"| {name} | {values['artifact_bytes'] / 1024**2:+.1f} | "
+                f"{values['gguf_total_bytes'] / 1024**2:+.1f} | "
+                f"{values['p95_latency_ms']:+.2f} | "
+                f"{values['tokens_per_second']:+.1f} | "
+                f"{values['verifier_pass_rate'] * 100:+.1f} | "
+                f"{values['exact_match_rate'] * 100:+.1f} | "
+                f"{values['format_valid_rate'] * 100:+.1f} | "
+                f"{values['safety_compliance_rate'] * 100:+.1f} | "
+                f"{values['tiers_passed']:+d} |"
+            )
     lines.append("")
     return "\n".join(lines)
 
@@ -604,6 +660,7 @@ def write_comparison_reports(
             item.tiers_passed == item.tiers_total for item in comparisons
         ),
         "system": system.to_dict() if system is not None else None,
+        "deltas": compute_artifact_deltas(comparisons),
         "artifacts": [item.to_dict() for item in comparisons],
     }
     json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

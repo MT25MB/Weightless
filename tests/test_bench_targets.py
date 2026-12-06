@@ -550,6 +550,31 @@ def test_main_writes_timestamped_reports_by_default(tmp_path, rows):
     assert payload["generated_at"].endswith("Z")
 
 
+def test_artifact_deltas_are_computed(tmp_path, config, targets, rows):
+    baseline_dir = tmp_path / "baseline"
+    q4_dir = tmp_path / "student-q4_k_m"
+    for path, size in ((baseline_dir, 1024), (q4_dir, 512)):
+        path.mkdir()
+        (path / "model.bin").write_bytes(b"x" * size)
+
+    comparisons = bt.compare_artifacts(
+        [("baseline", baseline_dir), ("student-q4_k_m", q4_dir)],
+        targets.tiers, config, rows,
+        predictor_factory=lambda name, path: em.make_mock_predictors()[1],
+        rss_fn=lambda: 0, clock=lambda: 0.0,
+    )
+
+    deltas = bt.compute_artifact_deltas(comparisons)
+    assert deltas["reference"] == "baseline"
+    assert deltas["artifacts"]["student-q4_k_m"]["artifact_bytes"] == -512
+
+    json_path, md_path = tmp_path / "compare.json", tmp_path / "compare.md"
+    bt.write_comparison_reports(comparisons, len(targets.tiers), len(rows), json_path, md_path)
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["deltas"]["reference"] == "baseline"
+    assert "Deltas vs `baseline`" in md_path.read_text(encoding="utf-8")
+
+
 def test_artifact_comparison_records_gguf_sizes(tmp_path, config, targets, rows):
     artifact = tmp_path / "student-q4_k_m"
     artifact.mkdir()

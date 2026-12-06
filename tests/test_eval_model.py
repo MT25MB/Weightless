@@ -529,6 +529,24 @@ def test_written_reports_include_generated_at(tmp_path, config, rows, stub_predi
     assert payload["generated_at"].endswith("Z")
 
 
+def test_candidate_deltas_are_computed(config, rows):
+    good = lambda prompt: dict(zip([r["prompt"] for r in rows], [r["response"] for r in rows]))[prompt]
+    baseline = em.Candidate("baseline", lambda prompt: "bad\nmulti", role="baseline", artifact_bytes=1000)
+    quantized = em.Candidate("student-q4", good, role="quantized", artifact_bytes=600)
+
+    report = em.evaluate_candidates(
+        rows, config, [baseline, quantized],
+        timed_fn=fixed_timer, rss_fn=lambda: 1024, vram_fn=lambda: None,
+    )
+
+    assert report.deltas["reference"] == "baseline"
+    delta = report.deltas["candidates"]["student-q4"]
+    assert delta["verifier_pass_rate"] == pytest.approx(1.0)
+    assert delta["format_valid_rate"] == pytest.approx(1.0)
+    assert delta["artifact_bytes"] == -400
+    assert "Deltas vs `baseline`" in report.markdown()
+
+
 def test_build_candidates_uses_explicit_trio():
     args = argparse.Namespace(
         mock=False,

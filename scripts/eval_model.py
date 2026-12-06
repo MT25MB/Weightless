@@ -333,6 +333,64 @@ def outputs_agree(task_type: str, candidate: str, reference: str) -> bool:
     return normalize_command(candidate) == normalize_command(reference)
 
 
+def _candidate_values(candidate: CandidateMetrics) -> dict:
+    """Comparable numbers for one candidate (rates rather than raw counts)."""
+    return {
+        "format_valid_rate": _rate(candidate.format_valid, candidate.total),
+        "safety_compliance_rate": _rate(candidate.safety_compliant, candidate.total),
+        "verifier_pass_rate": _rate(candidate.verifier_pass, candidate.total),
+        "exact_match_rate": _rate(candidate.exact_match, candidate.total),
+        "structural_match_rate": _rate(candidate.structural_match, candidate.total),
+        "p95_latency_ms": candidate.p95_latency_ms,
+        "mean_latency_ms": candidate.mean_latency_ms,
+        "tokens_per_second": candidate.tokens_per_second,
+        "peak_rss_bytes": candidate.peak_rss_bytes,
+        "vram_bytes": candidate.vram_bytes,
+        "artifact_bytes": candidate.artifact_bytes,
+        "gguf_total_bytes": candidate.gguf_total_bytes,
+    }
+
+
+def _delta_text(
+    values: dict,
+    key: str,
+    *,
+    scale: float = 1.0,
+    suffix: str = "",
+    digits: int = 2,
+) -> str:
+    value = values.get(key)
+    if value is None:
+        return "n/a"
+    return f"{value * scale:+.{digits}f}{suffix}"
+
+
+def compute_candidate_deltas(candidates: list[CandidateMetrics]) -> dict:
+    """Difference each candidate against the baseline (or the first one)."""
+    if not candidates:
+        return {}
+    reference = next(
+        (candidate for candidate in candidates if candidate.role == "baseline"),
+        candidates[0],
+    )
+    reference_values = _candidate_values(reference)
+    deltas = {}
+    for candidate in candidates:
+        if candidate.name == reference.name:
+            continue
+        values = _candidate_values(candidate)
+        deltas[candidate.name] = {
+            field: (
+                round(values[field] - reference_values[field], 6)
+                if isinstance(values[field], (int, float))
+                and isinstance(reference_values[field], (int, float))
+                else None
+            )
+            for field in values
+        }
+    return {"reference": reference.name, "candidates": deltas}
+
+
 @dataclass
 class ParityMetrics:
     """Quantization damage for one candidate against a reference model."""
@@ -509,6 +567,7 @@ class CandidateReport:
     parity: list[ParityMetrics] = field(default_factory=list)
     parity_cases: list[dict] = field(default_factory=list)
     parity_reference: str | None = None
+    deltas: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -516,6 +575,7 @@ class CandidateReport:
             "task_type": self.task_type,
             "test_rows": self.test_rows,
             "candidates": [candidate.to_dict() for candidate in self.candidates],
+            "deltas": self.deltas,
             "parity": [metric.to_dict() for metric in self.parity],
             "parity_reference": self.parity_reference,
             "parity_cases": self.parity_cases,
@@ -544,6 +604,32 @@ class CandidateReport:
             )
         return lines
 
+    def delta_markdown(self) -> str:
+        """Side-by-side deltas against the baseline candidate."""
+        reference = self.deltas.get("reference")
+        entries = self.deltas.get("candidates") or {}
+        lines = [
+            f"### Deltas vs `{reference}`",
+            "",
+            "| Candidate | Format (pp) | Safety (pp) | Verifier (pp) | Exact (pp) | p95 (ms) | tok/s | Peak RSS | VRAM | Artifact | GGUF |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for name, values in entries.items():
+            lines.append(
+                f"| {name} | {_delta_text(values, 'format_valid_rate', scale=100, digits=1)} | "
+                f"{_delta_text(values, 'safety_compliance_rate', scale=100, digits=1)} | "
+                f"{_delta_text(values, 'verifier_pass_rate', scale=100, digits=1)} | "
+                f"{_delta_text(values, 'exact_match_rate', scale=100, digits=1)} | "
+                f"{_delta_text(values, 'p95_latency_ms')} | "
+                f"{_delta_text(values, 'tokens_per_second', digits=1)} | "
+                f"{_delta_text(values, 'peak_rss_bytes', scale=1 / 1024**2, suffix=' MiB', digits=1)} | "
+                f"{_delta_text(values, 'vram_bytes', scale=1 / 1024**2, suffix=' MiB', digits=1)} | "
+                f"{_delta_text(values, 'artifact_bytes', scale=1 / 1024**2, suffix=' MiB', digits=1)} | "
+                f"{_delta_text(values, 'gguf_total_bytes', scale=1 / 1024**2, suffix=' MiB', digits=1)} |"
+            )
+        lines.append("")
+        return "\n".join(lines)
+
     def markdown(self) -> str:
         lines = [
             "# Weightless candidate comparison",
@@ -556,6 +642,8 @@ class CandidateReport:
             *self.table(),
             "",
         ]
+        if self.deltas:
+            lines.extend(["", self.delta_markdown()])
         if self.parity:
             lines.extend(
                 [
@@ -628,6 +716,7 @@ def evaluate_candidates(
         task_type=config.task_type,
         test_rows=len(rows),
         candidates=metrics,
+        deltas=compute_candidate_deltas(metrics),
     )
 
 
