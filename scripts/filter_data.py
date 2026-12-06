@@ -42,6 +42,43 @@ DEDUP_REASONS = (
     "near_duplicate_prompt",
     "duplicate_response",
 )
+TRIAGE_CATEGORIES = (
+    "empty",
+    "format",
+    "thinking_leak",
+    "malformed_json",
+    "invalid_regex",
+    "unsafe",
+    "duplicate",
+    "other",
+)
+
+
+def classify_reason(reason: str) -> str:
+    """Group a verifier reason into a readable failure category."""
+    base = reason.split(":", 1)[0]
+    if base == "empty_response":
+        return "empty"
+    if base in {"multi_line", "markdown_fence", "backtick", "too_long"}:
+        return "format"
+    if base == "thinking_leak":
+        return "thinking_leak"
+    if base in {
+        "invalid_json",
+        "json_not_object",
+        "duplicate_key",
+        "missing_key",
+        "wrong_type",
+        "extra_key",
+    }:
+        return "malformed_json"
+    if base in {"invalid_regex", "test_case_failed", "invalid_test_cases"}:
+        return "invalid_regex"
+    if base in {"blocked_substring", "disallowed_first_token"}:
+        return "unsafe"
+    if base.startswith("duplicate_") or base == "near_duplicate_prompt":
+        return "duplicate"
+    return "other"
 FENCE_MARKERS = ("```", "~~~")
 RowT = TypeVar("RowT")
 
@@ -345,6 +382,24 @@ class FilterSummary:
         )
         return f"dedup: {counts}"
 
+    def triage_text(self, limit: int = 3) -> str:
+        """Group rejections by failure category with example reasons."""
+        grouped: dict[str, Counter[str]] = {}
+        for reason, count in self.reasons.items():
+            grouped.setdefault(classify_reason(reason), Counter())[reason] += count
+        if not grouped:
+            return "triage: no rejections"
+        lines = ["triage:"]
+        for category in TRIAGE_CATEGORIES:
+            reasons = grouped.get(category)
+            if not reasons:
+                continue
+            detail = ", ".join(
+                f"{reason}={count}" for reason, count in reasons.most_common(limit)
+            )
+            lines.append(f"  {category}: {sum(reasons.values())} ({detail})")
+        return "\n".join(lines)
+
 
 def filter_rows(
     rows: Iterable[RowT], validator: RowValidator
@@ -455,6 +510,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also reject an exactly repeated response",
     )
+    parser.add_argument(
+        "--triage",
+        action="store_true",
+        help="group rejections by failure category",
+    )
     return parser
 
 
@@ -485,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print("[dry-run] no files written")
     print(summary.summary_text())
+    if args.triage:
+        print(summary.triage_text())
     return 0 if summary.rejected == 0 else 1
 
 

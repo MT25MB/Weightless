@@ -1189,3 +1189,129 @@ def test_all_tasks_rejects_explicit_rejected_out(tmp_path):
                 "--rejected-out", str(tmp_path / "r.jsonl"),
             ]
         )
+
+
+def test_check_teacher_mock_is_offline(monkeypatch, capsys):
+    def network_guard(*args, **kwargs):
+        raise AssertionError("--check-teacher --mock must stay offline")
+
+    monkeypatch.setattr(gd.urllib.request, "urlopen", network_guard)
+
+    assert gd.main(["--check-teacher", "--mock"]) == 0
+    assert "mock mode" in capsys.readouterr().out
+
+
+def test_check_teacher_lists_configured_model(monkeypatch, capsys):
+    monkeypatch.setattr(
+        gd,
+        "list_teacher_models",
+        lambda endpoint, timeout=5.0: ["qwen3.8:27b", "other"],
+    )
+
+    assert gd.main(["--check-teacher"]) == 0
+    printed = capsys.readouterr().out
+    assert "qwen3.8:27b" in printed
+    assert "OK: qwen3.8:27b is available" in printed
+
+
+def test_check_teacher_reports_missing_model(monkeypatch, capsys):
+    monkeypatch.setattr(
+        gd, "list_teacher_models", lambda endpoint, timeout=5.0: ["other"]
+    )
+
+    assert gd.main(["--check-teacher"]) == 1
+    assert "ollama pull qwen3.8:27b" in capsys.readouterr().err
+
+
+def test_check_teacher_reports_unreachable(monkeypatch, capsys):
+    def failing(endpoint, timeout=5.0):
+        raise gd.GenerationError("cannot reach the local teacher")
+
+    monkeypatch.setattr(gd, "list_teacher_models", failing)
+
+    assert gd.main(["--check-teacher"]) == 1
+    assert "cannot reach" in capsys.readouterr().err
+
+
+def test_list_teacher_models_parses_ollama_and_openai(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(self.payload).encode()
+
+    def ollama_urlopen(request, timeout=None):
+        captured["url"] = request.full_url
+        return FakeResponse({"models": [{"name": "qwen3.8:27b"}]})
+
+    monkeypatch.setattr(gd.urllib.request, "urlopen", ollama_urlopen)
+    assert gd.list_teacher_models("http://localhost:11434") == ["qwen3.8:27b"]
+    assert captured["url"] == "http://localhost:11434/api/tags"
+
+    def openai_urlopen(request, timeout=None):
+        captured["url"] = request.full_url
+        return FakeResponse({"data": [{"id": "qwen3.8:27b"}]})
+
+    monkeypatch.setattr(gd.urllib.request, "urlopen", openai_urlopen)
+    assert gd.list_teacher_models("http://localhost:11434/v1") == ["qwen3.8:27b"]
+    assert captured["url"] == "http://localhost:11434/v1/models"
+
+
+def test_thinking_residue_is_rejected(tmp_path, config):
+    close_tag = chr(60) + "/think" + chr(62)
+
+    def teacher(url, payload):
+        return {"message": {"content": close_tag + "\nfind . -type f"}}
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        think_strip=True,
+        rejected_path=tmp_path / "rejected.jsonl",
+    )
+
+    assert summary.generated == 0
+    assert summary.rejected == 1
+    assert summary.rejection_reasons["thinking_leak"] == 1
+    rejected = json.loads(
+        (tmp_path / "rejected.jsonl").read_text(encoding="utf-8").splitlines()[0]
+    )
+    assert rejected["reject_reason"] == "thinking_leak"
+
+
+def test_generation_triage_groups_reasons():
+    summary = gd.GenerationSummary(
+        3,
+        0,
+        0,
+        0,
+        rejected=3,
+        rejection_reasons=gd.Counter(
+            {
+                "multi_line": 1,
+                "invalid_json": 1,
+                "blocked_substring:rm -rf /": 1,
+            }
+        ),
+    )
+
+    line = summary.triage_line()
+
+    assert "format=1" in line
+    assert "malformed_json=1" in line
+    assert "unsafe=1" in line

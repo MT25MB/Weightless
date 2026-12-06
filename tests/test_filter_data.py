@@ -438,3 +438,61 @@ def test_filter_summary_reports_zero_dedup_counts():
 
     assert "near_duplicate_prompt=1" in text
     assert "duplicate_response=0" in text
+
+
+def test_triage_groups_reasons():
+    summary = fd.FilterSummary(
+        total=6,
+        passed=2,
+        rejected=4,
+        reasons=fd.Counter(
+            {
+                "multi_line": 1,
+                "invalid_json": 1,
+                "invalid_regex": 1,
+                "blocked_substring:rm -rf /": 1,
+            }
+        ),
+    )
+
+    text = summary.triage_text()
+
+    assert "format: 1" in text
+    assert "malformed_json: 1" in text
+    assert "invalid_regex: 1" in text
+    assert "unsafe: 1" in text
+
+
+def test_triage_flag_prints_breakdown(tmp_path, capsys):
+    rows = [
+        {
+            "prompt": "list files",
+            "response": "find . -type f",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "remove build",
+            "response": "find .\nsecond line",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "wipe disk",
+            "response": "rm -rf /",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "t",
+        },
+    ]
+    path = tmp_path / "rows.jsonl"
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+
+    code = fd.main(["--in", str(path), "--dry-run", "--triage"])
+
+    assert code == 1
+    printed = capsys.readouterr().out
+    assert "triage:" in printed
+    assert "format: 1" in printed
+    assert "unsafe: 1" in printed

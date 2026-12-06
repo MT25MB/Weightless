@@ -31,7 +31,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import RowValidator, normalize_prompt
+from scripts.filter_data import RowValidator, classify_reason, normalize_prompt
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
@@ -78,6 +78,10 @@ THINK_TAG_RE = re.compile(
     r"\s*" + _LT + r"(think|thinking)" + _GT + r".*?"
     + _LT + r"/\1" + _GT + r"\s*",
     re.DOTALL | re.IGNORECASE,
+)
+# Any tag left after stripping (an unmatched open or close) is a leak.
+THINK_RESIDUE_RE = re.compile(
+    _LT + r"/?(?:think|thinking)" + _GT, re.IGNORECASE
 )
 
 
@@ -618,6 +622,39 @@ def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT
     return data
 
 
+def list_teacher_models(endpoint: str, timeout: float = 5.0) -> list[str]:
+    """List models on a local Ollama or OpenAI-compatible endpoint."""
+    base = endpoint.rstrip("/")
+    if "/api/" in base:
+        url = base.split("/api/", 1)[0] + "/api/tags"
+    elif "/v1" in base or base.endswith("/chat/completions"):
+        url = base.replace("/chat/completions", "") + "/models"
+    else:
+        url = base + "/api/tags"
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8-sig"))
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise GenerationError(
+            f"cannot reach the local teacher at {url}: {exc} "
+            "(start it with 'ollama serve')"
+        ) from exc
+    if isinstance(payload, dict) and isinstance(payload.get("models"), list):
+        return [
+            item["name"]
+            for item in payload["models"]
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        ]
+    if isinstance(payload, dict) and isinstance(payload.get("data"), list):
+        return [
+            item["id"]
+            for item in payload["data"]
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        ]
+    raise GenerationError(f"unexpected teacher listing from {url}: {payload!r}")
+
+
 def extract_response(data: dict) -> str:
     """Read the completion text from every supported response shape."""
     try:
@@ -783,11 +820,24 @@ class GenerationSummary:
     rejected: int = 0
     thinking_stripped: int = 0
     task_id: str = ""
+    rejection_reasons: Counter[str] = field(default_factory=Counter)
 
     @property
     def total_generated(self) -> int:
         """Every teacher response received: kept, rejected or failed."""
         return self.generated + self.rejected + self.failed
+
+    def triage_line(self) -> str:
+        """Group rejections by failure category."""
+        if not self.rejection_reasons:
+            return "triage: no rejections"
+        categories: Counter[str] = Counter()
+        for reason, count in self.rejection_reasons.items():
+            categories[classify_reason(reason)] += count
+        detail = ", ".join(
+            f"{category}={count}" for category, count in sorted(categories.items())
+        )
+        return f"triage: {detail}"
 
     def summary_text(self) -> str:
         return (
@@ -929,6 +979,7 @@ def generate_dataset(
                 processed += 1
                 teacher_prompt = format_teacher_prompt(config, prompt)
                 responses: list[str] = []
+                leaked = False
                 for sample_index in range(samples):
                     try:
                         sample = generate_response(
@@ -961,14 +1012,43 @@ def generate_dataset(
                         stripped = strip_think_tags(sample)
                         if stripped != sample:
                             summary.thinking_stripped += 1
+                        if THINK_RESIDUE_RE.search(stripped):
+                            leaked = True
                         sample = stripped
                     responses.append(sample)
                 if not responses:
+                    continue
+                if leaked:
+                    summary.rejected += 1
+                    summary.rejection_reasons["thinking_leak"] += 1
+                    last_prompt = prompt
+                    rejected[normalize_prompt(prompt)] = {
+                        "prompt": prompt,
+                        "reason": "thinking_leak",
+                    }
+                    if rejected_path is not None:
+                        append_rows(
+                            rejected_path,
+                            [
+                                {
+                                    "task_id": config.task_id,
+                                    "teacher_model": model,
+                                    "prompt": prompt,
+                                    "response": responses[0],
+                                    "reject_reason": "thinking_leak",
+                                }
+                            ],
+                        )
+                    print(
+                        f"warning: thinking block leaked for {prompt!r}",
+                        file=sys.stderr,
+                    )
                     continue
 
                 consistent = majority_response(responses, consistency_threshold)
                 if consistent is None:
                     summary.rejected += 1
+                    summary.rejection_reasons["inconsistent_response"] += 1
                     last_prompt = prompt
                     rejected[normalize_prompt(prompt)] = {
                         "prompt": prompt,
@@ -1007,6 +1087,7 @@ def generate_dataset(
                     reason = validator.validate(row)
                     if reason is not None:
                         summary.rejected += 1
+                        summary.rejection_reasons[reason] += 1
                         last_prompt = prompt
                         rejected[normalize_prompt(prompt)] = {
                             "prompt": prompt,
@@ -1183,6 +1264,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--dry-run", action="store_true", help="report the work without writing files")
     parser.add_argument(
+        "--check-teacher",
+        action="store_true",
+        help="probe the local teacher endpoint and model, then exit",
+    )
+    parser.add_argument(
         "--mock",
         action="store_true",
         help="use deterministic offline responses; never open a network connection",
@@ -1246,6 +1332,31 @@ def main(argv: list[str] | None = None) -> int:
     timeout = args.timeout if args.timeout is not None else teacher.timeout_sec
     num_ctx = args.num_ctx if args.num_ctx is not None else teacher.num_ctx
 
+    if args.check_teacher:
+        if args.mock:
+            print(f"teacher check: mock mode, no connection (model={settings.model})")
+            return 0
+        try:
+            models = list_teacher_models(settings.endpoint, timeout=min(timeout, 10.0))
+        except GenerationError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"teacher check: endpoint={settings.endpoint} models={len(models)}")
+        for name in models:
+            print(f"  {name}")
+        if any(
+            name == settings.model or name.startswith(settings.model)
+            for name in models
+        ):
+            print(f"OK: {settings.model} is available")
+            return 0
+        print(
+            f"warning: {settings.model} is not listed; "
+            f"run 'ollama pull {settings.model}'",
+            file=sys.stderr,
+        )
+        return 1
+
     print(
         f"teacher: endpoint={settings.endpoint} model={settings.model} "
         f"seed={settings.seed} num_ctx={num_ctx} "
@@ -1301,6 +1412,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"out[{config.task_id}]={out_path}")
             print(summary.summary_text())
+            if summary.rejection_reasons:
+                print(summary.triage_line())
             if summary.failed:
                 exit_code = 1
         if args.dry_run:
@@ -1363,6 +1476,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"out={out_path}")
     print(summary.summary_text())
+    if summary.rejection_reasons:
+        print(summary.triage_line())
     return 0 if summary.failed == 0 else 1
 
 
