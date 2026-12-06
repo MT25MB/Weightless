@@ -30,16 +30,41 @@
 
   <main id="main">
     <section class="hero container" id="top" aria-labelledby="hero-title">
-      <h1 id="hero-title">A 27B teacher, a 0.5B student.</h1>
-      <p class="hero-lead">Local distillation for CLI commands and strict JSON, filtered and benchmarked.</p>
-      <div class="hero-actions">
-        <a class="button primary" href="https://github.com/MT25MB/Weightless">View the repository</a>
-        <a class="button ghost" href="#quickstart">Run the offline demo</a>
+      <div class="hero-grid">
+        <div>
+          <h1 id="hero-title">A 27B teacher, a 0.5B student.</h1>
+          <p class="hero-lead">Local distillation for CLI commands and strict JSON, filtered and benchmarked.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/MT25MB/Weightless">View the repository</a>
+            <a class="button ghost" href="#quickstart">Run the offline demo</a>
+          </div>
+        </div>
+        <div class="aside-visual">
+          <svg viewBox="0 0 360 300" role="img" aria-labelledby="glyph-distill-title" xmlns="http://www.w3.org/2000/svg">
+            <title id="glyph-distill-title">Distillation: a large teacher passes output through a verifier, and a small student learns from what survives</title>
+            <defs>
+              <marker id="glyph-arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 Z" class="glyph-head"></path>
+              </marker>
+            </defs>
+            <rect class="glyph-box" x="24" y="24" width="210" height="104" rx="8"></rect>
+            <text x="44" y="58" class="glyph-title">Teacher</text>
+            <text x="44" y="80" class="glyph-note">27B dense, 4-bit</text>
+            <text x="44" y="98" class="glyph-note">local Ollama endpoint</text>
+            <path class="glyph-arrow" d="M129 128 V160" marker-end="url(#glyph-arrow-head)"></path>
+            <rect class="glyph-box-accent" x="94" y="164" width="70" height="36" rx="6"></rect>
+            <text x="111" y="187" class="glyph-note">verifier</text>
+            <path class="glyph-arrow" d="M164 182 H206 V206" marker-end="url(#glyph-arrow-head)"></path>
+            <rect class="glyph-box" x="206" y="210" width="130" height="66" rx="8"></rect>
+            <text x="222" y="238" class="glyph-title">Student</text>
+            <text x="222" y="258" class="glyph-note">sub-1B, LoRA SFT</text>
+          </svg>
+        </div>
       </div>
       <dl class="hero-facts">
         <div><dt>Runtime</dt><dd>Python 3.11+</dd></div>
         <div><dt>Tasks</dt><dd>Shell commands and strict JSON</dd></div>
-        <div><dt>Endpoints</dt><dd>Local Ollama or OpenAI-compatible</dd></div>
+        <div><dt>Endpoints</dt><dd>Ollama or OpenAI-compatible</dd></div>
         <div><dt>Tests</dt><dd>Offline pytest suite</dd></div>
       </dl>
     </section>
@@ -49,10 +74,24 @@
         <h2 id="what-title">What it is</h2>
         <p>A distillation pipeline for one machine, not a GPU cluster.</p>
       </div>
-      <div class="prose">
+      <div class="section-grid">
+        <div class="prose">
         <p>Weightless is a distillation pipeline for a single workstation. A larger local teacher model turns plain-English requests into shell commands or JSON objects. Those answers are checked against a strict verifier, split into train, validation and test sets, and used to fine-tune a small student with LoRA. The student is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
         <p>Two tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands and <code>json_formatter_v1</code> for strict JSON. Each config declares its task type, so shell rows are judged on command shape while JSON rows are judged on parsing, required keys and value types.</p>
         <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, and mock mode is how most of it runs.</p>
+        </div>
+        <aside class="aside-visual" aria-label="Task summaries">
+          <div class="aside-card">
+            <p class="aside-glyph" aria-hidden="true">$_</p>
+            <p class="aside-label">cli_helper_v1 (shell)</p>
+            <p>One line, a length cap, no fences, blocked substrings, an allow-listed first token.</p>
+          </div>
+          <div class="aside-card">
+            <p class="aside-glyph" aria-hidden="true">{ }</p>
+            <p class="aside-label">json_formatter_v1 (json)</p>
+            <p>Must parse as an object: required keys, declared value types, no extra keys.</p>
+          </div>
+        </aside>
       </div>
     </section>
 
@@ -61,9 +100,35 @@
         <h2 id="model-title">The model</h2>
         <p>A small student for narrow jobs, not a chatbot.</p>
       </div>
-      <div class="prose">
+      <div class="section-grid">
+        <div class="prose">
         <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command or one strict JSON object, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
         <p>The teacher produces candidate outputs, the verifier decides which ones survive, and the student learns from what is left. That split matters. A 27B model can be wrong in ways a small model cannot afford, so its output is filtered before it ever becomes a training label.</p>
+        </div>
+        <aside class="aside-visual">
+          <svg viewBox="0 0 360 260" role="img" aria-labelledby="glyph-verifier-title" xmlns="http://www.w3.org/2000/svg">
+            <title id="glyph-verifier-title">Teacher output goes to the verifier; accepted rows become training labels and rejected rows are dropped</title>
+            <defs>
+              <marker id="glyph-branch-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 Z" class="glyph-head"></path>
+              </marker>
+            </defs>
+            <rect class="glyph-box" x="90" y="16" width="180" height="56" rx="8"></rect>
+            <text x="108" y="42" class="glyph-title">Teacher output</text>
+            <text x="108" y="60" class="glyph-note">one line, unverified</text>
+            <path class="glyph-arrow" d="M180 72 V104" marker-end="url(#glyph-branch-head)"></path>
+            <rect class="glyph-box-accent" x="120" y="108" width="120" height="40" rx="6"></rect>
+            <text x="160" y="133" class="glyph-note">verifier</text>
+            <path class="glyph-arrow" d="M150 148 L96 190" marker-end="url(#glyph-branch-head)"></path>
+            <path class="glyph-arrow" d="M210 148 L264 190" marker-end="url(#glyph-branch-head)"></path>
+            <rect class="glyph-box" x="20" y="194" width="140" height="50" rx="8"></rect>
+            <text x="36" y="216" class="glyph-note glyph-pass">accepted</text>
+            <text x="36" y="232" class="glyph-note">training label</text>
+            <rect class="glyph-box" x="200" y="194" width="140" height="50" rx="8"></rect>
+            <text x="216" y="216" class="glyph-note glyph-reject">rejected</text>
+            <text x="216" y="232" class="glyph-note">kept with a reason</text>
+          </svg>
+        </aside>
       </div>
       <dl class="hero-facts model-facts">
         <div><dt>Default student</dt><dd>Qwen2.5 0.5B Instruct</dd></div>
@@ -132,53 +197,109 @@
         </div>
 
         <div class="tabpanels">
-          <div class="tabpanel" role="tabpanel" id="panel-generate" aria-labelledby="tab-generate" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-generate" aria-labelledby="tab-generate" tabindex="0">
+            <div>
             <h3>generate</h3>
             <p class="script">scripts/generate_data.py</p>
             <p>Expands the task’s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped.</p>
             <p class="output">Output: <code>raw.jsonl</code> and a checkpoint sidecar</p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>task seed prompts, local teacher</dd>
+                <dt>Writes</dt><dd>raw.jsonl, checkpoint sidecar</dd>
+              </dl>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-filter" aria-labelledby="tab-filter" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-filter" aria-labelledby="tab-filter" tabindex="0">
+            <div>
             <h3>filter</h3>
             <p class="script">scripts/filter_data.py</p>
             <p>Applies the deterministic verifier for the task type. Shell tasks get command checks: one line, a length limit, no fences or backticks, no blocked substrings, an allowed first command token, and no duplicate prompts. JSON tasks must parse as an object with the required keys, declared value types and no extra keys. Rejected rows are kept with the reason they failed.</p>
             <p class="output">Output: <code>clean.jsonl</code> and <code>rejected.jsonl</code></p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>raw.jsonl</dd>
+                <dt>Writes</dt><dd>clean.jsonl, rejected.jsonl</dd>
+              </dl>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-split" aria-labelledby="tab-split" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-split" aria-labelledby="tab-split" tabindex="0">
+            <div>
             <h3>split</h3>
             <p class="script">scripts/run_pipeline.py</p>
             <p>Shuffles with a fixed seed and cuts 80/10/10, so the same data always produces the same train, validation and test files.</p>
             <p class="output">Output: <code>train.jsonl</code>, <code>val.jsonl</code>, <code>test.jsonl</code></p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>clean.jsonl</dd>
+                <dt>Writes</dt><dd>train.jsonl, val.jsonl, test.jsonl</dd>
+              </dl>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-train" aria-labelledby="tab-train" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-train" aria-labelledby="tab-train" tabindex="0">
+            <div>
             <h3>train</h3>
             <p class="script">scripts/train_student.py</p>
             <p>LoRA SFT on a sub-1B causal LM, Qwen2.5 0.5B by default. The script detects CUDA, DirectML or CPU and falls back cleanly when GPU memory is short, which on a Windows AMD card usually means CPU training.</p>
             <p class="output">Output: <code>checkpoints/student</code></p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>train and val splits</dd>
+                <dt>Writes</dt><dd>adapter checkpoint, training metrics</dd>
+              </dl>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-evaluate" aria-labelledby="tab-evaluate" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-evaluate" aria-labelledby="tab-evaluate" tabindex="0">
+            <div>
             <h3>evaluate</h3>
             <p class="script">scripts/eval_model.py</p>
             <p>Scores a baseline and the student on held-out rows: verifier pass, exact match, structural match, format validity and safety. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 variants. Writes both a JSON and a Markdown report.</p>
             <p class="output">Output: <code>reports/eval.json</code>, <code>reports/eval.md</code></p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>test split, baseline, student</dd>
+                <dt>Writes</dt><dd>eval.json, eval.md</dd>
+              </dl>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-export" aria-labelledby="tab-export" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-export" aria-labelledby="tab-export" tabindex="0">
+            <div>
             <h3>export</h3>
             <p class="script">scripts/export_quant.py</p>
             <p>Merges the adapter into its base model and prepares a GGUF, ONNX or safetensors artifact, recording size and a quantization plan it can execute when llama.cpp tools are present.</p>
             <p class="output">Output: <code>artifacts/student-q4</code> with a manifest</p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>LoRA adapter, base model</dd>
+                <dt>Writes</dt><dd>merged artifact, quantize plan</dd>
+              </dl>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-benchmark" aria-labelledby="tab-benchmark" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-benchmark" aria-labelledby="tab-benchmark" tabindex="0">
+            <div>
             <h3>benchmark</h3>
             <p class="script">scripts/bench_targets.py</p>
             <p>Runs the artifact against each hardware tier and records the machine summary (logical cores, available RAM, runtime backend), cold versus warm latency, artifact size, peak RSS, tokens per second and task pass rate against that tier’s budget. Every tier reports PASS or FAIL per gate.</p>
             <p class="output">Output: <code>reports/benchmark.json</code>, <code>reports/benchmark.md</code></p>
+            </div>
+            <aside class="io-card">
+              <dl>
+                <dt>Reads</dt><dd>artifact, hardware tiers</dd>
+                <dt>Writes</dt><dd>benchmark.json, benchmark.md</dd>
+              </dl>
+            </aside>
           </div>
         </div>
       </div>
@@ -225,7 +346,8 @@
         </div>
 
         <div class="tabpanels">
-          <div class="tabpanel" role="tabpanel" id="panel-tier0" aria-labelledby="tab-tier0" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-tier0" aria-labelledby="tab-tier0" tabindex="0">
+            <div>
             <h3>tier0_ryzen5900x_32gb_8gbvram</h3>
             <table>
               <tbody>
@@ -239,9 +361,29 @@
               </tbody>
             </table>
             <p class="tier-note">This is the machine the teacher runs on. A 27B model at 4 bits does not fit in 8 GB of video memory, so expect CPU offload and a slow first token.</p>
+            </div>
+            <aside class="aside-visual">
+              <svg viewBox="0 0 220 150" role="img" aria-labelledby="tier0-gauge-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="tier0-gauge-title">tier0 budget: 32 GB RAM, 8 GB VRAM and 200 GB storage on a log scale</title>
+                <text x="0" y="14" class="gauge-title">Budget (log scale)</text>
+                <text x="0" y="34" class="gauge-label">RAM</text>
+                <text x="220" y="34" class="gauge-value">32 GB</text>
+                <rect class="gauge-track" x="0" y="40" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill" x="0" y="40" width="200" height="8" rx="3"></rect>
+                <text x="0" y="74" class="gauge-label">VRAM</text>
+                <text x="220" y="74" class="gauge-value">8 GB</text>
+                <rect class="gauge-track" x="0" y="80" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill-muted" x="0" y="80" width="200" height="8" rx="3"></rect>
+                <text x="0" y="114" class="gauge-label">Storage</text>
+                <text x="220" y="114" class="gauge-value">200 GB</text>
+                <rect class="gauge-track" x="0" y="120" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill-muted" x="0" y="120" width="200" height="8" rx="3"></rect>
+              </svg>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-tier0b" aria-labelledby="tab-tier0b" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-tier0b" aria-labelledby="tab-tier0b" tabindex="0">
+            <div>
             <h3>tier0_local_rig</h3>
             <table>
               <tbody>
@@ -254,9 +396,29 @@
               </tbody>
             </table>
             <p class="tier-note">The generic developer workstation profile, for a local GPU or a lot of RAM.</p>
+            </div>
+            <aside class="aside-visual">
+              <svg viewBox="0 0 220 150" role="img" aria-labelledby="tier0b-gauge-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="tier0b-gauge-title">tier0_local_rig budget: 32 GB RAM, 8 GB VRAM and 20 GB storage on a log scale</title>
+                <text x="0" y="14" class="gauge-title">Budget (log scale)</text>
+                <text x="0" y="34" class="gauge-label">RAM</text>
+                <text x="220" y="34" class="gauge-value">32 GB</text>
+                <rect class="gauge-track" x="0" y="40" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill" x="0" y="40" width="200" height="8" rx="3"></rect>
+                <text x="0" y="74" class="gauge-label">VRAM</text>
+                <text x="220" y="74" class="gauge-value">8 GB</text>
+                <rect class="gauge-track" x="0" y="80" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill-muted" x="0" y="80" width="200" height="8" rx="3"></rect>
+                <text x="0" y="114" class="gauge-label">Storage</text>
+                <text x="220" y="114" class="gauge-value">20 GB</text>
+                <rect class="gauge-track" x="0" y="120" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill-muted" x="0" y="120" width="146" height="8" rx="3"></rect>
+              </svg>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-tier1" aria-labelledby="tab-tier1" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-tier1" aria-labelledby="tab-tier1" tabindex="0">
+            <div>
             <h3>tier1_constrained_cpu</h3>
             <table>
               <tbody>
@@ -269,9 +431,28 @@
               </tbody>
             </table>
             <p class="tier-note">A CPU-only laptop or a small VM. The 2 GB ceiling leaves little room for a runtime, so the student has to stay small.</p>
+            </div>
+            <aside class="aside-visual">
+              <svg viewBox="0 0 220 150" role="img" aria-labelledby="tier1-gauge-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="tier1-gauge-title">tier1 budget: 2 GB RAM, no VRAM and 1 GB storage on a log scale</title>
+                <text x="0" y="14" class="gauge-title">Budget (log scale)</text>
+                <text x="0" y="34" class="gauge-label">RAM</text>
+                <text x="220" y="34" class="gauge-value">2 GB</text>
+                <rect class="gauge-track" x="0" y="40" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill" x="0" y="40" width="82" height="8" rx="3"></rect>
+                <text x="0" y="74" class="gauge-label">VRAM</text>
+                <text x="220" y="74" class="gauge-value">none</text>
+                <rect class="gauge-track" x="0" y="80" width="220" height="8" rx="3"></rect>
+                <text x="0" y="114" class="gauge-label">Storage</text>
+                <text x="220" y="114" class="gauge-value">1 GB</text>
+                <rect class="gauge-track" x="0" y="120" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill-muted" x="0" y="120" width="77" height="8" rx="3"></rect>
+              </svg>
+            </aside>
           </div>
 
-          <div class="tabpanel" role="tabpanel" id="panel-tier2" aria-labelledby="tab-tier2" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-tier2" aria-labelledby="tab-tier2" tabindex="0">
+            <div>
             <h3>tier2_extreme_edge</h3>
             <table>
               <tbody>
@@ -284,6 +465,24 @@
               </tbody>
             </table>
             <p class="tier-note">Embedded hardware. Half a gigabyte of RAM and an int8 runtime, which is a different kind of model budget entirely.</p>
+            </div>
+            <aside class="aside-visual">
+              <svg viewBox="0 0 220 150" role="img" aria-labelledby="tier2-gauge-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="tier2-gauge-title">tier2 budget: 512 MB RAM, no VRAM and 100 MB storage on a log scale</title>
+                <text x="0" y="14" class="gauge-title">Budget (log scale)</text>
+                <text x="0" y="34" class="gauge-label">RAM</text>
+                <text x="220" y="34" class="gauge-value">0.5 GB</text>
+                <rect class="gauge-track" x="0" y="40" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill" x="0" y="40" width="24" height="8" rx="3"></rect>
+                <text x="0" y="74" class="gauge-label">VRAM</text>
+                <text x="220" y="74" class="gauge-value">none</text>
+                <rect class="gauge-track" x="0" y="80" width="220" height="8" rx="3"></rect>
+                <text x="0" y="114" class="gauge-label">Storage</text>
+                <text x="220" y="114" class="gauge-value">0.1 GB</text>
+                <rect class="gauge-track" x="0" y="120" width="220" height="8" rx="3"></rect>
+                <rect class="gauge-fill-muted" x="0" y="120" width="24" height="8" rx="3"></rect>
+              </svg>
+            </aside>
           </div>
         </div>
       </div>
@@ -302,12 +501,29 @@
         </div>
 
         <div class="tabpanels">
-          <div class="tabpanel" role="tabpanel" id="panel-measured" aria-labelledby="tab-measured" tabindex="0">
+          <div class="tabpanel has-aside panel-grid" role="tabpanel" id="panel-measured" aria-labelledby="tab-measured" tabindex="0">
+            <div>
             <h3>What is measured</h3>
             <p>Each benchmark pass records the machine it ran on (logical cores, available RAM, runtime backend), the size of the exported artifact, cold and warm inference latency, the peak resident memory of the process, an approximate tokens-per-second figure, and the share of test rows that pass the verifier and match the reference exactly.</p>
             <p>The report also lists each tier’s budget, meaning its RAM, VRAM, storage, accuracy and p95 latency ceilings, so a result can be read against the envelope it was judged on.</p>
             <p>Several artifacts can be compared in one pass, for example a sub-0.5B student against a 0.5B-1.5B one, or f16 against q4 and int8 exports, with size, memory, latency and pass rate side by side.</p>
             <p>Latency and throughput use a word-count token proxy, so they need no tokenizer at runtime. That makes them cheap and reproducible, and also makes them an estimate rather than a claim about a specific inference stack.</p>
+            </div>
+            <aside class="aside-visual">
+              <svg viewBox="0 0 220 170" role="img" aria-labelledby="glyph-timing-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="glyph-timing-title">Cold versus warm latency: the first call includes model load and is much slower than later calls</title>
+                <line class="axis" x1="8" y1="120" x2="212" y2="120"></line>
+                <line class="timeline-guide" x1="8" y1="96" x2="212" y2="96"></line>
+                <rect class="timeline-cold" x="18" y="28" width="24" height="92" rx="2"></rect>
+                <rect class="timeline-warm" x="62" y="96" width="24" height="24" rx="2"></rect>
+                <rect class="timeline-warm" x="98" y="96" width="24" height="24" rx="2"></rect>
+                <rect class="timeline-warm" x="134" y="96" width="24" height="24" rx="2"></rect>
+                <rect class="timeline-warm" x="170" y="96" width="24" height="24" rx="2"></rect>
+                <text x="18" y="140" class="glyph-note">cold</text>
+                <text x="62" y="140" class="glyph-note">warm</text>
+                <text x="120" y="88" class="glyph-note">steady state</text>
+              </svg>
+            </aside>
           </div>
 
           <div class="tabpanel" role="tabpanel" id="panel-results" aria-labelledby="tab-results" tabindex="0">
