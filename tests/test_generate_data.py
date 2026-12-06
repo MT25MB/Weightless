@@ -979,6 +979,41 @@ def test_teacher_request_is_bounded_and_non_thinking():
     assert payload["chat_template_kwargs"] == {"enable_thinking": False}
 
 
+def test_dataset_requests_carry_instruct_and_sampling_settings(tmp_path, config):
+    """The config-level thinking and sampling settings reach the wire request."""
+    captured: dict = {}
+
+    def teacher(url, payload):
+        captured.update(payload)
+        return {"response": "find . -maxdepth 1 -type f"}
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434/v1",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        num_ctx=2048,
+        temperature=0.7,
+        top_p=0.8,
+        top_k=20,
+        presence_penalty=1.5,
+        enable_thinking=False,
+        think_strip=True,
+    )
+
+    assert summary.generated == 1
+    assert captured["num_ctx"] == 2048
+    assert captured["temperature"] == pytest.approx(0.7)
+    assert captured["top_p"] == pytest.approx(0.8)
+    assert captured["presence_penalty"] == pytest.approx(1.5)
+    assert captured["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "top_k" not in captured
+
+
 def test_paraphrase_request_is_bounded(config):
     captured = {}
 
