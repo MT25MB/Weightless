@@ -336,6 +336,8 @@ def test_results_payload_is_wired_into_the_site(parser):
         "[data-tier-chart]",
         "[data-candidate-table]",
         "[data-tier-table]",
+        "gguf_files",
+        "ingestion",
     ):
         assert hook in script
     payload = json.loads(

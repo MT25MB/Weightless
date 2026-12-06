@@ -192,10 +192,26 @@
     var statusText = document.querySelector('[data-results-status]');
     if (statusText) {
       var reports = (data.ingestion || []).length;
+      var kinds = [];
+      (data.ingestion || []).forEach(function (item) {
+        if (kinds.indexOf(item.kind) === -1) kinds.push(item.kind);
+      });
       statusText.textContent =
         data.note +
         (data.status === 'sample' ? ' Showing sample placeholders.' : '') +
-        (reports ? ' ' + reports + ' report(s) ingested.' : '');
+        (reports
+          ? ' ' + reports + ' report(s) ingested' +
+            (kinds.length ? ' (' + kinds.join(', ') + ')' : '') + '.'
+          : '');
+    }
+
+    function ggufText(candidate) {
+      if (!candidate.gguf_files || !candidate.gguf_files.length) return 'n/a';
+      return candidate.gguf_files
+        .map(function (item) {
+          return (item.quant || 'unknown') + ' ' + (item.human || '');
+        })
+        .join(', ');
     }
 
     var candidateBody = document.querySelector('[data-candidate-table] tbody');
@@ -205,7 +221,7 @@
       if (!candidates.length) {
         var empty = document.createElement('tr');
         var cell = document.createElement('td');
-        cell.colSpan = 11;
+        cell.colSpan = 12;
         cell.textContent = 'No candidate results recorded.';
         empty.appendChild(cell);
         candidateBody.appendChild(empty);
@@ -226,6 +242,7 @@
             duration(candidate.p95_latency_ms),
             speed(candidate.tokens_per_second),
             candidate.artifact_human || 'pending',
+            ggufText(candidate),
             candidate.peak_rss_human || 'n/a',
             candidate.vram_human || 'n/a',
           ])
