@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -288,3 +289,21 @@ def test_comparison_controls_are_wired():
     script = (SITE_DIR / "main.js").read_text(encoding="utf-8")
     for hook in ("data-explorer", "data-student-picker", "aria-pressed"):
         assert hook in script
+
+
+def test_results_payload_is_wired_into_the_site(parser):
+    assert "data/benchmarks.js" in parser.asset_refs
+    script = (SITE_DIR / "main.js").read_text(encoding="utf-8")
+    for hook in (
+        "window.weightlessResults",
+        "[data-tier-chart]",
+        "[data-candidate-table]",
+        "[data-tier-table]",
+    ):
+        assert hook in script
+    payload = json.loads(
+        (SITE_DIR / "data" / "benchmarks.json").read_text(encoding="utf-8")
+    )
+    assert payload["schema_version"] == 1
+    assert payload["status"] in {"sample", "synced"}
+    assert payload["tiers"]

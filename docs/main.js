@@ -147,6 +147,167 @@
   document.querySelectorAll('[data-explorer]').forEach(initBenchmarkExplorer);
   document.querySelectorAll('[data-student-picker]').forEach(initStudentPicker);
 
+  function initResults() {
+    var data = window.weightlessResults;
+    if (!data) return;
+
+    function isPending(value) {
+      return value === null || value === undefined;
+    }
+
+    function rate(value) {
+      return isPending(value) ? 'pending' : (value * 100).toFixed(1) + '%';
+    }
+
+    function duration(value) {
+      return isPending(value) ? 'pending' : Number(value).toFixed(2) + ' ms';
+    }
+
+    function speed(value) {
+      return isPending(value) ? 'pending' : Number(value).toFixed(1) + ' tok/s';
+    }
+
+    function status(value) {
+      if (isPending(value)) return 'pending';
+      return value ? 'PASS' : 'FAIL';
+    }
+
+    function row(cells) {
+      var tr = document.createElement('tr');
+      cells.forEach(function (value) {
+        var td = document.createElement('td');
+        td.textContent = value;
+        tr.appendChild(td);
+      });
+      return tr;
+    }
+
+    var statusText = document.querySelector('[data-results-status]');
+    if (statusText) {
+      statusText.textContent =
+        data.note + (data.status === 'sample' ? ' Showing sample placeholders.' : '');
+    }
+
+    var candidateBody = document.querySelector('[data-candidate-table] tbody');
+    if (candidateBody) {
+      candidateBody.textContent = '';
+      var candidates = data.candidates || [];
+      if (!candidates.length) {
+        var empty = document.createElement('tr');
+        var cell = document.createElement('td');
+        cell.colSpan = 9;
+        cell.textContent = 'No candidate results recorded.';
+        empty.appendChild(cell);
+        candidateBody.appendChild(empty);
+      }
+      candidates.forEach(function (candidate) {
+        candidateBody.appendChild(
+          row([
+            candidate.name || 'unnamed',
+            candidate.role || 'candidate',
+            rate(candidate.format_valid_rate),
+            rate(candidate.safety_compliance_rate),
+            rate(candidate.verifier_pass_rate),
+            rate(candidate.exact_match_rate),
+            duration(candidate.p95_latency_ms),
+            speed(candidate.tokens_per_second),
+            candidate.artifact_human || 'pending',
+          ])
+        );
+      });
+    }
+
+    function budgetText(budgets) {
+      if (!budgets) return 'pending';
+      var parts = [];
+      if (!isPending(budgets.ram_gb)) parts.push(budgets.ram_gb + ' GB RAM');
+      if (!isPending(budgets.max_p95_latency_ms)) {
+        parts.push('p95 <= ' + budgets.max_p95_latency_ms + ' ms');
+      }
+      if (!isPending(budgets.min_task_accuracy)) {
+        parts.push('acc >= ' + budgets.min_task_accuracy);
+      }
+      return parts.length ? parts.join(', ') : 'pending';
+    }
+
+    var tierBody = document.querySelector('[data-tier-table] tbody');
+    var tiers = data.tiers || [];
+    if (tierBody) {
+      tierBody.textContent = '';
+      if (!tiers.length) {
+        var emptyTier = document.createElement('tr');
+        var tierCell = document.createElement('td');
+        tierCell.colSpan = 6;
+        tierCell.textContent = 'No tier results recorded.';
+        emptyTier.appendChild(tierCell);
+        tierBody.appendChild(emptyTier);
+      }
+      tiers.forEach(function (tier) {
+        tierBody.appendChild(
+          row([
+            tier.tier || 'unknown',
+            budgetText(tier.budgets),
+            duration(tier.p95_latency_ms),
+            rate(tier.verifier_pass_rate),
+            speed(tier.tokens_per_second),
+            status(tier.passed),
+          ])
+        );
+      });
+    }
+
+    var chart = document.querySelector('[data-tier-chart]');
+    if (chart) {
+      chart.textContent = '';
+      if (!tiers.length) {
+        var chartNote = document.createElement('p');
+        chartNote.className = 'tier-note';
+        chartNote.textContent = 'Pending: no measured run exists for any tier.';
+        chart.appendChild(chartNote);
+      }
+      tiers.forEach(function (tier) {
+        var barRow = document.createElement('div');
+        barRow.className = 'bar-row';
+
+        var label = document.createElement('span');
+        label.className = 'bar-label';
+        label.textContent = tier.tier || 'unknown';
+
+        var track = document.createElement('span');
+        track.className = 'bar-track';
+        var fill = document.createElement('span');
+        fill.className = 'bar-fill';
+        if (isPending(tier.verifier_pass_rate)) {
+          fill.className += ' pending';
+          fill.style.width = '100%';
+        } else {
+          fill.style.width =
+            Math.max(2, Math.min(100, tier.verifier_pass_rate * 100)) + '%';
+        }
+        track.appendChild(fill);
+
+        var gate = tier.budgets && tier.budgets.min_task_accuracy;
+        if (!isPending(gate)) {
+          var marker = document.createElement('span');
+          marker.className = 'bar-gate';
+          marker.style.left = Math.min(1, Math.max(0, gate)) * 100 + '%';
+          track.appendChild(marker);
+        }
+
+        var value = document.createElement('span');
+        value.className = 'bar-value';
+        value.textContent = rate(tier.verifier_pass_rate);
+
+        barRow.appendChild(label);
+        barRow.appendChild(track);
+        barRow.appendChild(value);
+        chart.appendChild(barRow);
+      });
+    }
+  }
+
+  initResults();
+
   document.querySelectorAll('.code-block').forEach(function (block) {
     var code = block.querySelector('code');
     if (!code || !navigator.clipboard) return;

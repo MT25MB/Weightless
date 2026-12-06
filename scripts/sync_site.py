@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Sync benchmark/eval JSON reports into the static site's data file.
+
+The site reads `docs/data/benchmarks.js` (a JSON payload assigned to
+`window.weightlessResults`) so it works from `file://` as well as GitHub
+Pages. With no reports the script writes clearly labelled placeholder data:
+tiers and candidate slots with null measurements, never invented numbers.
+
+Usage:
+    python scripts/sync_site.py
+    python scripts/sync_site.py --benchmark reports/benchmark.json \
+        --eval reports/eval.json
+    python scripts/sync_site.py --check
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+for _path in (str(REPO_ROOT), str(SRC_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from weightless.task_schema import (
+    DEFAULT_TARGETS_CONFIG_PATH,
+    TargetsConfig,
+    load_targets_config,
+)
+
+SCHEMA_VERSION = 1
+SITE_DATA_DIR = REPO_ROOT / "docs" / "data"
+JSON_NAME = "benchmarks.json"
+JS_NAME = "benchmarks.js"
+
+TIER_FIELDS = (
+    "tier",
+    "description",
+    "artifact_bytes",
+    "artifact_human",
+    "peak_rss_bytes",
+    "peak_rss_human",
+    "test_rows",
+    "p95_latency_ms",
+    "tokens_per_second",
+    "tps_drop_pct",
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "format_valid_rate",
+    "safety_compliance_rate",
+    "gates",
+    "passed",
+    "cold_latency_ms",
+    "mean_latency_ms",
+    "budgets",
+)
+
+ARTIFACT_FIELDS = (
+    "name",
+    "path",
+    "role",
+    "size_class",
+    "quant",
+    "artifact_bytes",
+    "artifact_human",
+    "peak_rss_bytes",
+    "peak_rss_human",
+    "p95_latency_ms",
+    "mean_latency_ms",
+    "tokens_per_second",
+    "format_valid_rate",
+    "safety_compliance_rate",
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "tiers_passed",
+    "tiers_total",
+)
+
+CANDIDATE_FIELDS = (
+    "name",
+    "role",
+    "size_class",
+    "quant",
+    "artifact_bytes",
+    "artifact_human",
+    "total",
+    "format_valid_rate",
+    "safety_compliance_rate",
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "structural_match_rate",
+    "p95_latency_ms",
+    "mean_latency_ms",
+    "tokens_per_second",
+    "peak_rss_bytes",
+    "peak_rss_human",
+    "peak_rss_measured",
+)
+
+TASK_FIELDS = (
+    "task_id",
+    "task_type",
+    "total",
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "structural_match_rate",
+)
+
+
+def load_json(path: Path) -> dict:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON in {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise TypeError(f"expected a JSON object in {path}")
+    return payload
+
+
+def pick(row: dict, fields: tuple[str, ...]) -> dict:
+    """Keep a stable field order, using null for anything the report omits."""
+    return {field: row.get(field) for field in fields}
+
+
+def candidate_entry(row: dict) -> dict:
+    entry = pick(row, CANDIDATE_FIELDS)
+    if entry["name"] is None and isinstance(row.get("model"), str):
+        entry["name"] = row["model"]
+    entry["measured"] = True
+    return entry
+
+
+def normalize_benchmark(payload: dict) -> dict:
+    tiers = []
+    for tier in payload.get("tiers") or []:
+        if isinstance(tier, dict):
+            tiers.append({**pick(tier, TIER_FIELDS), "measured": True})
+    artifacts = []
+    for artifact in payload.get("artifacts") or []:
+        if isinstance(artifact, dict):
+            artifacts.append({**pick(artifact, ARTIFACT_FIELDS), "measured": True})
+    return {"tiers": tiers, "artifacts": artifacts}
+
+
+def normalize_eval(payload: dict) -> dict:
+    candidates: list[dict] = []
+    tasks: list[dict] = []
+    if isinstance(payload.get("candidates"), list):
+        candidates = [
+            candidate_entry(item)
+            for item in payload["candidates"]
+            if isinstance(item, dict)
+        ]
+        for task in payload.get("tasks") or []:
+            if not isinstance(task, dict):
+                continue
+            tasks.append(
+                {
+                    "task_id": task.get("task_id"),
+                    "candidates": [
+                        candidate_entry(item)
+                        for item in task.get("candidates") or []
+                        if isinstance(item, dict)
+                    ],
+                }
+            )
+    elif isinstance(payload.get("baseline"), dict) and isinstance(
+        payload.get("student"), dict
+    ):
+        for role in ("baseline", "student"):
+            metrics = payload[role]
+            candidates.append(
+                candidate_entry({**metrics, "name": metrics.get("model"), "role": role})
+            )
+    elif isinstance(payload.get("tasks"), list):
+        for task in payload["tasks"]:
+            if isinstance(task, dict):
+                tasks.append(pick(task, TASK_FIELDS))
+    return {"candidates": candidates, "tasks": tasks}
+
+
+def placeholder_candidate(name: str, role: str) -> dict:
+    entry: dict = {field: None for field in CANDIDATE_FIELDS}
+    entry.update({"name": name, "role": role, "measured": False})
+    return entry
+
+
+def sample_sections(targets: TargetsConfig | None = None) -> dict:
+    """Clearly labelled placeholders: structure without invented measurements."""
+    tiers = []
+    if targets is not None:
+        for name, tier in targets.tiers.items():
+            entry: dict = {field: None for field in TIER_FIELDS}
+            entry.update(
+                {
+                    "tier": name,
+                    "description": tier.description,
+                    "budgets": {
+                        "ram_gb": tier.memory_envelope.ram_gb,
+                        "vram_gb": tier.memory_envelope.vram_gb,
+                        "storage_gb": tier.memory_envelope.storage_gb,
+                        "max_p95_latency_ms": (
+                            tier.benchmark_thresholds.max_p95_latency_ms
+                        ),
+                        "min_task_accuracy": (
+                            tier.benchmark_thresholds.min_task_accuracy
+                        ),
+                        "min_validation_pass_rate": (
+                            tier.benchmark_thresholds.min_validation_pass_rate
+                        ),
+                    },
+                    "measured": False,
+                }
+            )
+            tiers.append(entry)
+    return {
+        "tiers": tiers,
+        "artifacts": [],
+        "candidates": [
+            placeholder_candidate("baseline small model", "baseline"),
+            placeholder_candidate("fine-tuned student", "student"),
+            placeholder_candidate("quantized student", "quantized"),
+        ],
+        "tasks": [],
+    }
+
+
+def build_site_data(
+    benchmark_path: Path | None = None,
+    eval_path: Path | None = None,
+    targets: TargetsConfig | None = None,
+) -> dict:
+    sources = [
+        str(path) for path in (benchmark_path, eval_path) if path is not None
+    ]
+    sections = sample_sections(targets)
+    if benchmark_path is not None:
+        benchmark = normalize_benchmark(load_json(benchmark_path))
+        if benchmark["tiers"]:
+            sections["tiers"] = benchmark["tiers"]
+        if benchmark["artifacts"]:
+            sections["artifacts"] = benchmark["artifacts"]
+    if eval_path is not None:
+        evaluation = normalize_eval(load_json(eval_path))
+        if evaluation["candidates"]:
+            sections["candidates"] = evaluation["candidates"]
+        if evaluation["tasks"]:
+            sections["tasks"] = evaluation["tasks"]
+
+    status = "sample" if not sources else "synced"
+    note = (
+        "No benchmark or evaluation run has been recorded yet. "
+        "Every figure is pending."
+        if status == "sample"
+        else "Synced from report files. Sections without a report keep pending values."
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": status,
+        "generated_by": "scripts/sync_site.py",
+        "sources": sources,
+        "note": note,
+        **sections,
+    }
+
+
+def render_js(data: dict) -> str:
+    return (
+        "/* Generated by scripts/sync_site.py. Do not edit by hand. */\n"
+        f"window.weightlessResults = {json.dumps(data, indent=2)};\n"
+    )
+
+
+def data_is_current(data: dict, out_dir: Path = SITE_DATA_DIR) -> bool:
+    path = out_dir / JSON_NAME
+    if not path.is_file():
+        return False
+    try:
+        return load_json(path) == data
+    except (TypeError, ValueError):
+        return False
+
+
+def write_site_data(data: dict, out_dir: Path = SITE_DATA_DIR) -> tuple[Path, Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = out_dir / JSON_NAME
+    js_path = out_dir / JS_NAME
+    json_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    js_path.write_text(render_js(data), encoding="utf-8")
+    return json_path, js_path
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Sync benchmark/eval JSON reports into the static site data."
+    )
+    parser.add_argument(
+        "--benchmark", type=Path, help="benchmark JSON written by bench_targets.py"
+    )
+    parser.add_argument(
+        "--eval", type=Path, help="evaluation JSON written by eval_model.py"
+    )
+    parser.add_argument(
+        "--targets-config",
+        type=Path,
+        default=DEFAULT_TARGETS_CONFIG_PATH,
+        help="tier definitions used for placeholder budgets",
+    )
+    parser.add_argument("--out-dir", type=Path, default=SITE_DATA_DIR)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 when the site data is missing or out of date",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the payload without writing files",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    for path in (args.benchmark, args.eval):
+        if path is not None and not path.is_file():
+            parser.error(f"report not found: {path}")
+
+    targets = load_targets_config(args.targets_config)
+    data = build_site_data(args.benchmark, args.eval, targets)
+
+    if args.dry_run:
+        print(json.dumps(data, indent=2))
+        return 0
+    if args.check:
+        if data_is_current(data, args.out_dir):
+            print(f"site data is up to date: {args.out_dir / JSON_NAME}")
+            return 0
+        print(
+            "site data is stale: run python scripts/sync_site.py",
+            file=sys.stderr,
+        )
+        return 1
+
+    json_path, js_path = write_site_data(data, args.out_dir)
+    print(
+        f"status: {data['status']} "
+        f"({len(data['tiers'])} tiers, {len(data['artifacts'])} artifacts, "
+        f"{len(data['candidates'])} candidates, {len(data['tasks'])} tasks)"
+    )
+    print(f"wrote: {json_path}, {js_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

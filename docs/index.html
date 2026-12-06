@@ -559,7 +559,7 @@
 
           <div class="tabpanel" role="tabpanel" id="panel-results" aria-labelledby="tab-results" tabindex="0">
             <h3>Current results</h3>
-            <p>There are no real numbers yet. The harness runs in mock mode and passes all four tiers, but a stub predictor answers in microseconds, so those figures say nothing about model performance. Real numbers need a pulled teacher, a trained artifact, and a non-mock run.</p>
+            <p data-results-status>No benchmark or evaluation run has been recorded yet. Every figure is pending.</p>
 
             <div class="explorer" data-explorer>
               <div class="control-row">
@@ -707,21 +707,38 @@
               <figcaption>Size and quality reflect the trade-offs documented in the model card; they are not measurements. Throughput bars are placeholders: no tier has been measured on real hardware yet.</figcaption>
             </figure>
 
-            <table class="pending-table">
-              <thead>
-                <tr><th scope="col">Metric</th><th scope="col">Baseline</th><th scope="col">Distilled student</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Artifact size</th><td>not applicable</td><td>pending</td></tr>
-                <tr><th scope="row">Peak RSS</th><td>not applicable</td><td>pending</td></tr>
-                <tr><th scope="row">Cold latency</th><td>pending</td><td>pending</td></tr>
-                <tr><th scope="row">Warm p95 latency</th><td>pending</td><td>pending</td></tr>
-                <tr><th scope="row">Tokens per second</th><td>pending</td><td>pending</td></tr>
-                <tr><th scope="row">Exact match</th><td>pending</td><td>pending</td></tr>
-                <tr><th scope="row">Verifier pass</th><td>pending</td><td>pending</td></tr>
-              </tbody>
-            </table>
-            <p class="tier-note">Until this table has measured values, the project makes no speed or accuracy claims.</p>
+            <h4 class="results-heading">Candidate comparison</h4>
+            <div class="table-scroll">
+              <table class="pending-table" data-candidate-table>
+                <thead>
+                  <tr><th scope="col">Candidate</th><th scope="col">Role</th><th scope="col">Format</th><th scope="col">Safety</th><th scope="col">Accuracy</th><th scope="col">Exact</th><th scope="col">p95</th><th scope="col">tok/s</th><th scope="col">Size</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="9">No candidate results recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h4 class="results-heading">Hardware tier comparison</h4>
+            <div class="table-scroll">
+              <table class="pending-table" data-tier-table>
+                <thead>
+                  <tr><th scope="col">Tier</th><th scope="col">Budget</th><th scope="col">p95</th><th scope="col">Verifier</th><th scope="col">tok/s</th><th scope="col">Status</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="6">No tier results recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <figure class="chart result-chart">
+              <div class="bar-chart" data-tier-chart role="img" aria-label="Verifier pass rate per hardware tier against each tier's accuracy gate">
+                <p class="tier-note">Pending: no measured run exists for any tier.</p>
+              </div>
+              <figcaption>Verifier pass per tier against its accuracy gate. Hatched rows are pending, not zero.</figcaption>
+            </figure>
+
+            <p class="tier-note" data-results-note>Until these tables have measured values, the project makes no speed or accuracy claims.</p>
           </div>
         </div>
       </div>
@@ -795,6 +812,7 @@ python scripts/check_quality.py</code></pre>
     </div>
   </footer>
 
+  <script src="data/benchmarks.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

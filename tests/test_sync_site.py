@@ -1,0 +1,235 @@
+"""Offline tests for syncing benchmark/eval reports into the site data."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts import sync_site as ss
+from weightless.task_schema import load_targets_config
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def targets():
+    return load_targets_config()
+
+
+def write_report(tmp_path: Path, name: str, payload: dict) -> Path:
+    path = tmp_path / name
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def test_sample_data_has_no_invented_measurements(targets):
+    data = ss.build_site_data(targets=targets)
+
+    assert data["status"] == "sample"
+    assert data["sources"] == []
+    assert "pending" in data["note"].lower()
+    assert len(data["tiers"]) == len(targets.tiers)
+    assert all(tier["measured"] is False for tier in data["tiers"])
+    assert all(tier["p95_latency_ms"] is None for tier in data["tiers"])
+    assert [candidate["role"] for candidate in data["candidates"]] == [
+        "baseline",
+        "student",
+        "quantized",
+    ]
+    assert all(
+        candidate["verifier_pass_rate"] is None for candidate in data["candidates"]
+    )
+
+
+def test_benchmark_report_is_normalized(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "benchmark.json",
+        {
+            "model_path": "artifacts/student-q4",
+            "all_tiers_pass": False,
+            "tiers": [
+                {
+                    "tier": "tier1_constrained_cpu",
+                    "p95_latency_ms": 12.5,
+                    "tokens_per_second": 42.0,
+                    "verifier_pass_rate": 0.75,
+                    "exact_match_rate": 0.5,
+                    "format_valid_rate": 1.0,
+                    "safety_compliance_rate": 1.0,
+                    "peak_rss_bytes": 1024,
+                    "peak_rss_human": "1.0 KiB",
+                    "artifact_bytes": 2048,
+                    "artifact_human": "2.0 KiB",
+                    "passed": False,
+                    "budgets": {
+                        "ram_gb": 2,
+                        "max_p95_latency_ms": 4000,
+                        "min_task_accuracy": 0.9,
+                    },
+                    "extra_field": "ignored",
+                }
+            ],
+        },
+    )
+
+    data = ss.build_site_data(benchmark_path=path, targets=targets)
+
+    assert data["status"] == "synced"
+    assert data["sources"] == [str(path)]
+    tier = data["tiers"][0]
+    assert tier["tier"] == "tier1_constrained_cpu"
+    assert tier["verifier_pass_rate"] == 0.75
+    assert tier["measured"] is True
+    assert "extra_field" not in tier
+
+
+def test_artifact_comparison_report_is_normalized(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "compare.json",
+        {
+            "all_artifacts_pass": True,
+            "artifacts": [
+                {
+                    "name": "student-0.5B-q4_k_m",
+                    "role": "quantized",
+                    "artifact_bytes": 4096,
+                    "p95_latency_ms": 3.0,
+                    "verifier_pass_rate": 1.0,
+                    "format_valid_rate": 1.0,
+                    "safety_compliance_rate": 1.0,
+                    "tiers_passed": 4,
+                    "tiers_total": 4,
+                }
+            ],
+        },
+    )
+
+    data = ss.build_site_data(benchmark_path=path, targets=targets)
+
+    assert data["artifacts"][0]["role"] == "quantized"
+    assert data["artifacts"][0]["measured"] is True
+    # No tier rows in this report, so the clearly labelled placeholders stay.
+    assert all(tier["measured"] is False for tier in data["tiers"])
+
+
+def test_eval_candidate_report_is_normalized(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "eval.json",
+        {
+            "task_id": "cli_helper_v1",
+            "test_rows": 2,
+            "candidates": [
+                {
+                    "name": "student-0.5B-f16",
+                    "role": "student",
+                    "format_valid_rate": 1.0,
+                    "verifier_pass_rate": 1.0,
+                    "artifact_human": "512 MiB",
+                }
+            ],
+        },
+    )
+
+    data = ss.build_site_data(eval_path=path, targets=targets)
+
+    candidate = data["candidates"][0]
+    assert candidate["name"] == "student-0.5B-f16"
+    assert candidate["verifier_pass_rate"] == 1.0
+    assert candidate["measured"] is True
+
+
+def test_eval_result_report_maps_baseline_and_student(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "eval-single.json",
+        {
+            "task_id": "cli_helper_v1",
+            "test_rows": 2,
+            "baseline": {
+                "model": "tiny",
+                "total": 2,
+                "verifier_pass": 1,
+                "verifier_pass_rate": 0.5,
+            },
+            "student": {
+                "model": "student",
+                "total": 2,
+                "verifier_pass": 2,
+                "verifier_pass_rate": 1.0,
+            },
+        },
+    )
+
+    data = ss.build_site_data(eval_path=path, targets=targets)
+
+    assert [candidate["name"] for candidate in data["candidates"]] == [
+        "tiny",
+        "student",
+    ]
+    assert [candidate["role"] for candidate in data["candidates"]] == [
+        "baseline",
+        "student",
+    ]
+
+
+def test_suite_candidate_report_keeps_tasks(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "suite.json",
+        {
+            "candidates": [
+                {"name": "student", "role": "student", "verifier_pass_rate": 1.0}
+            ],
+            "tasks": [
+                {
+                    "task_id": "cli_helper_v1",
+                    "candidates": [
+                        {
+                            "name": "student",
+                            "role": "student",
+                            "verifier_pass_rate": 1.0,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    data = ss.build_site_data(eval_path=path, targets=targets)
+
+    assert data["tasks"][0]["task_id"] == "cli_helper_v1"
+    assert data["tasks"][0]["candidates"][0]["name"] == "student"
+
+
+def test_write_site_data_outputs_json_and_js(tmp_path, targets):
+    data = ss.build_site_data(targets=targets)
+
+    json_path, js_path = ss.write_site_data(data, tmp_path)
+
+    assert json.loads(json_path.read_text(encoding="utf-8")) == data
+    script = js_path.read_text(encoding="utf-8")
+    assert "window.weightlessResults =" in script
+    assert "Do not edit by hand" in script
+
+
+def test_check_detects_missing_and_stale_data(tmp_path, targets):
+    data = ss.build_site_data(targets=targets)
+
+    assert ss.data_is_current(data, tmp_path) is False
+    ss.write_site_data(data, tmp_path)
+    assert ss.data_is_current(data, tmp_path) is True
+    assert ss.data_is_current({**data, "status": "synced"}, tmp_path) is False
+
+
+def test_main_check_and_dry_run(tmp_path, capsys):
+    assert ss.main(["--out-dir", str(tmp_path), "--check"]) == 1
+    assert ss.main(["--out-dir", str(tmp_path), "--dry-run"]) == 0
+    assert not (tmp_path / ss.JSON_NAME).exists()
+    assert ss.main(["--out-dir", str(tmp_path)]) == 0
+    assert ss.main(["--out-dir", str(tmp_path), "--check"]) == 0
+    assert "up to date" in capsys.readouterr().out
