@@ -25,6 +25,8 @@ class SiteParser(HTMLParser):
         self.aria_controls: list[str] = []
         self.aria_labelledby: list[str] = []
         self.roles: list[tuple[str, str | None]] = []
+        self.svgs: list[dict] = []
+        self.image_refs: list[str] = []
         self.lang: str | None = None
         self.title = ""
         self._in_title = False
@@ -48,6 +50,12 @@ class SiteParser(HTMLParser):
             self.aria_labelledby.append(values["aria-labelledby"])
         if values.get("role"):
             self.roles.append((values["role"], values.get("id")))
+        if tag == "svg":
+            self.svgs.append(values)
+        if tag in {"image", "use"}:
+            ref = values.get("href") or values.get("xlink:href")
+            if ref:
+                self.image_refs.append(ref)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -174,3 +182,12 @@ def test_pages_workflow_is_valid():
     )
     assert upload["with"]["path"] == "docs"
     assert (REPO_ROOT / upload["with"]["path"] / "index.html").is_file()
+
+def test_inline_diagrams_are_accessible_and_self_contained(parser):
+    assert len(parser.svgs) >= 2
+    for svg in parser.svgs:
+        assert svg.get("role") == "img"
+        assert svg.get("viewbox"), "an SVG needs a viewBox to scale cleanly"
+        label = svg.get("aria-labelledby")
+        assert label and label in parser.ids, "each SVG needs a resolvable title"
+    assert parser.image_refs == [], "diagrams must not reference external images"

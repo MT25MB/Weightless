@@ -339,6 +339,188 @@ a:hover {
   margin-top: 1rem;
 }
 
+/* ---- diagrams -------------------------------------------------------- */
+.diagram {
+  margin: 0 auto clamp(1.8rem, 4vw, 2.6rem);
+  max-width: 560px;
+}
+
+.diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.diagram text {
+  fill: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
+.diagram .step-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.diagram .step-detail,
+.diagram .tier-note-text {
+  fill: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.diagram .box {
+  fill: var(--paper-raised);
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.diagram .box-accent {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.25;
+}
+
+.diagram .arrow {
+  stroke: var(--rule-strong);
+  stroke-width: 1.25;
+  fill: none;
+}
+
+.diagram .arrow-head {
+  fill: var(--rule-strong);
+}
+
+.diagram .diagram-title {
+  fill: var(--ink-faint);
+  font-size: 12px;
+}
+
+.diagram .tier-name {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.diagram .value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-anchor: end;
+}
+
+.diagram .bar {
+  fill: var(--rule-strong);
+}
+
+.diagram .bar-accent {
+  fill: var(--accent);
+}
+
+.diagram figcaption {
+  margin-top: 0.8rem;
+  font-size: 0.84rem;
+  color: var(--ink-faint);
+  text-align: center;
+  max-width: 52ch;
+  margin-inline: auto;
+}
+
+/* ---- charts ---------------------------------------------------------- */
+.chart {
+  margin: 1.6rem auto;
+  max-width: 560px;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chart text {
+  fill: var(--ink);
+  font-family: var(--font-body);
+  font-size: 11px;
+}
+
+.chart .chart-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.chart .axis-label {
+  fill: var(--ink-soft);
+  font-size: 10.5px;
+}
+
+.chart .row-label {
+  font-size: 11.5px;
+}
+
+.chart .hatch {
+  stroke: var(--rule-strong);
+  stroke-width: 2;
+}
+
+.chart .hatch-accent {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.chart .swatch {
+  fill: url(#chart-a-neutral);
+  stroke: var(--rule-strong);
+  stroke-width: 0.75;
+}
+
+.chart .swatch-accent {
+  fill: url(#chart-a-accent);
+  stroke: var(--accent);
+  stroke-width: 0.75;
+}
+
+.chart .bar-placeholder {
+  fill: url(#chart-a-neutral);
+  stroke: var(--rule-strong);
+  stroke-width: 0.75;
+}
+
+.chart .bar-placeholder-accent {
+  fill: url(#chart-a-accent);
+  stroke: var(--accent);
+  stroke-width: 0.75;
+}
+
+.chart .bar-placeholder-b {
+  fill: url(#chart-b-neutral);
+  stroke: var(--rule-strong);
+  stroke-width: 0.75;
+}
+
+.chart .dot {
+  fill: var(--ink);
+}
+
+.chart .dot-empty {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.chart .rule {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+.chart figcaption {
+  margin-top: 0.8rem;
+  font-size: 0.84rem;
+  color: var(--ink-faint);
+  text-align: center;
+  max-width: 52ch;
+  margin-inline: auto;
+}
+
 /* ---- tabs ------------------------------------------------------------ */
 .tablist {
   display: flex;

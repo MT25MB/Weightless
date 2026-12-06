@@ -80,6 +80,46 @@
         <p>Seven stages, from teacher output to a benchmarked artifact.</p>
       </div>
 
+      <figure class="diagram">
+        <svg viewBox="0 0 440 480" role="img" aria-labelledby="fig-pipeline-title" xmlns="http://www.w3.org/2000/svg">
+          <title id="fig-pipeline-title">Pipeline: local teacher, deterministic filter, student fine-tuning and quantization, hardware-tiered execution</title>
+          <defs>
+            <marker id="pipe-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 Z" class="arrow-head"></path>
+            </marker>
+          </defs>
+
+          <rect class="box" x="40" y="20" width="360" height="64" rx="6"></rect>
+          <text x="56" y="44" class="step-title">Teacher</text>
+          <text x="56" y="62" class="step-detail">qwen3.8:27b via Ollama (localhost)</text>
+
+          <path class="arrow" d="M220 84 V104" marker-end="url(#pipe-arrow)"></path>
+
+          <rect class="box box-accent" x="40" y="112" width="360" height="64" rx="6"></rect>
+          <text x="56" y="136" class="step-title">Deterministic filter</text>
+          <text x="56" y="154" class="step-detail">filter_data.py (one line, schema, safety)</text>
+
+          <path class="arrow" d="M220 176 V196" marker-end="url(#pipe-arrow)"></path>
+
+          <rect class="box" x="40" y="204" width="360" height="64" rx="6"></rect>
+          <text x="56" y="228" class="step-title">Student fine-tuning</text>
+          <text x="56" y="246" class="step-detail">train_student.py (LoRA SFT, 360M to 800M)</text>
+
+          <path class="arrow" d="M220 268 V288" marker-end="url(#pipe-arrow)"></path>
+
+          <rect class="box" x="40" y="296" width="360" height="64" rx="6"></rect>
+          <text x="56" y="320" class="step-title">Quantize and export</text>
+          <text x="56" y="338" class="step-detail">export_quant.py (q4_k_m, q4_k_s, int8)</text>
+
+          <path class="arrow" d="M220 360 V380" marker-end="url(#pipe-arrow)"></path>
+
+          <rect class="box" x="40" y="388" width="360" height="64" rx="6"></rect>
+          <text x="56" y="412" class="step-title">Hardware-tiered execution</text>
+          <text x="56" y="430" class="step-detail">bench_targets.py (32 GB, 2 GB, 512 MB)</text>
+        </svg>
+        <figcaption>Teacher output becomes training data only after the deterministic filter accepts it. The exported artifact is then judged against each tier’s budget.</figcaption>
+      </figure>
+
       <div class="tabs" data-tabs>
         <div class="tablist" role="tablist" aria-label="Pipeline stages">
           <button type="button" role="tab" id="tab-generate" aria-controls="panel-generate" aria-selected="true">generate</button>
@@ -149,6 +189,32 @@
         <h2 id="tiers-title">Hardware tiers</h2>
         <p>Envelopes, not achievements: where the student is meant to run.</p>
       </div>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 440 320" role="img" aria-labelledby="fig-tiers-title" xmlns="http://www.w3.org/2000/svg">
+          <title id="fig-tiers-title">Memory envelopes per hardware tier on a logarithmic scale: 32 GB, 2 GB and 512 MB</title>
+
+          <text x="40" y="22" class="diagram-title">Memory envelopes (log scale)</text>
+
+          <text x="40" y="48" class="tier-name">tier0_local_rig</text>
+          <text x="400" y="48" class="value">32 GB RAM, 8 GB VRAM</text>
+          <rect class="bar bar-accent" x="40" y="56" width="360" height="14" rx="3"></rect>
+          <text x="40" y="86" class="tier-note-text">teacher and student, q4_k_m</text>
+
+          <text x="40" y="138" class="tier-name">tier1_constrained_cpu</text>
+          <text x="400" y="138" class="value">2 GB RAM</text>
+          <rect class="bar" x="40" y="146" width="128" height="14" rx="3"></rect>
+          <text x="40" y="176" class="tier-note-text">student only, q4_k_s</text>
+
+          <text x="40" y="228" class="tier-name">tier2_extreme_edge</text>
+          <text x="400" y="228" class="value">512 MB RAM</text>
+          <rect class="bar" x="40" y="236" width="12" height="14" rx="3"></rect>
+          <text x="40" y="266" class="tier-note-text">student only, int8</text>
+
+          <text x="40" y="302" class="tier-note-text">tier0_ryzen5900x_32gb_8gbvram shares the top envelope.</text>
+        </svg>
+        <figcaption>Bar length follows log2 memory, because 512 MB would otherwise be invisible next to 32 GB. The teacher only fits the top tier; the lower tiers are for the student alone.</figcaption>
+      </figure>
 
       <div class="tabs" data-tabs>
         <div class="tablist" role="tablist" aria-label="Hardware tiers">
@@ -226,7 +292,7 @@
     <section class="section container" id="benchmarks" aria-labelledby="benchmarks-title">
       <div class="section-head">
         <h2 id="benchmarks-title">Benchmarks</h2>
-        <p>What gets measured, and what we can honestly claim today.</p>
+        <p>What gets measured, and what is still pending.</p>
       </div>
 
       <div class="tabs" data-tabs>
@@ -247,6 +313,121 @@
           <div class="tabpanel" role="tabpanel" id="panel-results" aria-labelledby="tab-results" tabindex="0">
             <h3>Current results</h3>
             <p>There are no real numbers yet. The harness runs end to end in mock mode and passes all four tiers, but a stub predictor answers in microseconds, so those figures say nothing about model performance. Real numbers need a pulled teacher, a trained artifact, and a non-mock run.</p>
+
+            <figure class="chart">
+              <svg viewBox="0 0 440 240" role="img" aria-labelledby="chart-tasks-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="chart-tasks-title">Placeholder chart comparing a baseline tiny model with the distilled Weightless model on format validity, safety compliance and exact match for the cli_helper and json_formatter tasks. The bars are hatched placeholders with no measured values.</title>
+                <defs>
+                  <pattern id="chart-a-neutral" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="6" class="hatch"></line>
+                  </pattern>
+                  <pattern id="chart-a-accent" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="6" class="hatch-accent"></line>
+                  </pattern>
+                </defs>
+
+                <text x="40" y="20" class="chart-title">Task compliance</text>
+                <rect class="swatch" x="40" y="30" width="10" height="10"></rect>
+                <text x="56" y="39" class="axis-label">baseline tiny</text>
+                <rect class="swatch-accent" x="150" y="30" width="10" height="10"></rect>
+                <text x="166" y="39" class="axis-label">distilled Weightless</text>
+
+                <text x="120" y="64" class="axis-label">cli_helper</text>
+                <text x="300" y="64" class="axis-label">json_formatter</text>
+
+                <text x="40" y="84" class="row-label">Format valid</text>
+                <rect class="bar-placeholder" x="120" y="90" width="90" height="9" rx="2"></rect>
+                <text x="216" y="98" class="axis-label">?</text>
+                <rect class="bar-placeholder-accent" x="120" y="106" width="110" height="9" rx="2"></rect>
+                <text x="236" y="114" class="axis-label">?</text>
+                <rect class="bar-placeholder" x="300" y="90" width="90" height="9" rx="2"></rect>
+                <text x="396" y="98" class="axis-label">?</text>
+                <rect class="bar-placeholder-accent" x="300" y="106" width="110" height="9" rx="2"></rect>
+                <text x="416" y="114" class="axis-label">?</text>
+
+                <text x="40" y="136" class="row-label">Safety</text>
+                <rect class="bar-placeholder" x="120" y="142" width="90" height="9" rx="2"></rect>
+                <text x="216" y="150" class="axis-label">?</text>
+                <rect class="bar-placeholder-accent" x="120" y="158" width="110" height="9" rx="2"></rect>
+                <text x="236" y="166" class="axis-label">?</text>
+                <rect class="bar-placeholder" x="300" y="142" width="90" height="9" rx="2"></rect>
+                <text x="396" y="150" class="axis-label">?</text>
+                <rect class="bar-placeholder-accent" x="300" y="158" width="110" height="9" rx="2"></rect>
+                <text x="416" y="166" class="axis-label">?</text>
+
+                <text x="40" y="188" class="row-label">Exact match</text>
+                <rect class="bar-placeholder" x="120" y="194" width="90" height="9" rx="2"></rect>
+                <text x="216" y="202" class="axis-label">?</text>
+                <rect class="bar-placeholder-accent" x="120" y="210" width="110" height="9" rx="2"></rect>
+                <text x="236" y="218" class="axis-label">?</text>
+                <rect class="bar-placeholder" x="300" y="194" width="90" height="9" rx="2"></rect>
+                <text x="396" y="202" class="axis-label">?</text>
+                <rect class="bar-placeholder-accent" x="300" y="210" width="110" height="9" rx="2"></rect>
+                <text x="416" y="218" class="axis-label">?</text>
+              </svg>
+              <figcaption>Layout preview only. Hatched bars carry no values: no baseline-versus-distilled comparison has been measured outside mock mode yet, so nothing here is a result.</figcaption>
+            </figure>
+
+            <figure class="chart">
+              <svg viewBox="0 0 440 360" role="img" aria-labelledby="chart-quant-title" xmlns="http://www.w3.org/2000/svg">
+                <title id="chart-quant-title">Qualitative quantization trade-offs for f16, q4_k_m, q4_k_s and int8, followed by a placeholder throughput chart for the three hardware tiers with no measured values.</title>
+                <defs>
+                  <pattern id="chart-b-neutral" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="6" class="hatch"></line>
+                  </pattern>
+                </defs>
+
+                <text x="40" y="20" class="chart-title">Quantization trade-offs</text>
+                <text x="40" y="36" class="axis-label">Documented tendencies, not measurements</text>
+
+                <text x="40" y="60" class="axis-label">Artifact</text>
+                <text x="170" y="60" class="axis-label">Size</text>
+                <text x="270" y="60" class="axis-label">Quality</text>
+                <line class="rule" x1="40" y1="68" x2="400" y2="68"></line>
+
+                <text x="40" y="93" class="row-label">f16</text>
+                <rect class="dot" x="170" y="84" width="10" height="10"></rect>
+                <rect class="dot" x="184" y="84" width="10" height="10"></rect>
+                <rect class="dot" x="198" y="84" width="10" height="10"></rect>
+                <text x="270" y="93" class="axis-label">most faithful</text>
+
+                <text x="40" y="133" class="row-label">q4_k_m</text>
+                <rect class="dot" x="170" y="124" width="10" height="10"></rect>
+                <rect class="dot" x="184" y="124" width="10" height="10"></rect>
+                <rect class="dot-empty" x="198" y="124" width="10" height="10"></rect>
+                <text x="270" y="133" class="axis-label">balanced</text>
+
+                <text x="40" y="173" class="row-label">q4_k_s</text>
+                <rect class="dot" x="170" y="164" width="10" height="10"></rect>
+                <rect class="dot-empty" x="184" y="164" width="10" height="10"></rect>
+                <rect class="dot-empty" x="198" y="164" width="10" height="10"></rect>
+                <text x="270" y="173" class="axis-label">more loss</text>
+
+                <text x="40" y="213" class="row-label">int8</text>
+                <rect class="dot" x="170" y="204" width="10" height="10"></rect>
+                <rect class="dot-empty" x="184" y="204" width="10" height="10"></rect>
+                <rect class="dot-empty" x="198" y="204" width="10" height="10"></rect>
+                <text x="270" y="213" class="axis-label">runtime-dependent</text>
+
+                <line class="rule" x1="40" y1="236" x2="400" y2="236"></line>
+                <text x="40" y="258" class="chart-title">Throughput by tier</text>
+                <text x="40" y="274" class="axis-label">Pending a non-mock run; no values are shown.</text>
+
+                <text x="40" y="296" class="row-label">tier0_local_rig</text>
+                <rect class="bar-placeholder-b" x="190" y="288" width="150" height="10" rx="2"></rect>
+                <text x="348" y="297" class="axis-label">?</text>
+
+                <text x="40" y="322" class="row-label">tier1_constrained_cpu</text>
+                <rect class="bar-placeholder-b" x="190" y="314" width="150" height="10" rx="2"></rect>
+                <text x="348" y="323" class="axis-label">?</text>
+
+                <text x="40" y="348" class="row-label">tier2_extreme_edge</text>
+                <rect class="bar-placeholder-b" x="190" y="340" width="150" height="10" rx="2"></rect>
+                <text x="348" y="349" class="axis-label">?</text>
+              </svg>
+              <figcaption>Size and quality reflect the trade-offs documented in the model card; they are not measurements. Throughput bars are placeholders: no tier has been measured on real hardware yet.</figcaption>
+            </figure>
+
             <table class="pending-table">
               <thead>
                 <tr><th scope="col">Metric</th><th scope="col">Baseline</th><th scope="col">Distilled student</th></tr>
