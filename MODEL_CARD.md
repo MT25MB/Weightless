@@ -57,7 +57,7 @@ All three verifiers check form and a short list of dangerous patterns. None prov
 
 ## Quantization trade-offs
 
-The export stage merges the LoRA adapter into its base model and prepares one of several artifact formats:
+The export stage merges the LoRA adapter into its base model and prepares one or more artifact formats (several at once with `--variants`):
 
 | Format | Tool | Rough trade-off |
 | --- | --- | --- |

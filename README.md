@@ -188,7 +188,7 @@ python scripts/check_quality.py   # pytest plus link, YAML and artifact checks
 python scripts/sync_site.py --check   # site data matches the committed reports
 ```
 
-The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --latest` (newest report in `artifacts/benchmarks/`) or `--benchmark reports/benchmark.json --eval reports/eval.json`; with no reports it writes labelled placeholders.
+The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --from-dir artifacts/benchmarks` (every report, oldest first), `--latest` (newest only), or explicit `--benchmark`/`--eval` paths; with no reports it writes labelled placeholders.
 
 Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 
