@@ -564,6 +564,7 @@
             <p>The report also lists each tier’s budget, meaning its RAM, VRAM, storage, accuracy and p95 latency ceilings, so a result can be read against the envelope it was judged on.</p>
             <p>Several artifacts can be compared in one pass, for example a sub-0.5B student against a 0.5B-1.5B one, or f16 against q4 and int8 exports, with size, memory, latency and pass rate side by side.</p>
             <p>Latency and throughput use a word-count token proxy, so they need no tokenizer at runtime. That makes them cheap and reproducible, and also makes them an estimate rather than a claim about a specific inference stack.</p>
+            <p>Runs write timestamped JSON and Markdown reports under <code>artifacts/benchmarks/</code>. <code>scripts/sync_site.py</code> reads the latest one into this page, tagging each row as measured or leaving it as a labelled placeholder.</p>
             </div>
             <aside class="aside-visual">
               <svg viewBox="0 0 220 170" role="img" aria-labelledby="glyph-timing-title" xmlns="http://www.w3.org/2000/svg">
