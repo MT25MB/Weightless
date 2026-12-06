@@ -33,6 +33,7 @@ window.weightlessResults = {
         "min_task_accuracy": 0.95,
         "min_validation_pass_rate": 0.99
       },
+      "task_type": null,
       "measured": false
     },
     {
@@ -62,6 +63,7 @@ window.weightlessResults = {
         "min_task_accuracy": 0.95,
         "min_validation_pass_rate": 0.99
       },
+      "task_type": null,
       "measured": false
     },
     {
@@ -91,6 +93,7 @@ window.weightlessResults = {
         "min_task_accuracy": 0.9,
         "min_validation_pass_rate": 0.97
       },
+      "task_type": null,
       "measured": false
     },
     {
@@ -120,6 +123,7 @@ window.weightlessResults = {
         "min_task_accuracy": 0.8,
         "min_validation_pass_rate": 0.95
       },
+      "task_type": null,
       "measured": false
     }
   ],
@@ -132,6 +136,8 @@ window.weightlessResults = {
       "quant": null,
       "artifact_bytes": null,
       "artifact_human": null,
+      "gguf_files": null,
+      "gguf_total_bytes": null,
       "total": null,
       "format_valid_rate": null,
       "safety_compliance_rate": null,
@@ -153,6 +159,8 @@ window.weightlessResults = {
       "quant": null,
       "artifact_bytes": null,
       "artifact_human": null,
+      "gguf_files": null,
+      "gguf_total_bytes": null,
       "total": null,
       "format_valid_rate": null,
       "safety_compliance_rate": null,
@@ -174,6 +182,8 @@ window.weightlessResults = {
       "quant": null,
       "artifact_bytes": null,
       "artifact_human": null,
+      "gguf_files": null,
+      "gguf_total_bytes": null,
       "total": null,
       "format_valid_rate": null,
       "safety_compliance_rate": null,

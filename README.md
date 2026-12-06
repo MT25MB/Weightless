@@ -157,7 +157,7 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 - Regex tasks (`regex_builder.yaml`) require a single line, at most 240 characters, no fences or backticks, a pattern that compiles with `re.compile`, and example cases (task-level plus any per-row `test_cases`) that match or reject as declared.
 - Evaluation reports the verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 checkpoints.
 - Quantization parity (`--compare --parity`) compares each quantized candidate with the reference student: output agreement, verifier, schema or regex regressions, and dangerous outputs are reported per candidate.
-- Benchmarking records the machine summary (logical cores, available RAM, runtime backend), cold and warm latency, peak process RSS, approximate tokens per second, and task pass rate per tier against that tier's budget. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
+- Benchmarking records the machine summary (logical cores, available RAM, runtime backend), cold and warm latency, peak process RSS, GPU VRAM when visible, approximate tokens per second, and task pass rate per tier against that tier's budget. Artifact size is recorded per file, so a q4_k_m and q8_0 GGUF can be compared directly. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
 
 ## Project layout
 
