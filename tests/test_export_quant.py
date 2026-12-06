@@ -246,6 +246,26 @@ def test_iq_profiles_are_configured(tmp_path, monkeypatch):
     assert any("imatrix" in note for note in manifest["notes"])
 
 
+def test_q8_profile_is_recorded_in_the_manifest(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, "llama-quantize")
+    )
+    checkpoint = tmp_path / "student.gguf"
+    checkpoint.write_bytes(b"x")
+
+    manifest = eq.export_artifact(checkpoint, tmp_path / "out", "q8_0")
+
+    assert manifest["schema_version"] == eq.SCHEMA_VERSION
+    assert manifest["quant_profile"] == "Q8_0"
+    assert manifest["quantization_command"] == [
+        "llama-quantize",
+        str(tmp_path / "out" / "student.gguf"),
+        str(tmp_path / "out" / "student.q8_0.gguf"),
+        "Q8_0",
+    ]
+    assert manifest["export_status"] == "prepared"
+
+
 def test_base_model_gguf_conversion_uses_merged_model(tmp_path, monkeypatch):
     converter = tmp_path / "convert_hf_to_gguf.py"
     converter.write_text("", encoding="utf-8")

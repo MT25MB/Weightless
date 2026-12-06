@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import ClassVar
 
@@ -188,6 +189,78 @@ def test_collect_metrics_handles_empty_history():
     assert metrics["train_loss_last"] is None
     assert metrics["eval_loss_final"] is None
     assert metrics["epochs_completed"] == 0
+
+
+def test_collect_metrics_keeps_full_histories():
+    history = [
+        {"step": 1, "loss": 1.5, "epoch": 1},
+        {"step": 2, "eval_loss": 1.2, "epoch": 1},
+        {"step": 3, "loss": 0.9, "epoch": 2},
+        {"step": 4, "eval_loss": 0.8, "epoch": 2},
+    ]
+
+    metrics = ts.collect_metrics(history, {"eval_loss": 0.75})
+
+    assert metrics["train_loss_history"] == [
+        {"step": 1, "epoch": 1, "loss": 1.5},
+        {"step": 3, "epoch": 2, "loss": 0.9},
+    ]
+    assert metrics["eval_loss_curve"][-1] == {
+        "step": 4,
+        "epoch": 2,
+        "eval_loss": 0.8,
+    }
+    assert metrics["eval_perplexity"] == pytest.approx(math.exp(0.75))
+
+
+def test_dry_run_carries_training_knobs(tmp_path, capsys):
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    write_split(train_path, ["prompt one"])
+    write_split(val_path, ["prompt two"])
+
+    code = ts.main(
+        [
+            "--train-data", str(train_path),
+            "--val-data", str(val_path),
+            "--output-dir", str(tmp_path / "student"),
+            "--base-model", "local-base",
+            "--max-seq-len", "128",
+            "--batch-size", "2",
+            "--gradient-accumulation-steps", "3",
+            "--learning-rate", "0.0001",
+            "--dry-run",
+        ]
+    )
+
+    assert code == 0
+    printed = capsys.readouterr().out
+    plan = json.loads(printed[printed.index("{"):])
+    assert plan["max_seq_len"] == 128
+    assert plan["batch_size"] == 2
+    assert plan["gradient_accumulation_steps"] == 3
+    assert plan["learning_rate"] == pytest.approx(0.0001)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--epochs", "0"],
+        ["--max-seq-len", "4"],
+        ["--batch-size", "0"],
+        ["--gradient-accumulation-steps", "0"],
+        ["--learning-rate", "0"],
+    ],
+)
+def test_cli_rejects_invalid_knobs(tmp_path, extra):
+    with pytest.raises(SystemExit):
+        ts.main(
+            [
+                "--train-data", str(tmp_path / "train.jsonl"),
+                "--val-data", str(tmp_path / "val.jsonl"),
+                "--output-dir", str(tmp_path / "student"),
+                *extra,
+            ]
+        )
 
 def test_main_reports_backend_error_cleanly(tmp_path, capsys, monkeypatch):
     train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"

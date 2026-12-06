@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -41,6 +42,12 @@ from weightless.task_schema import (
 DEFAULT_EPOCHS = 2
 DEFAULT_SEED = 42
 DEFAULT_MAX_SEQ_LEN = 256
+DEFAULT_LORA_R = 8
+DEFAULT_LORA_ALPHA = 16
+DEFAULT_LORA_DROPOUT = 0.05
+DEFAULT_LEARNING_RATE = 2e-4
+DEFAULT_BATCH_SIZE = 1
+DEFAULT_GRAD_ACCUM = 4
 MIN_CUDA_VRAM_GB = 2.0
 
 Trainer = Callable[["TrainingPlan", list[dict], list[dict]], None]
@@ -92,12 +99,12 @@ class TrainingPlan:
     train_rows: int
     val_rows: int
     task_id: str
-    lora_r: int = 8
-    lora_alpha: int = 16
-    lora_dropout: float = 0.05
-    learning_rate: float = 2e-4
-    batch_size: int = 1
-    gradient_accumulation_steps: int = 4
+    lora_r: int = DEFAULT_LORA_R
+    lora_alpha: int = DEFAULT_LORA_ALPHA
+    lora_dropout: float = DEFAULT_LORA_DROPOUT
+    learning_rate: float = DEFAULT_LEARNING_RATE
+    batch_size: int = DEFAULT_BATCH_SIZE
+    gradient_accumulation_steps: int = DEFAULT_GRAD_ACCUM
     max_seq_len: int = DEFAULT_MAX_SEQ_LEN
     device: str = "auto"
     resolved_device: str | None = None
@@ -209,17 +216,37 @@ def build_training_kwargs(plan: TrainingPlan, use_cpu: bool, eval_key: str) -> d
 
 def collect_metrics(log_history: list[dict], eval_metrics: dict) -> dict:
     """Summarize Trainer history into train and validation metrics."""
-    train_losses = [
-        entry["loss"] for entry in log_history if "loss" in entry and "eval_loss" not in entry
+    train_history = [
+        {"step": entry.get("step"), "epoch": entry.get("epoch"), "loss": entry["loss"]}
+        for entry in log_history
+        if "loss" in entry and "eval_loss" not in entry
     ]
-    eval_losses = [entry["eval_loss"] for entry in log_history if "eval_loss" in entry]
+    eval_history = [
+        {
+            "step": entry.get("step"),
+            "epoch": entry.get("epoch"),
+            "eval_loss": entry["eval_loss"],
+        }
+        for entry in log_history
+        if "eval_loss" in entry
+    ]
+    train_losses = [entry["loss"] for entry in train_history]
+    eval_losses = [entry["eval_loss"] for entry in eval_history]
     epochs = [entry["epoch"] for entry in log_history if "epoch" in entry]
+    final_loss = eval_metrics.get(
+        "eval_loss", eval_losses[-1] if eval_losses else None
+    )
     return {
         "train_loss_last": train_losses[-1] if train_losses else None,
+        "train_loss_history": train_history,
         "train_steps_logged": len(train_losses),
         "eval_loss_history": eval_losses,
-        "eval_loss_final": eval_metrics.get(
-            "eval_loss", eval_losses[-1] if eval_losses else None
+        "eval_loss_curve": eval_history,
+        "eval_loss_final": final_loss,
+        "eval_perplexity": (
+            math.exp(final_loss)
+            if final_loss is not None and final_loss < 50
+            else None
         ),
         "epochs_completed": int(epochs[-1]) if epochs else 0,
     }
@@ -381,6 +408,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument(
+        "--max-seq-len",
+        type=int,
+        default=None,
+        help="override the student registry's max sequence length",
+    )
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+    parser.add_argument(
+        "--gradient-accumulation-steps", type=int, default=DEFAULT_GRAD_ACCUM
+    )
+    parser.add_argument("--learning-rate", type=float, default=DEFAULT_LEARNING_RATE)
+    parser.add_argument(
         "--device",
         choices=["auto", "cuda", "directml", "cpu"],
         default="auto",
@@ -395,6 +433,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.epochs < 1:
         parser.error("--epochs must be >= 1")
+    if args.max_seq_len is not None and args.max_seq_len < 8:
+        parser.error("--max-seq-len must be >= 8")
+    if args.batch_size < 1:
+        parser.error("--batch-size must be >= 1")
+    if args.gradient_accumulation_steps < 1:
+        parser.error("--gradient-accumulation-steps must be >= 1")
+    if args.learning_rate <= 0:
+        parser.error("--learning-rate must be > 0")
 
     config = load_task_config(args.task_config)
     registry = load_student_registry(args.student_config)
@@ -420,7 +466,14 @@ def main(argv: list[str] | None = None) -> int:
         val_rows=len(val_rows),
         task_id=config.task_id,
         device=args.device,
-        max_seq_len=student.max_seq_len if student else DEFAULT_MAX_SEQ_LEN,
+        max_seq_len=(
+            args.max_seq_len
+            if args.max_seq_len is not None
+            else (student.max_seq_len if student else DEFAULT_MAX_SEQ_LEN)
+        ),
+        batch_size=args.batch_size,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
+        learning_rate=args.learning_rate,
     )
     if args.dry_run:
         print("[dry-run] no model files written")

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import builtins
+import json
+import subprocess
 
 import pytest
 
@@ -61,3 +63,98 @@ def test_non_gguf_model_file_is_rejected_clearly(tmp_path):
     with pytest.raises(runner.RunnerError, match="unsupported model file") as excinfo:
         runner.infer("anything", weights, 8, mock=False, device="cpu")
     assert ".gguf" in str(excinfo.value)
+
+
+def test_llama_cli_backend_runs_subprocess(monkeypatch, tmp_path):
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"x")
+    monkeypatch.setattr(runner, "find_llama_cli", lambda: "C:/tools/llama-cli.exe")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(
+            command, 0, "Request: hi\nCommand: find .\n", ""
+        )
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+
+    assert runner.infer("hi", gguf, 8, False, backend="llama_cli") == "find ."
+    command = calls[0][0]
+    assert command[0] == "C:/tools/llama-cli.exe"
+    assert "-no-cnv" in command
+    assert command[command.index("-n") + 1] == "8"
+
+
+def test_llama_cli_missing_reports_error(monkeypatch, tmp_path):
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"x")
+    monkeypatch.setattr(runner, "find_llama_cli", lambda: None)
+
+    with pytest.raises(runner.RunnerError, match="llama-cli"):
+        runner.infer("hi", gguf, 8, False, backend="llama_cli")
+
+
+def test_llama_server_backend_posts_completion(monkeypatch, tmp_path):
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"x")
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"content": "df -h"}).encode()
+
+    def fake_urlopen(request, timeout=None):
+        captured["url"] = request.full_url
+        captured["payload"] = json.loads(request.data)
+        return FakeResponse()
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", fake_urlopen)
+
+    assert (
+        runner.infer(
+            "disk",
+            gguf,
+            8,
+            False,
+            backend="llama_server",
+            server_url="http://127.0.0.1:8080",
+        )
+        == "df -h"
+    )
+    assert captured["url"] == "http://127.0.0.1:8080/completion"
+    assert captured["payload"]["n_predict"] == 8
+    assert captured["payload"]["temperature"] == 0
+
+
+def test_llama_server_requires_url(tmp_path):
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"x")
+
+    with pytest.raises(runner.RunnerError, match="server-url"):
+        runner.local_generate("hi", gguf, 8, backend="llama_server")
+
+
+def test_resolve_backend_prefers_available_tools(monkeypatch, tmp_path):
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"x")
+
+    monkeypatch.setattr(
+        runner, "module_available", lambda name: name == "llama_cpp"
+    )
+    assert runner.resolve_backend(gguf) == "llama_cpp"
+
+    monkeypatch.setattr(runner, "module_available", lambda name: False)
+    monkeypatch.setattr(runner, "find_llama_cli", lambda: "/usr/bin/llama-cli")
+    assert runner.resolve_backend(gguf) == "llama_cli"
+
+    monkeypatch.setattr(runner, "find_llama_cli", lambda: None)
+    assert runner.resolve_backend(gguf, server_url="http://x") == "llama_server"
+    assert runner.resolve_backend(gguf) == "llama_cpp"
+    assert runner.resolve_backend(tmp_path) == "transformers"

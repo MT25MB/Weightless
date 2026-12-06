@@ -15,7 +15,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import json
+import shutil
+import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +34,8 @@ from scripts.train_student import detect_device
 
 DEFAULT_MAX_TOKENS = 64
 DEFAULT_CTX = 2048
+DEFAULT_TIMEOUT = 120.0
+BACKENDS = ("auto", "llama_cpp", "llama_cli", "llama_server", "transformers")
 _MODEL_CACHE: dict = {}
 
 
@@ -47,6 +54,39 @@ def clean_command(text: str) -> str:
 
 def resolve_device(requested: str = "auto") -> str:
     return detect_device() if requested == "auto" else requested
+
+
+def module_available(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        # A stub module injected in tests may lack __spec__.
+        return name in sys.modules
+
+
+def find_llama_cli() -> str | None:
+    for name in ("llama-cli", "llama-cli.exe"):
+        executable = shutil.which(name)
+        if executable:
+            return executable
+    return None
+
+
+def resolve_backend(
+    model_path: Path, requested: str = "auto", server_url: str | None = None
+) -> str:
+    """Pick a backend: explicit wins, otherwise probe what is available."""
+    if requested != "auto":
+        return requested
+    if server_url:
+        return "llama_server"
+    if model_path.is_file():
+        if module_available("llama_cpp"):
+            return "llama_cpp"
+        if find_llama_cli():
+            return "llama_cli"
+        return "llama_cpp"  # surfaces the install message
+    return "transformers"
 
 
 def _gguf_generate(model_path: Path, prompt: str, max_tokens: int, device: str) -> str:
@@ -70,6 +110,78 @@ def _gguf_generate(model_path: Path, prompt: str, max_tokens: int, device: str) 
         f"Request: {prompt}\nCommand: ", max_tokens=max_tokens, temperature=0.0
     )
     return completion["choices"][0]["text"]
+
+
+def _llama_cli_generate(model_path: Path, prompt: str, max_tokens: int) -> str:
+    executable = find_llama_cli()
+    if executable is None:
+        raise RunnerError(
+            "llama-cli not found on PATH; install llama.cpp, use "
+            "--backend llama_cpp, or pass --server-url (--mock stays offline)"
+        )
+    full_prompt = f"Request: {prompt}\nCommand: "
+    command = [
+        executable,
+        "-m", str(model_path),
+        "-p", full_prompt,
+        "-n", str(max_tokens),
+        "--temp", "0",
+        "-no-cnv",
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=DEFAULT_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RunnerError(f"llama-cli failed: {exc}") from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout).strip().splitlines()
+        raise RunnerError(
+            f"llama-cli exited {completed.returncode}: "
+            f"{detail[-1] if detail else 'no output'}"
+        )
+    output = completed.stdout
+    if full_prompt in output:
+        output = output.split(full_prompt, 1)[1]
+    return output
+
+
+def _llama_server_generate(
+    server_url: str | None, prompt: str, max_tokens: int
+) -> str:
+    if not server_url:
+        raise RunnerError(
+            "llama-server inference needs --server-url "
+            "(for example http://127.0.0.1:8080)"
+        )
+    url = server_url.rstrip("/") + "/completion"
+    payload = {
+        "prompt": f"Request: {prompt}\nCommand: ",
+        "n_predict": max_tokens,
+        "temperature": 0,
+        "stream": False,
+    }
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=DEFAULT_TIMEOUT) as response:
+            data = json.loads(response.read().decode("utf-8-sig"))
+    except OSError as exc:
+        raise RunnerError(f"llama-server request failed: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise RunnerError(f"llama-server returned non-JSON: {exc}") from exc
+    content = data.get("content") if isinstance(data, dict) else None
+    if not isinstance(content, str):
+        raise RunnerError(f"unexpected llama-server response: {data!r}")
+    return content
 
 
 def _transformers_generate(
@@ -136,17 +248,30 @@ def local_generate(
     max_tokens: int,
     base_model: str | None = None,
     device: str = "auto",
+    *,
+    backend: str = "auto",
+    server_url: str | None = None,
 ) -> str:
-    """Generate with a local GGUF or Transformers model; imports libs lazily."""
-    resolved = resolve_device(device)
-    if model_path.is_file():
-        if model_path.suffix.lower() != ".gguf":
-            raise RunnerError(
-                f"unsupported model file: {model_path.name} (expected .gguf); "
-                "pass a Hugging Face checkpoint directory instead"
-            )
-        return _gguf_generate(model_path, prompt, max_tokens, resolved)
-    return _transformers_generate(model_path, prompt, max_tokens, resolved, base_model)
+    """Generate with the selected local backend; tools are imported lazily."""
+    resolved_device = resolve_device(device)
+    resolved_backend = resolve_backend(model_path, backend, server_url)
+    if resolved_backend == "llama_server":
+        return _llama_server_generate(server_url, prompt, max_tokens)
+    if (
+        model_path.is_file()
+        and model_path.suffix.lower() != ".gguf"
+    ):
+        raise RunnerError(
+            f"unsupported model file: {model_path.name} (expected .gguf); "
+            "pass a Hugging Face checkpoint directory instead"
+        )
+    if resolved_backend == "llama_cli":
+        return _llama_cli_generate(model_path, prompt, max_tokens)
+    if resolved_backend == "llama_cpp":
+        return _gguf_generate(model_path, prompt, max_tokens, resolved_device)
+    return _transformers_generate(
+        model_path, prompt, max_tokens, resolved_device, base_model
+    )
 
 
 def infer(
@@ -156,6 +281,9 @@ def infer(
     mock: bool,
     base_model: str | None = None,
     device: str = "auto",
+    *,
+    backend: str = "auto",
+    server_url: str | None = None,
 ) -> str:
     if mock:
         raw = deterministic_mock_response(prompt)
@@ -164,7 +292,10 @@ def infer(
             raise RunnerError("--model-path is required unless --mock is set")
         if not model_path.exists():
             raise RunnerError(f"model path not found: {model_path}")
-        raw = local_generate(prompt, model_path, max_tokens, base_model, device)
+        raw = local_generate(
+            prompt, model_path, max_tokens, base_model, device,
+            backend=backend, server_url=server_url,
+        )
     command = clean_command(raw)
     if not command:
         raise RunnerError("model returned an empty command")
@@ -182,6 +313,16 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["auto", "cuda", "directml", "cpu"],
         default="auto",
         help="inference device (auto detects CUDA/DirectML/CPU)",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=list(BACKENDS),
+        default="auto",
+        help="local inference backend (auto probes llama_cpp, llama-cli, then transformers)",
+    )
+    parser.add_argument(
+        "--server-url",
+        help="running llama-server URL for --backend llama_server",
     )
     parser.add_argument("--mock", action="store_true", help="offline deterministic predictor")
     return parser
@@ -201,6 +342,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.mock,
                 args.base_model,
                 args.device,
+                backend=args.backend,
+                server_url=args.server_url,
             )
         )
     except RunnerError as exc:
