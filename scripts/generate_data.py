@@ -51,6 +51,9 @@ ALL_TASK_CONFIGS = (
     REPO_ROOT / "configs" / "tasks" / "regex_builder.yaml",
 )
 MAX_ATTEMPTS = 3
+# Single-turn answers are short: cap completions per task type so a 27B
+# teacher cannot ramble (an explicit lower --max-tokens still wins).
+TASK_TOKEN_BUDGETS = {"shell": 96, "json": 128, "regex": 96}
 BACKOFF_BASE_SECONDS = 0.25
 DEFAULT_TIMEOUT = 120.0  # a 32B teacher on first token can be slow on CPU offload
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
@@ -152,6 +155,14 @@ HARD_PROMPT_TEMPLATES: dict[str, tuple[str, ...]] = {
         "Hard case (backtracking): avoid nested quantifiers that can blow up on long input. {prompt}",
     ),
 }
+
+
+def response_token_budget(config: TaskConfig, configured: int | None) -> int:
+    """Short single-turn bound per task type; a lower explicit cap wins."""
+    budget = TASK_TOKEN_BUDGETS.get(config.task_type, 128)
+    if configured is None:
+        return budget
+    return min(configured, budget)
 
 
 def dedupe_prompts(prompts: list[str]) -> list[str]:
@@ -473,6 +484,17 @@ def append_rows(path: Path, rows: list[dict]) -> None:
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def rejected_path_for(
+    out_path: Path | None, explicit: Path | None = None
+) -> Path | None:
+    """Where rejected rows go: explicit path, or beside the accepted JSONL."""
+    if explicit is not None:
+        return explicit
+    if out_path is None:
+        return None
+    return out_path.with_suffix(".rejected.jsonl")
 
 
 def deterministic_mock_response(prompt: str) -> str:
@@ -807,10 +829,13 @@ def generate_dataset(
     retry_rejected: bool = False,
     samples: int = 1,
     consistency_threshold: float = 0.5,
+    max_attempts: int = MAX_ATTEMPTS,
+    rejected_path: Path | None = None,
     extra_seeds: list[str] | None = None,
     progress_fn: Callable[[str], None] | None = None,
 ) -> GenerationSummary:
     """Append new rows to out_path, skipping prompts already accepted or rejected."""
+    max_tokens = response_token_budget(config, max_tokens)
     seeds = list(config.seed_prompts) + list(extra_seeds or [])
     base_prompts = expand_seed_prompts(seeds, count, seed)
     prompts = list(base_prompts)
@@ -923,6 +948,7 @@ def generate_dataset(
                             timeout=timeout,
                             think_strip=False,
                             enable_thinking=enable_thinking,
+                            max_attempts=max_attempts,
                         )
                     except GenerationError as exc:
                         summary.failed += 1
@@ -948,6 +974,20 @@ def generate_dataset(
                         "prompt": prompt,
                         "reason": "inconsistent_response",
                     }
+                    if rejected_path is not None:
+                        append_rows(
+                            rejected_path,
+                            [
+                                {
+                                    "task_id": config.task_id,
+                                    "teacher_model": model,
+                                    "prompt": prompt,
+                                    "response": responses[0],
+                                    "samples": responses,
+                                    "reject_reason": "inconsistent_response",
+                                }
+                            ],
+                        )
                     print(
                         f"warning: inconsistent samples for {prompt!r}",
                         file=sys.stderr,
@@ -972,6 +1012,11 @@ def generate_dataset(
                             "prompt": prompt,
                             "reason": reason,
                         }
+                        if rejected_path is not None:
+                            append_rows(
+                                rejected_path,
+                                [{**row, "reject_reason": reason}],
+                            )
                         print(
                             f"warning: pre-check rejected {prompt!r}: {reason}",
                             file=sys.stderr,
@@ -1125,6 +1170,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"per-request timeout seconds (default: {DEFAULT_TIMEOUT:.0f})",
     )
+    parser.add_argument(
+        "--max-attempts",
+        type=int,
+        default=MAX_ATTEMPTS,
+        help="teacher request attempts before giving up (default: 3)",
+    )
+    parser.add_argument(
+        "--rejected-out",
+        type=Path,
+        help="JSONL for rejected rows (default: <out>.rejected.jsonl)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="report the work without writing files")
     parser.add_argument(
         "--mock",
@@ -1168,6 +1224,10 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--all-tasks cannot be combined with --mine-failures")
         if args.out is not None and args.out.suffix:
             parser.error("--all-tasks needs --out to be a directory (or omit --out)")
+        if args.rejected_out is not None:
+            parser.error("--rejected-out is not supported with --all-tasks")
+    if args.max_attempts < 1:
+        parser.error("--max-attempts must be >= 1")
     for path in args.mine_failures:
         if not path.is_file():
             parser.error(f"failure file not found: {path}")
@@ -1217,6 +1277,7 @@ def main(argv: list[str] | None = None) -> int:
         "retry_rejected": args.retry_rejected,
         "samples": args.samples,
         "consistency_threshold": args.consistency_threshold,
+        "max_attempts": args.max_attempts,
         "extra_seeds": args.seed_prompt,
     }
 
@@ -1232,7 +1293,12 @@ def main(argv: list[str] | None = None) -> int:
                     / "raw"
                     / f"{config.task_id}.jsonl"
                 )
-            summary = generate_dataset(config, out_path=out_path, **generation_kwargs)
+            summary = generate_dataset(
+                config,
+                out_path=out_path,
+                rejected_path=rejected_path_for(out_path),
+                **generation_kwargs,
+            )
             print(f"out[{config.task_id}]={out_path}")
             print(summary.summary_text())
             if summary.failed:
@@ -1250,7 +1316,14 @@ def main(argv: list[str] | None = None) -> int:
             / f"{config.task_id}.jsonl"
         )
 
-    summary = generate_dataset(config, out_path=out_path, **generation_kwargs)
+    summary = generate_dataset(
+        config,
+        out_path=out_path,
+        rejected_path=(
+            None if args.dry_run else rejected_path_for(out_path, args.rejected_out)
+        ),
+        **generation_kwargs,
+    )
     if args.dry_run:
         print("[dry-run] no rows written")
 

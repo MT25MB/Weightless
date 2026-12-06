@@ -1103,3 +1103,89 @@ def test_request_completion_hints_when_teacher_is_down(monkeypatch):
 
     with pytest.raises(gd.GenerationError, match="local teacher"):
         gd.request_completion("http://localhost:11434/api/chat", {})
+
+
+@pytest.mark.parametrize(
+    ("config_name", "expected"),
+    [
+        ("cli_helper.yaml", 96),
+        ("json_formatter.yaml", 128),
+        ("regex_builder.yaml", 96),
+    ],
+)
+def test_response_token_budget_by_task(config_name, expected):
+    config = load_task_config(TASKS_DIR / config_name)
+
+    assert gd.response_token_budget(config, 128) == expected
+    assert gd.response_token_budget(config, 32) == 32
+    assert gd.response_token_budget(config, None) == expected
+
+
+def test_max_attempts_is_honoured(monkeypatch):
+    calls = []
+
+    def failing(url, payload, timeout=None):
+        calls.append(url)
+        raise OSError("down")
+
+    monkeypatch.setattr(gd, "request_completion", failing)
+
+    with pytest.raises(gd.GenerationError, match="after 1 attempts"):
+        gd.generate_response(
+            "prompt",
+            mock=False,
+            endpoint="http://localhost:11434",
+            model="m",
+            seed=1,
+            sleep_fn=lambda _: None,
+            max_attempts=1,
+        )
+
+    assert len(calls) == 1
+
+
+def test_rejected_rows_are_saved_to_jsonl(tmp_path, config):
+    def bad_teacher(url, payload):
+        return {"message": {"content": "find .\nsecond line"}}
+
+    rejected_path = tmp_path / "rejected.jsonl"
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=bad_teacher,
+        sleep_fn=lambda _: None,
+        rejected_path=rejected_path,
+    )
+
+    assert summary.rejected == 1
+    rejected = [
+        json.loads(line)
+        for line in rejected_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert rejected[0]["reject_reason"] == "multi_line"
+    assert rejected[0]["response"] == "find .\nsecond line"
+
+
+def test_rejected_path_defaults_next_to_output(tmp_path):
+    assert gd.rejected_path_for(tmp_path / "raw.jsonl") == (
+        tmp_path / "raw.rejected.jsonl"
+    )
+    assert gd.rejected_path_for(
+        tmp_path / "raw.jsonl", tmp_path / "r.jsonl"
+    ) == tmp_path / "r.jsonl"
+    assert gd.rejected_path_for(None) is None
+
+
+def test_all_tasks_rejects_explicit_rejected_out(tmp_path):
+    with pytest.raises(SystemExit):
+        gd.main(
+            [
+                "--mock", "--all-tasks", "--out", str(tmp_path / "raw"),
+                "--rejected-out", str(tmp_path / "r.jsonl"),
+            ]
+        )
