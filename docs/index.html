@@ -77,9 +77,9 @@
       </div>
       <div class="section-grid">
         <div class="prose">
-        <p>Weightless is a compact language model distilled from a larger local teacher on a single workstation. The teacher turns plain-English requests into shell commands, JSON objects or regex patterns. A strict verifier checks those answers, and the rows that survive are split into train, validation and test sets and used to fine-tune Weightless with LoRA. Weightless is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
+        <p>Weightless is a compact language model distilled from a larger local teacher on a single workstation. The teacher turns plain-English requests into shell commands, JSON objects or regex patterns. A strict verifier checks those answers, and the rows that survive are split into train, validation and test sets and used to fine-tune Weightless with LoRA. Weightless is then scored against a baseline on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
         <p>Three tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands, <code>json_formatter_v1</code> for strict JSON and <code>regex_builder_v1</code> for regular expressions. Each config declares its task type, so shell rows are judged on command shape, JSON rows on parsing, required keys and value types, and regex rows on compilation and example cases.</p>
-        <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, and mock mode is how most of it runs.</p>
+        <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost; every other stage, including the pytest suite, runs offline, and mock mode is how most of it runs.</p>
         </div>
         <aside class="aside-visual" aria-label="Task summaries">
           <div class="aside-card">

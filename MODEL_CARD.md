@@ -47,7 +47,7 @@ All three verifiers check form and a short list of dangerous patterns. None prov
 ## Training and distillation setup
 
 - **Teacher:** `qwen3.8:27b` by default, a dense 27B model (Apache 2.0 upstream) served locally by Ollama at `http://localhost:11434/v1`. Any local OpenAI-compatible endpoint or Ollama model can be substituted with `--endpoint` and `--model`.
-- **Teacher sampling:** `num_ctx: 2048`, `temperature: 0.2`, fixed seed, and think-block stripping before validation. Conservative settings keep 32 GB of system RAM usable alongside an 8 GB GPU.
+- **Teacher sampling:** `num_ctx: 2048`, `temperature: 0.7`, fixed seed, and think-block stripping before validation. Conservative settings keep 32 GB of system RAM usable alongside an 8 GB GPU.
 - **Data generation:** seed prompts from the task config are expanded with variant paraphrases and hard edge cases, sent to the teacher, and saved as JSONL with `task_id`, `teacher_model`, `prompt` and `response`. All three task configs can run in one seeded batch (`--all-tasks`). Rows are flushed and checkpointed as they arrive, so interrupted runs resume.
 - **Filtering:** every row passes the deterministic verifier above. Rejected rows are kept with a reason rather than silently dropped.
 - **Splits:** a seeded 80/10/10 split into train, validation and test.
@@ -66,7 +66,7 @@ The export stage merges the LoRA adapter into its base model and prepares one or
 | `q4_k_m` | llama.cpp | Default for the workstation tier; good size/quality balance. |
 | `q4_k_s` | llama.cpp | Smaller than `q4_k_m` with slightly more quality loss; aimed at the 2 GB tier. |
 | `iq4_xs` | llama.cpp | Smaller than `q4_k_m`; an importance matrix improves the result. |
-| `iq2_m` | llama.cpp | Very small, for the tightest memory; expect the most quality loss. |
+| `iq2_m` | llama.cpp | Smallest, for the tightest memory; expect the most quality loss. |
 | `int8` | ct2 or ONNX | Compact and fast on CPU runtimes; quality depends on the runtime. |
 | safetensors fallback | none | Full precision source weights when no conversion tool is installed. |
 
