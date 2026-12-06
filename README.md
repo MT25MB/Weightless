@@ -8,7 +8,7 @@ Three tasks ship today. `cli_helper_v1` turns a plain-English request into one P
 
 ## What it does
 
-The repository ships the pipeline that builds and checks Weightless: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering out bad or unsafe outputs deterministically, fine-tuning the student model, exporting quantized artifacts, and measuring memory, speed and accuracy across hardware tiers.
+The repository ships the pipeline that builds and checks Weightless: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering bad or unsafe outputs with deterministic checks, fine-tuning the student model, exporting quantized artifacts, and measuring memory, speed and accuracy across hardware tiers.
 
 Concretely, the pipeline talks to a teacher model running locally. It asks for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes the sub-1B student with LoRA. It then scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
 
@@ -139,8 +139,10 @@ src/weightless/                typed pydantic config loader
 scripts/                       generate, filter, train, evaluate, export, benchmark
 scripts/run_pipeline.py        one-command orchestrator
 scripts/check_quality.py       release gate: pytest, references, artifact hygiene
+scripts/sync_site.py           syncs report JSON into the site data
 runtime/runner.py              single-prompt inference runner
 docs/                          static project site (GitHub Pages ready)
+docs/data/                     generated benchmark payload the site reads
 tests/                         offline pytest suite
 ```
 
@@ -149,6 +151,9 @@ tests/                         offline pytest suite
 ```powershell
 python -m pytest
 python scripts/check_quality.py   # pytest plus link, YAML and artifact checks
+python scripts/sync_site.py --check   # site data matches the committed reports
 ```
+
+The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --benchmark reports/benchmark.json --eval reports/eval.json`; with no reports it writes labelled placeholders.
 
 The suite is offline by design: stub predictors, stub training backends, injected clocks and samplers. No GPU, model server or API key is needed. Real PEFT training and quantization tool execution are not covered by the tests.

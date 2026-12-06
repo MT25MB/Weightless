@@ -108,7 +108,7 @@
       </div>
       <div class="section-grid">
         <div class="prose">
-        <p>Weightless is a sub-1B causal language model trained on outputs from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command, one strict JSON object or one regex pattern, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
+        <p>Weightless is a sub-1B causal language model distilled from a stronger local teacher by training on its outputs. It is built for tasks that can be checked, such as turning a request into one shell command, one strict JSON object or one regex pattern, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
         <p>The teacher produces candidate outputs, the verifier decides which ones survive, and the student learns from what is left. That split matters: a 27B teacher can be wrong in ways a 0.5B student cannot afford, so its output is checked before it becomes a training label.</p>
         </div>
         <aside class="aside-visual">
@@ -807,7 +807,7 @@ python scripts/check_quality.py</code></pre>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p>Weightless is built in the open at <a href="https://github.com/MT25MB/Weightless">github.com/MT25MB/Weightless</a>. Read the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a> for scope and limitations.</p>
+      <p>Weightless is an open-source project at <a href="https://github.com/MT25MB/Weightless">github.com/MT25MB/Weightless</a>. Read the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a> for scope and limitations.</p>
       <p class="footer-note">Plain HTML, CSS and JavaScript. No build step, no tracking.</p>
     </div>
   </footer>
