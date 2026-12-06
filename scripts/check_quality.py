@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -127,6 +128,142 @@ def check_site_links(path: Path) -> list[Finding]:
     return findings
 
 
+MEASUREMENT_FIELDS = (
+    "artifact_bytes",
+    "peak_rss_bytes",
+    "p95_latency_ms",
+    "tokens_per_second",
+    "verifier_pass_rate",
+)
+
+
+def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
+    """Sample and smoke payloads must never look like measured runs."""
+    findings: list[Finding] = []
+    status = payload.get("status")
+    if status not in {"sample", "smoke", "synced"}:
+        return [
+            Finding("labels", "error", str(path), f"unknown benchmark status: {status!r}")
+        ]
+    note = str(payload.get("note", "")).casefold()
+    if status == "sample" and "pending" not in note:
+        findings.append(
+            Finding("labels", "error", str(path), "sample data must say its figures are pending")
+        )
+    if status == "smoke" and "not model measurements" not in note:
+        findings.append(
+            Finding(
+                "labels",
+                "error",
+                str(path),
+                "smoke data must say it is not a model measurement",
+            )
+        )
+
+    entries = [
+        *payload.get("tiers", []),
+        *payload.get("artifacts", []),
+        *payload.get("candidates", []),
+    ]
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("tier") or entry.get("name") or "unnamed"
+        measured = entry.get("measured")
+        if not isinstance(measured, bool):
+            findings.append(
+                Finding("labels", "error", str(path), f"{name}: missing measured flag")
+            )
+            continue
+        if status == "sample":
+            if measured:
+                findings.append(
+                    Finding("labels", "error", str(path), f"{name}: sample entry marked measured")
+                )
+            for field_name in MEASUREMENT_FIELDS:
+                if entry.get(field_name) is not None:
+                    findings.append(
+                        Finding(
+                            "labels",
+                            "error",
+                            str(path),
+                            f"{name}: sample entry has {field_name}",
+                        )
+                    )
+        if status == "smoke" and measured:
+            findings.append(
+                Finding("labels", "error", str(path), f"{name}: smoke entry marked measured")
+            )
+    return findings
+
+
+def check_site_assets(repo_root: Path) -> list[Finding]:
+    """HTML/SVG/JSON assets exist, parse, and are referenced by the site."""
+    findings: list[Finding] = []
+    site_dir = repo_root / "docs"
+    if not site_dir.is_dir():
+        return findings
+
+    referenced: set[Path] = set()
+    for page in sorted(site_dir.rglob("*.html")):
+        parser = _SiteLinks()
+        parser.feed(page.read_text(encoding="utf-8-sig"))
+        for ref in parser.refs:
+            if is_external(ref) or ref.startswith("#"):
+                continue
+            path_part = ref.split("?", 1)[0].split("#", 1)[0]
+            if path_part:
+                referenced.add((page.parent / path_part).resolve())
+
+    for path in sorted(site_dir.rglob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            findings.append(Finding("site", "error", str(path), "invalid JSON asset"))
+            continue
+        sibling_js = path.with_suffix(".js")
+        if path.resolve() not in referenced and sibling_js.resolve() not in referenced:
+            findings.append(
+                Finding("site", "error", str(path), "JSON asset is not referenced by the site")
+            )
+        if path.name == "benchmarks.json" and isinstance(payload, dict):
+            findings.extend(check_benchmark_labels(path, payload))
+
+    data_dir = site_dir / "data"
+    for path in sorted(data_dir.glob("*.js")) if data_dir.is_dir() else []:
+        text = path.read_text(encoding="utf-8-sig")
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            continue
+        try:
+            json.loads(text[start : end + 1])
+        except json.JSONDecodeError:
+            findings.append(
+                Finding("site", "error", str(path), "data payload is not valid JSON")
+            )
+
+    json_path = data_dir / "benchmarks.json"
+    js_path = data_dir / "benchmarks.js"
+    if json_path.is_file() and js_path.is_file():
+        try:
+            json_payload = json.loads(json_path.read_text(encoding="utf-8-sig"))
+            js_text = js_path.read_text(encoding="utf-8-sig")
+            js_payload = json.loads(js_text[js_text.index("{") : js_text.rindex("}") + 1])
+        except (json.JSONDecodeError, ValueError):
+            pass
+        else:
+            if js_payload != json_payload:
+                findings.append(
+                    Finding(
+                        "site",
+                        "error",
+                        str(js_path),
+                        "JS payload does not match benchmarks.json",
+                    )
+                )
+    return findings
+
+
 def check_yaml_configs(repo_root: Path, doc_files: list[Path]) -> list[Finding]:
     findings: list[Finding] = []
     configs_dir = repo_root / "configs"
@@ -222,6 +359,7 @@ def run_checks(
             findings.extend(check_markdown_links(doc))
         elif doc.suffix.lower() in {".html", ".htm"}:
             findings.extend(check_site_links(doc))
+    findings.extend(check_site_assets(repo_root))
 
     tracked = tracked_files if tracked_files is not None else git_tracked_files(repo_root)
     findings.extend(check_artifacts(repo_root, tracked, release_folders))

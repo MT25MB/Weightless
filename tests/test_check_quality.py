@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from scripts import check_quality as cq
@@ -10,6 +11,30 @@ from scripts import check_quality as cq
 def write(path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+
+SAMPLE_BENCHMARKS = {
+    "status": "sample",
+    "note": "No run yet. Every figure is pending.",
+    "tiers": [{"tier": "tier1_constrained_cpu", "measured": False, "p95_latency_ms": None}],
+    "candidates": [
+        {"name": "student", "measured": False, "verifier_pass_rate": None}
+    ],
+}
+
+
+def write_site_data(root, payload, *, js_payload=None):
+    write(root / "docs" / "index.html", '<script src="data/benchmarks.js"></script>')
+    write(
+        root / "docs" / "data" / "benchmarks.json",
+        json.dumps(payload),
+    )
+    write(
+        root / "docs" / "data" / "benchmarks.js",
+        "window.weightlessResults = "
+        + json.dumps(payload if js_payload is None else js_payload)
+        + ";\n",
+    )
 
 
 def test_clean_tree_has_no_findings(tmp_path):
@@ -127,3 +152,86 @@ def test_main_exit_codes(tmp_path, capsys):
 
     write(tmp_path / "README.md", "[broken](docs/nope.md)\n")
     assert cq.main(["--repo-root", str(tmp_path), "--skip-tests"]) == 1
+
+
+def test_site_assets_clean_when_referenced_and_labelled(tmp_path):
+    write_site_data(tmp_path, SAMPLE_BENCHMARKS)
+
+    assert cq.check_site_assets(tmp_path) == []
+
+
+def test_unreferenced_json_asset_is_flagged(tmp_path):
+    write_site_data(tmp_path, SAMPLE_BENCHMARKS)
+    write(tmp_path / "docs" / "data" / "orphan.json", "{}")
+
+    findings = cq.check_site_assets(tmp_path)
+
+    assert any("not referenced" in finding.message for finding in findings)
+
+
+def test_sample_entry_with_measurement_is_flagged(tmp_path):
+    payload = {
+        **SAMPLE_BENCHMARKS,
+        "tiers": [{"tier": "tier1", "measured": True, "p95_latency_ms": 12.5}],
+    }
+    write_site_data(tmp_path, payload)
+
+    messages = " ".join(finding.message for finding in cq.check_site_assets(tmp_path))
+
+    assert "marked measured" in messages
+    assert "has p95_latency_ms" in messages
+
+
+def test_sample_without_pending_note_is_flagged(tmp_path):
+    write_site_data(tmp_path, {**SAMPLE_BENCHMARKS, "note": "Results."})
+
+    findings = cq.check_site_assets(tmp_path)
+
+    assert any("pending" in finding.message for finding in findings)
+
+
+def test_measured_entries_are_allowed(tmp_path):
+    payload = {
+        "status": "synced",
+        "note": "Synced from report files.",
+        "tiers": [
+            {
+                "tier": "tier1_constrained_cpu",
+                "measured": True,
+                "p95_latency_ms": 12.5,
+                "verifier_pass_rate": 1.0,
+            }
+        ],
+    }
+    write_site_data(tmp_path, payload)
+
+    assert cq.check_site_assets(tmp_path) == []
+
+
+def test_js_payload_mismatch_is_flagged(tmp_path):
+    write_site_data(
+        tmp_path, SAMPLE_BENCHMARKS, js_payload={**SAMPLE_BENCHMARKS, "status": "synced"}
+    )
+
+    findings = cq.check_site_assets(tmp_path)
+
+    assert any("does not match" in finding.message for finding in findings)
+
+
+def test_invalid_data_js_payload_is_flagged(tmp_path):
+    write(tmp_path / "docs" / "index.html", '<script src="data/bad.js"></script>')
+    write(tmp_path / "docs" / "data" / "bad.js", "window.bad = {not json};\n")
+
+    findings = cq.check_site_assets(tmp_path)
+
+    assert any("not valid JSON" in finding.message for finding in findings)
+
+
+def test_run_checks_includes_site_assets(tmp_path):
+    write(tmp_path / "README.md", "# Weightless\n")
+    write_site_data(tmp_path, SAMPLE_BENCHMARKS)
+    write(tmp_path / "docs" / "data" / "orphan.json", "{}")
+
+    findings = cq.run_checks(tmp_path, run_tests=False, tracked_files=[])
+
+    assert any(finding.check == "site" for finding in findings)

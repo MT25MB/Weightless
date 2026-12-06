@@ -43,7 +43,7 @@ jobs:
           test -f docs/data/benchmarks.json
           test -f docs/data/task_examples.js
 
-      - name: Validate internal links and config schemas
+      - name: Validate links, configs and site assets
         run: python scripts/check_quality.py --skip-tests
 
       - name: Validate workflow YAML
