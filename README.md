@@ -1,6 +1,6 @@
 # Weightless
 
-Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It does not try to be a general-purpose assistant. It handles narrow, checkable tasks, such as one-line CLI commands, structured output and small helpers, where a sub-1B model can stay fast and predictable.
+Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It does not try to be a general-purpose assistant. It handles narrow, checkable tasks, such as one-line CLI commands, strict JSON and small regexes, where a sub-1B model can stay fast and predictable.
 
 Three tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, and `regex_builder_v1` turns a pattern request into one Python regular expression. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
@@ -8,7 +8,7 @@ Three tasks ship today. `cli_helper_v1` turns a plain-English request into one P
 
 ## What it does
 
-The repository ships the pipeline that builds and checks Weightless: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering bad or unsafe outputs with deterministic checks, fine-tuning the student model, exporting quantized artifacts, and measuring memory, speed and accuracy across hardware tiers.
+The repository ships the pipeline that builds and checks Weightless: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering bad or unsafe outputs with deterministic checks, fine-tuning Weightless, exporting quantized artifacts, and measuring memory, speed and accuracy across hardware tiers.
 
 In practice, the pipeline talks to a teacher model running locally. It asks for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes the sub-1B student with LoRA. It then scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
 
