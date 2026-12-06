@@ -262,7 +262,7 @@ def latest_report(directory: Path) -> Path:
     """Newest JSON report in a directory, by modification time."""
     reports = sorted(
         directory.glob("*.json"),
-        key=lambda path: path.stat().st_mtime,
+        key=lambda path: (path.stat().st_mtime, path.name),
         reverse=True,
     )
     if not reports:
@@ -286,7 +286,7 @@ def collect_directory_reports(directory: Path) -> dict[str, list[Path]]:
     """Group JSON reports in a directory by family, oldest first."""
     grouped: dict[str, list[Path]] = {"benchmark": [], "eval": [], "summary": []}
     for path in sorted(
-        directory.glob("*.json"), key=lambda item: item.stat().st_mtime
+        directory.glob("*.json"), key=lambda item: (item.stat().st_mtime, item.name)
     ):
         try:
             kind = classify_report(load_json(path))

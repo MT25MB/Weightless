@@ -141,7 +141,7 @@ def test_real_report_beside_a_mock_report_stays_synced(tmp_path, targets):
     assert data["status"] == "synced"
     assert data["tiers"][0]["tier"] == "tier1_constrained_cpu"
     assert data["tiers"][0]["measured"] is True
-    measured = {item["path"].split("\\")[-1]: item["measured"] for item in data["ingestion"]}
+    measured = {Path(item["path"]).name: item["measured"] for item in data["ingestion"]}
     assert measured["a-benchmark-mock.json"] is False
     assert measured["b-benchmark-real.json"] is True
 
