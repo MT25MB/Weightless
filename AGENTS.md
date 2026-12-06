@@ -20,3 +20,10 @@
 2. Implement the minimal working change for the requested slice.
 3. Add or update `pytest` tests covering edge cases and failure modes.
 4. Run `pytest` and summarize what changed, what passed, and any remaining limitations.
+
+## Keeping results and docs in sync
+- When evaluation or benchmark output changes, update all three surfaces together: `README.md`, `MODEL_CARD.md`, and the site in `docs/index.html` (benchmark tables, chart captions and pending rows).
+- Only non-mock runs on real hardware count as measured results. Mock-mode figures are placeholders and are never presented as measurements.
+- Keep unavailable numbers explicitly pending rather than estimating them.
+- The site lives in `docs/` and deploys through `.github/workflows/pages.yml`; asset URLs are version-stamped at deploy time, so no manual cache busting is needed.
+- Before committing, run `python -m pytest` and `python scripts/check_quality.py`. After committing, push to `main`.
