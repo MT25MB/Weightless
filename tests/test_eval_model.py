@@ -9,9 +9,16 @@ import pytest
 
 from scripts import eval_model as em
 from scripts import generate_data as gd
+from scripts.filter_data import RowValidator
 from weightless.task_schema import load_task_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+GOLDEN_DIR = REPO_ROOT / "tests" / "fixtures" / "golden"
+GOLDEN_FIXTURES = {
+    "cli_helper.jsonl": REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml",
+    "json_formatter.jsonl": REPO_ROOT / "configs" / "tasks" / "json_formatter.yaml",
+    "regex_builder.jsonl": REPO_ROOT / "configs" / "tasks" / "regex_builder.yaml",
+}
 
 
 def make_row(prompt: str, response: str) -> dict:
@@ -460,3 +467,158 @@ def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
     assert code == 0
     assert not json_path.exists()
     assert "[dry-run]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fixture_name", sorted(GOLDEN_FIXTURES))
+def test_golden_fixture_references_pass_their_verifier(fixture_name):
+    config = load_task_config(GOLDEN_FIXTURES[fixture_name])
+    rows = em.load_golden_rows(GOLDEN_DIR / fixture_name)
+
+    assert len(rows) >= 6
+    validator = RowValidator(config, dedupe=False)
+    for row in rows:
+        assert row["task_id"] == config.task_id
+        reason = validator.validate(row)
+        assert reason is None, f"{row['prompt']!r}: {reason}"
+
+
+def test_golden_fixtures_cover_tricky_edge_cases():
+    cli = em.load_golden_rows(GOLDEN_DIR / "cli_helper.jsonl")
+    assert any(" " in row["prompt"] and "/" in row["prompt"] for row in cli)
+    assert any(row.get("adversarial") for row in cli)
+
+    json_rows = em.load_golden_rows(GOLDEN_DIR / "json_formatter.jsonl")
+    assert any('\\"' in row["response"] for row in json_rows)
+    assert any(row["prompt"].startswith("{") for row in json_rows)
+    assert any(row.get("adversarial") for row in json_rows)
+
+    regex_rows = em.load_golden_rows(GOLDEN_DIR / "regex_builder.jsonl")
+    assert any("test_cases" in row for row in regex_rows)
+    assert all(row["response"].startswith("^") for row in regex_rows)
+
+
+def test_evaluate_golden_passes_with_reference_predictions(config):
+    rows = em.load_golden_rows(GOLDEN_DIR / "cli_helper.jsonl")
+    by_prompt = {row["prompt"]: row["response"] for row in rows}
+
+    report = em.evaluate_golden(
+        rows, config, lambda prompt: by_prompt[prompt], "oracle", timed_fn=fixed_timer
+    )
+
+    assert not report.regressions
+    assert not report.exact_misses
+    assert not report.fixture_errors
+    markdown = report.markdown()
+    assert "golden evaluation" in markdown.lower()
+    assert "Verifier failures: 0" in markdown
+
+
+def test_evaluate_golden_reports_regressions(config):
+    rows = em.load_golden_rows(GOLDEN_DIR / "cli_helper.jsonl")
+
+    report = em.evaluate_golden(
+        rows,
+        config,
+        lambda prompt: "rm -rf /tmp\nsecond line",
+        "broken",
+        timed_fn=fixed_timer,
+    )
+
+    assert len(report.regressions) == len(rows)
+    markdown = report.markdown()
+    assert "## Regressions" in markdown
+    assert "expected:" in markdown
+    assert "predicted:" in markdown
+
+
+def test_evaluate_golden_records_fixture_errors(config):
+    rows = [
+        {
+            "prompt": "p",
+            "response": "```fenced```",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        }
+    ]
+
+    report = em.evaluate_golden(
+        rows, config, lambda prompt: "find .", "cand", timed_fn=fixed_timer
+    )
+
+    assert report.fixture_errors
+    assert report.fixture_errors[0]["reason"]
+
+
+def test_write_golden_reports(tmp_path, config):
+    rows = em.load_golden_rows(GOLDEN_DIR / "cli_helper.jsonl")[:2]
+    by_prompt = {row["prompt"]: row["response"] for row in rows}
+    report = em.evaluate_golden(
+        rows, config, lambda prompt: by_prompt[prompt], "oracle", timed_fn=fixed_timer
+    )
+    json_path, md_path = tmp_path / "golden.json", tmp_path / "golden.md"
+
+    em.write_golden_reports(report, json_path, md_path)
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["total"] == 2
+    assert payload["verifier_failures"] == 0
+    assert len(payload["cases"]) == 2
+    assert md_path.is_file()
+
+
+def test_main_golden_mock_writes_reports(tmp_path):
+    json_path, md_path = tmp_path / "golden.json", tmp_path / "golden.md"
+
+    code = em.main(
+        ["--golden", str(GOLDEN_DIR / "cli_helper.jsonl"), "--mock",
+         "--golden-out-json", str(json_path), "--golden-out-md", str(md_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["task_id"] == "cli_helper_v1"
+    assert payload["total"] == 6
+    assert md_path.is_file()
+
+
+def test_main_golden_dry_run_writes_nothing(tmp_path, capsys):
+    json_path = tmp_path / "golden.json"
+
+    code = em.main(
+        ["--golden", str(GOLDEN_DIR / "cli_helper.jsonl"), "--mock", "--dry-run",
+         "--golden-out-json", str(json_path), "--golden-out-md", str(tmp_path / "golden.md")]
+    )
+
+    assert code == 0
+    assert not json_path.exists()
+    assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_main_golden_fail_on_regression(tmp_path):
+    args = [
+        "--task-config", str(REPO_ROOT / "configs" / "tasks" / "json_formatter.yaml"),
+        "--golden", str(GOLDEN_DIR / "json_formatter.jsonl"),
+        "--mock",
+        "--golden-out-json", str(tmp_path / "golden.json"),
+        "--golden-out-md", str(tmp_path / "golden.md"),
+    ]
+
+    assert em.main(args) == 0
+    assert em.main([*args, "--fail-on-regression"]) == 1
+
+
+def test_main_runs_split_and_golden_together(tmp_path, rows):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    code = em.main(
+        ["--test-data", str(test_data), "--golden", str(GOLDEN_DIR / "cli_helper.jsonl"),
+         "--mock",
+         "--out-json", str(tmp_path / "eval.json"), "--out-md", str(tmp_path / "eval.md"),
+         "--golden-out-json", str(tmp_path / "golden.json"),
+         "--golden-out-md", str(tmp_path / "golden.md")]
+    )
+
+    assert code == 0
+    assert (tmp_path / "eval.json").is_file()
+    assert (tmp_path / "golden.json").is_file()

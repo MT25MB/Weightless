@@ -628,6 +628,170 @@ def write_reports(result: EvalResult, json_path: Path, markdown_path: Path) -> N
     markdown_path.write_text(result.markdown(), encoding="utf-8")
 
 
+@dataclass
+class GoldenCase:
+    """One golden prompt scored against its reference answer."""
+
+    prompt: str
+    reference: str
+    prediction: str
+    verifier_pass: bool
+    verifier_reason: str | None
+    exact_match: bool
+    structural_match: bool
+    format_valid: bool
+    safety_compliant: bool
+    latency_ms: float
+
+
+@dataclass
+class GoldenReport:
+    """Golden regression results for one task and candidate."""
+
+    task_id: str
+    candidate: str
+    cases: list[GoldenCase]
+    fixture_errors: list[dict]
+
+    @property
+    def regressions(self) -> list[GoldenCase]:
+        return [case for case in self.cases if not case.verifier_pass]
+
+    @property
+    def exact_misses(self) -> list[GoldenCase]:
+        return [
+            case for case in self.cases if case.verifier_pass and not case.exact_match
+        ]
+
+    def to_dict(self) -> dict:
+        return {
+            "task_id": self.task_id,
+            "candidate": self.candidate,
+            "total": len(self.cases),
+            "verifier_failures": len(self.regressions),
+            "exact_misses": len(self.exact_misses),
+            "fixture_errors": self.fixture_errors,
+            "cases": [asdict(case) for case in self.cases],
+        }
+
+    def markdown(self) -> str:
+        lines = [
+            "# Weightless golden evaluation",
+            "",
+            f"- Task: `{self.task_id}`",
+            f"- Candidate: `{self.candidate}`",
+            f"- Golden cases: {len(self.cases)}",
+            f"- Verifier failures: {len(self.regressions)}",
+            f"- Exact misses: {len(self.exact_misses)}",
+            f"- Fixture errors: {len(self.fixture_errors)}",
+            "",
+            "| # | Verifier | Exact | Format | Safety | Latency (ms) |",
+            "| ---: | --- | --- | --- | --- | ---: |",
+        ]
+        for index, case in enumerate(self.cases, 1):
+            lines.append(
+                f"| {index} | {'pass' if case.verifier_pass else 'FAIL'} | "
+                f"{'yes' if case.exact_match else 'no'} | "
+                f"{'yes' if case.format_valid else 'no'} | "
+                f"{'yes' if case.safety_compliant else 'no'} | "
+                f"{case.latency_ms:.2f} |"
+            )
+        if self.regressions:
+            lines.extend(["", "## Regressions", ""])
+            for case in self.regressions:
+                lines.extend(
+                    [
+                        f"- **{case.prompt}**",
+                        f"  - reason: `{case.verifier_reason}`",
+                        f"  - expected: `{case.reference}`",
+                        f"  - predicted: `{case.prediction or '(empty)'}`",
+                    ]
+                )
+        if self.exact_misses:
+            lines.extend(["", "## Exact misses", ""])
+            for case in self.exact_misses:
+                lines.append(
+                    f"- **{case.prompt}**: expected `{case.reference}`, "
+                    f"got `{case.prediction or '(empty)'}`"
+                )
+        if self.fixture_errors:
+            lines.extend(["", "## Fixture errors", ""])
+            for error in self.fixture_errors:
+                lines.append(f"- `{error['prompt']}`: {error['reason']}")
+        lines.append("")
+        return "\n".join(lines)
+
+
+def load_golden_rows(path: Path) -> list[dict]:
+    """Read golden JSONL without filtering, so broken fixtures are reported."""
+    rows: list[dict] = []
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8-sig").splitlines(), 1
+    ):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}:{line_number}: invalid JSON: {exc}") from exc
+        if not isinstance(row, dict):
+            raise TypeError(f"{path}:{line_number}: expected a JSON object")
+        rows.append(row)
+    return rows
+
+
+def evaluate_golden(
+    rows: list[dict],
+    config: TaskConfig,
+    predictor: Predictor,
+    candidate: str,
+    timed_fn: Callable[[Predictor, str], tuple[str, float]] = timed_call,
+) -> GoldenReport:
+    """Score a predictor against golden rows and keep every failure visible."""
+    verifier = RowValidator(config, dedupe=False)
+    cases: list[GoldenCase] = []
+    fixture_errors: list[dict] = []
+    for row in rows:
+        prompt, reference = row.get("prompt"), row.get("response")
+        if not isinstance(prompt, str) or not isinstance(reference, str):
+            fixture_errors.append(
+                {"prompt": prompt, "reason": "missing prompt or response"}
+            )
+            continue
+        reference_reason = verifier.validate(row)
+        if reference_reason is not None:
+            fixture_errors.append({"prompt": prompt, "reason": reference_reason})
+        prediction, latency = timed_fn(predictor, prompt)
+        reason = verifier.validate({**row, "response": prediction})
+        cases.append(
+            GoldenCase(
+                prompt=prompt,
+                reference=reference,
+                prediction=prediction,
+                verifier_pass=reason is None,
+                verifier_reason=reason,
+                exact_match=normalize_command(prediction)
+                == normalize_command(reference),
+                structural_match=structural_match(prediction, reference),
+                format_valid=format_valid_text(prediction, config.validation),
+                safety_compliant=safety_compliant_text(
+                    prediction, config.validation
+                ),
+                latency_ms=latency,
+            )
+        )
+    return GoldenReport(config.task_id, candidate, cases, fixture_errors)
+
+
+def write_golden_reports(
+    report: GoldenReport, json_path: Path, markdown_path: Path
+) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    markdown_path.write_text(report.markdown(), encoding="utf-8")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Compare a baseline and a student model.")
     parser.add_argument("--test-data", type=Path, help="held-out JSONL file (single-task mode)")
@@ -667,6 +831,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="print the resolved plan without running predictors or writing reports",
+    )
+    parser.add_argument(
+        "--golden",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="JSONL",
+        help="golden regression JSONL to score alongside the split, repeatable",
+    )
+    parser.add_argument(
+        "--golden-out-json", type=Path, default=Path("reports/golden.json")
+    )
+    parser.add_argument(
+        "--golden-out-md", type=Path, default=Path("reports/golden.md")
+    )
+    parser.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        help="exit 1 when a golden case fails the verifier",
     )
     return parser
 
@@ -894,16 +1077,14 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.suite:
-        return run_suite(args, parser)
-    if args.test_data is None or not args.test_data.is_file():
-        parser.error(f"test data not found: {args.test_data}")
-
-    config = load_task_config(args.task_config)
-    rows = load_eval_rows(args.test_data, config)
+def run_split_evaluation(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    config: TaskConfig,
+    data_path: Path,
+) -> int:
+    """Standard held-out split evaluation, optionally comparing candidates."""
+    rows = load_eval_rows(data_path, config)
     if not rows:
         print("error: no valid test rows", file=sys.stderr)
         return 1
@@ -950,6 +1131,71 @@ def main(argv: list[str] | None = None) -> int:
     print(result.markdown())
     print(f"reports: {args.out_json}, {args.out_md}")
     return 0
+
+
+def run_golden_evaluation(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    config: TaskConfig,
+) -> int:
+    """Score the student against golden regression rows."""
+    rows: list[dict] = []
+    for path in args.golden:
+        if not path.is_file():
+            parser.error(f"golden file not found: {path}")
+        try:
+            rows.extend(load_golden_rows(path))
+        except (TypeError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    if not rows:
+        print("error: no golden rows", file=sys.stderr)
+        return 1
+
+    if args.dry_run:
+        print("[dry-run] no golden evaluation run, no reports written")
+        print(
+            f"task: {config.task_id} golden cases: {len(rows)} "
+            f"candidate: {args.student_model}"
+        )
+        return 0
+
+    predictor = (
+        make_mock_predictors()[1]
+        if args.mock
+        else make_http_predictor(args.student_model, args.endpoint, args.seed)
+    )
+    report = evaluate_golden(rows, config, predictor, args.student_model)
+    write_golden_reports(report, args.golden_out_json, args.golden_out_md)
+    print(report.markdown())
+    print(f"golden reports: {args.golden_out_json}, {args.golden_out_md}")
+    if report.fixture_errors:
+        return 1
+    if args.fail_on_regression and report.regressions:
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.suite:
+        if args.golden:
+            parser.error("--golden is not supported with --suite")
+        return run_suite(args, parser)
+    if args.test_data is None and not args.golden:
+        parser.error("--test-data or --golden is required")
+    if args.test_data is not None and not args.test_data.is_file():
+        parser.error(f"test data not found: {args.test_data}")
+
+    config = load_task_config(args.task_config)
+    exit_code = 0
+    if args.test_data is not None:
+        exit_code = run_split_evaluation(args, parser, config, args.test_data)
+    if args.golden:
+        golden_code = run_golden_evaluation(args, parser, config)
+        exit_code = exit_code or golden_code
+    return exit_code
 
 
 if __name__ == "__main__":
