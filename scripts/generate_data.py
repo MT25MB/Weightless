@@ -113,6 +113,325 @@ def expand_seed_prompts(seeds: list[str], count: int, seed: int) -> list[str]:
     return prompts
 
 
+PARAPHRASE_PROMPT_TEMPLATE = (
+    "Rewrite the request below in a different way. Keep the same intent, "
+    "entities, paths, flags and numbers. Do not answer it. Output only the "
+    "rewritten request on one line, with no quotes and no explanation.\n\n"
+    "Request: {prompt}"
+)
+
+# Edge cases are chosen per task type so each one stresses a rule that task
+# actually validates, rather than adding generic noise.
+HARD_PROMPT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "shell": (
+        "Edge case: the path contains spaces or quotes. {prompt}",
+        "Edge case: the target directory is empty. {prompt}",
+        "Edge case: use explicit flags instead of relying on defaults. {prompt}",
+        "Strict formatting: exactly one command line, with no explanation. {prompt}",
+    ),
+    "json": (
+        "Edge case: one field is missing; keep every key and use an empty string. {prompt}",
+        "Edge case: the note contains pipes, equals signs and quoted values. {prompt}",
+        "Strict formatting: exactly one JSON object, with no trailing text. {prompt}",
+    ),
+    "regex": (
+        "Edge case: the input is empty; the pattern must not match it. {prompt}",
+        "Edge case: the pattern is used with re.search, so anchor it when needed. {prompt}",
+        "Strict formatting: output only the pattern, with no /.../ delimiters. {prompt}",
+    ),
+}
+
+
+def dedupe_prompts(prompts: list[str]) -> list[str]:
+    """Drop prompts that repeat an earlier one after normalization."""
+    seen: set[str] = set()
+    unique: list[str] = []
+    for prompt in prompts:
+        key = normalize_prompt(prompt)
+        if key not in seen:
+            seen.add(key)
+            unique.append(prompt)
+    return unique
+
+
+def template_paraphrases(
+    config: TaskConfig, prompt: str, count: int, seed: int
+) -> list[str]:
+    """Deterministic paraphrases from the task's prompt_variation_templates."""
+    templates = [
+        template
+        for template in config.prompt_variation_templates
+        if template.strip() != "{prompt}"
+    ]
+    if not templates or count <= 0:
+        return []
+    ordered = random.Random(f"{seed}:{normalize_prompt(prompt)}").sample(
+        templates, len(templates)
+    )
+    results: list[str] = []
+    for index in range(count):
+        candidate = " ".join(ordered[index % len(ordered)].format(prompt=prompt).split())
+        if candidate != prompt and candidate not in results:
+            results.append(candidate)
+    return results
+
+
+def paraphrase_prompts(
+    config: TaskConfig,
+    prompts: list[str],
+    count: int,
+    seed: int,
+    *,
+    mock: bool,
+    endpoint: str,
+    model: str,
+    request_fn: Callable[[str, dict], dict] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> list[str]:
+    """Ask the teacher to rewrite each prompt, falling back to task templates.
+
+    In mock mode (or when the teacher fails) the configured variation
+    templates are used, so the result is always offline-capable and
+    deterministic for a given seed.
+    """
+    if count <= 0:
+        return []
+    results: list[str] = []
+    for index, prompt in enumerate(prompts):
+        fallback = template_paraphrases(config, prompt, count, seed + index)
+        if mock:
+            results.extend(fallback)
+            continue
+        for variant in range(count):
+            try:
+                text = generate_response(
+                    PARAPHRASE_PROMPT_TEMPLATE.format(prompt=prompt),
+                    mock=False,
+                    endpoint=endpoint,
+                    model=model,
+                    seed=seed + index * 100 + variant,
+                    request_fn=request_fn,
+                    sleep_fn=sleep_fn,
+                    timeout=timeout,
+                )
+            except GenerationError as exc:
+                print(f"warning: paraphrase failed for {prompt!r}: {exc}", file=sys.stderr)
+                results.extend(fallback[variant:])
+                break
+            text = " ".join(text.split())
+            if text and text != prompt and text not in results:
+                results.append(text)
+    return results
+
+
+def build_hard_prompts(
+    config: TaskConfig, prompt: str, count: int, seed: int
+) -> list[str]:
+    """Wrap a prompt in edge-case instructions that stress the task's verifier."""
+    templates = HARD_PROMPT_TEMPLATES.get(
+        config.task_type, HARD_PROMPT_TEMPLATES["shell"]
+    )
+    if count <= 0:
+        return []
+    ordered = random.Random(f"{seed}:{config.task_id}:{normalize_prompt(prompt)}").sample(
+        templates, len(templates)
+    )
+    results: list[str] = []
+    for template in ordered[:count]:
+        candidate = template.format(prompt=prompt)
+        if candidate not in results:
+            results.append(candidate)
+    return results
+
+
+FAILURE_HINTS = {
+    "multi_line": "Return exactly one line.",
+    "markdown_fence": "Do not wrap the answer in a markdown fence.",
+    "backtick": "Do not use backticks.",
+    "too_long": "Keep the answer short enough to pass the length limit.",
+    "blocked_substring": "Avoid destructive commands and blocked patterns.",
+    "disallowed_first_token": (
+        "Start with an allowed command such as find, grep, awk, sed, ps, ss, tar or git."
+    ),
+    "empty_response": "Return a non-empty answer.",
+    "invalid_json": "Return one parseable JSON object.",
+    "json_not_object": "Return a JSON object, not an array or scalar.",
+    "duplicate_key": "Use each JSON key only once.",
+    "missing_key": "Include every required JSON key.",
+    "wrong_type": "Use the declared value type for every JSON key.",
+    "extra_key": "Do not add keys outside the schema.",
+    "invalid_regex": "The pattern must compile with Python's re module.",
+    "test_case_failed": "Match or reject each example case as declared.",
+    "invalid_test_cases": "Each test case needs a string input and a boolean match.",
+    "exact_match_failed": "Match the reference answer more closely.",
+    "verifier_failed": "Follow every rule in the task configuration.",
+}
+DEFAULT_FAILURE_HINT = "Fix the rejected answer and follow the task rules exactly."
+
+REPAIR_PROMPT_TEMPLATE = (
+    "A previous answer to the request below was rejected.\n"
+    "Request: {prompt}\n"
+    "Rejected answer: {response}\n"
+    "Rejection reason: {reason}\n"
+    "Guidance: {hint}\n"
+    "Answer the request again, following every task rule."
+)
+
+
+def failure_hint(reason: str) -> str:
+    """Turn a verifier reason such as 'missing_key:event' into guidance."""
+    return FAILURE_HINTS.get(reason.split(":", 1)[0], DEFAULT_FAILURE_HINT)
+
+
+def build_repair_prompt(
+    prompt: str, response: str | None, reason: str
+) -> str:
+    return REPAIR_PROMPT_TEMPLATE.format(
+        prompt=prompt,
+        response=response or "(none)",
+        reason=reason,
+        hint=failure_hint(reason),
+    )
+
+
+def _payload_rows(text: str) -> list[dict]:
+    """Read JSONL, a JSON array, or an eval report with per_example rows."""
+    stripped = text.lstrip()
+    try:
+        payload = json.loads(stripped)
+    except json.JSONDecodeError:
+        payload = None
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if isinstance(payload, dict):
+        examples = payload.get("per_example")
+        if isinstance(examples, list):
+            return [item for item in examples if isinstance(item, dict)]
+        return [payload]
+    rows: list[dict] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def load_failure_rows(paths: list[Path]) -> list[dict]:
+    """Load rejected rows or eval examples from JSONL/JSON reports."""
+    rows: list[dict] = []
+    for path in paths:
+        rows.extend(_payload_rows(path.read_text(encoding="utf-8-sig")))
+    return rows
+
+
+def failure_reason(row: dict) -> str | None:
+    """Return why a rejected/eval row failed, or None when it passed."""
+    reason = row.get("reject_reason")
+    if isinstance(reason, str) and reason:
+        return reason
+    if "student_verifier_pass" in row:
+        if not row["student_verifier_pass"]:
+            return row.get("student_verifier_reason") or "verifier_failed"
+        if row.get("student_exact_match") is False:
+            return "exact_match_failed"
+        return None
+    if row.get("verifier_pass") is False:
+        return row.get("verifier_reason") or "verifier_failed"
+    if row.get("exact_match") is False:
+        return "exact_match_failed"
+    if row.get("passed") is False:
+        return row.get("failure_reason") or "verifier_failed"
+    return None
+
+
+def _prompt_and_response(row: dict) -> tuple[str | None, str | None]:
+    nested_row = row.get("row")
+    nested = nested_row if isinstance(nested_row, dict) else {}
+    prompt = row.get("prompt") or nested.get("prompt")
+    response = row.get("response") or nested.get("response")
+    return (
+        prompt if isinstance(prompt, str) else None,
+        response if isinstance(response, str) else None,
+    )
+
+
+def mine_failure_examples(
+    config: TaskConfig,
+    failures: list[dict],
+    *,
+    mock: bool,
+    endpoint: str,
+    model: str,
+    seed: int,
+    request_fn: Callable[[str, dict], dict] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+    think_strip: bool = False,
+    enable_thinking: bool | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Turn failed rows into corrected training rows and replayable test cases."""
+    training: list[dict] = []
+    tests: list[dict] = []
+    for index, row in enumerate(failures):
+        reason = failure_reason(row)
+        prompt, response = _prompt_and_response(row)
+        if reason is None or prompt is None:
+            continue
+        repair = build_repair_prompt(prompt, response, reason)
+        try:
+            corrected = generate_response(
+                format_teacher_prompt(config, repair),
+                mock=mock,
+                endpoint=endpoint,
+                model=model,
+                seed=seed + index,
+                request_fn=request_fn,
+                sleep_fn=sleep_fn,
+                timeout=timeout,
+                think_strip=think_strip,
+                enable_thinking=enable_thinking,
+            )
+        except GenerationError as exc:
+            print(f"warning: could not mine {prompt!r}: {exc}", file=sys.stderr)
+            continue
+        training.append(
+            {
+                "task_id": config.task_id,
+                "teacher_model": model,
+                "prompt": prompt,
+                "response": corrected,
+                "source": "mined_failure",
+                "failure_reason": reason,
+                "failed_response": response,
+            }
+        )
+        tests.append(
+            {
+                "prompt": prompt,
+                "expected_response": corrected,
+                "failure_reason": reason,
+                "failed_response": response,
+            }
+        )
+    return training, tests
+
+
+def append_rows(path: Path, rows: list[dict]) -> None:
+    """Append JSONL rows, creating parent directories as needed."""
+    if not rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 def deterministic_mock_response(prompt: str) -> str:
     """Offline teacher stand-in: a safe, single-line command per prompt type."""
     lowered = prompt.casefold()
@@ -337,14 +656,37 @@ def generate_dataset(
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
     enable_thinking: bool | None = None,
+    paraphrases: int = 0,
+    hard_prompts: int = 0,
     progress_fn: Callable[[str], None] | None = None,
 ) -> GenerationSummary:
     """Append new rows to out_path, skipping prompts already present there."""
-    prompts = expand_seed_prompts(config.seed_prompts, count, seed)
+    base_prompts = expand_seed_prompts(config.seed_prompts, count, seed)
+    prompts = list(base_prompts)
+    if paraphrases:
+        prompts.extend(
+            paraphrase_prompts(
+                config,
+                base_prompts,
+                paraphrases,
+                seed,
+                # Dry runs must not call the teacher, so preview with templates.
+                mock=mock or dry_run,
+                endpoint=endpoint,
+                model=model,
+                request_fn=request_fn,
+                sleep_fn=sleep_fn,
+                timeout=timeout,
+            )
+        )
+    if hard_prompts:
+        for index, prompt in enumerate(base_prompts):
+            prompts.extend(build_hard_prompts(config, prompt, hard_prompts, seed + index))
+    prompts = dedupe_prompts(prompts)
     existing = load_existing_prompts(out_path) if out_path is not None else set()
     pending = [prompt for prompt in prompts if normalize_prompt(prompt) not in existing]
     summary = GenerationSummary(
-        requested=count,
+        requested=len(prompts),
         already_present=len(prompts) - len(pending),
         generated=0,
         failed=0,
@@ -467,6 +809,33 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH, help="task YAML")
     parser.add_argument("--out", type=Path, help="JSONL file to append generated rows to")
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="total number of prompts requested")
+    parser.add_argument(
+        "--paraphrases",
+        type=int,
+        default=0,
+        metavar="N",
+        help="teacher rewrites per seed prompt (templates are used with --mock)",
+    )
+    parser.add_argument(
+        "--hard-prompts",
+        type=int,
+        default=0,
+        metavar="N",
+        help="edge-case prompts per seed prompt, stressing the task's rules",
+    )
+    parser.add_argument(
+        "--mine-failures",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="JSONL_OR_REPORT",
+        help="rejected rows or eval report to turn into targeted examples (repeatable)",
+    )
+    parser.add_argument(
+        "--mine-test-out",
+        type=Path,
+        help="write mined test cases (prompt plus expected response) here",
+    )
     parser.add_argument("--seed", type=int, default=None, help="override teacher.yaml seed")
     parser.add_argument(
         "--timeout",
@@ -500,6 +869,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.count < 0:
         parser.error("--count must be >= 0")
+    if args.paraphrases < 0:
+        parser.error("--paraphrases must be >= 0")
+    if args.hard_prompts < 0:
+        parser.error("--hard-prompts must be >= 0")
+    for path in args.mine_failures:
+        if not path.is_file():
+            parser.error(f"failure file not found: {path}")
     if not args.dry_run and args.out is None:
         parser.error("--out is required unless --dry-run is set")
 
@@ -509,6 +885,12 @@ def main(argv: list[str] | None = None) -> int:
     out_path = args.out
     if out_path is None and not args.dry_run:
         out_path = resolve_storage_path(teacher.storage.datasets_dir) / "raw.jsonl"
+
+    think_strip = teacher.think_strip if args.think_strip is None else args.think_strip
+    enable_thinking = (
+        teacher.enable_thinking if args.enable_thinking is None else args.enable_thinking
+    )
+    timeout = args.timeout if args.timeout is not None else teacher.timeout_sec
 
     summary = generate_dataset(
         config,
@@ -522,16 +904,46 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_every=teacher.checkpoint_every,
         num_ctx=teacher.num_ctx,
         temperature=teacher.temperature,
-        timeout=args.timeout if args.timeout is not None else teacher.timeout_sec,
-        think_strip=teacher.think_strip if args.think_strip is None else args.think_strip,
-        enable_thinking=(
-            teacher.enable_thinking
-            if args.enable_thinking is None
-            else args.enable_thinking
-        ),
+        timeout=timeout,
+        think_strip=think_strip,
+        enable_thinking=enable_thinking,
+        paraphrases=args.paraphrases,
+        hard_prompts=args.hard_prompts,
     )
     if args.dry_run:
         print("[dry-run] no rows written")
+
+    if args.mine_failures:
+        failures = load_failure_rows(args.mine_failures)
+        if args.dry_run:
+            print(f"[dry-run] would mine {len(failures)} failure row(s)")
+        else:
+            existing = load_existing_prompts(out_path) if out_path is not None else set()
+            pending_failures: list[dict] = []
+            for row in failures:
+                prompt, _ = _prompt_and_response(row)
+                if prompt is None or normalize_prompt(prompt) not in existing:
+                    pending_failures.append(row)
+            training, tests = mine_failure_examples(
+                config,
+                pending_failures,
+                mock=args.mock,
+                endpoint=settings.endpoint,
+                model=settings.model,
+                seed=settings.seed,
+                timeout=timeout,
+                think_strip=think_strip,
+                enable_thinking=enable_thinking,
+            )
+            if out_path is not None:
+                append_rows(out_path, training)
+            if args.mine_test_out is not None:
+                append_rows(args.mine_test_out, tests)
+            print(
+                f"mined: failures={len(failures)} examples={len(training)} "
+                f"test_cases={len(tests)}"
+            )
+
     print(
         f"teacher: endpoint={settings.endpoint} model={settings.model} "
         f"seed={settings.seed} num_ctx={teacher.num_ctx} "

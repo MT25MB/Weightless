@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 import pytest
 
 from scripts import filter_data
 from scripts import generate_data as gd
 from weightless.task_schema import load_task_config, load_teacher_config
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 
 
 @pytest.fixture
@@ -290,3 +294,249 @@ def test_teacher_config_enables_instruct_mode_by_default():
     teacher = load_teacher_config()
     assert teacher.enable_thinking is False
     assert teacher.num_ctx == 2048
+
+
+def test_template_paraphrases_use_config_variations(config):
+    variants = gd.template_paraphrases(config, "find log files", 3, 42)
+
+    assert len(variants) == 3
+    assert len(set(variants)) == 3
+    assert all("find log files" in variant for variant in variants)
+    assert variants == gd.template_paraphrases(config, "find log files", 3, 42)
+
+
+def test_paraphrases_in_mock_mode_never_use_network(config, monkeypatch):
+    def network_guard(*args, **kwargs):
+        raise AssertionError("mock paraphrases must not open a network connection")
+
+    monkeypatch.setattr(gd, "request_completion", network_guard)
+    kwargs = {
+        "mock": True,
+        "endpoint": "http://127.0.0.1:1",
+        "model": "mock-teacher",
+    }
+    first = gd.paraphrase_prompts(
+        config, ["Find all .log files larger than 100MB"], 2, 42, **kwargs
+    )
+    second = gd.paraphrase_prompts(
+        config, ["Find all .log files larger than 100MB"], 2, 42, **kwargs
+    )
+
+    assert first == second
+    assert first == gd.template_paraphrases(
+        config, "Find all .log files larger than 100MB", 2, 42
+    )
+
+
+def test_paraphrases_come_from_the_teacher_when_not_mock(config):
+    seen: list[str] = []
+
+    def fake_request(url, payload):
+        seen.append(payload["messages"][0]["content"])
+        return {
+            "choices": [
+                {"message": {"content": "  Please list every log file over 100 MB  "}}
+            ]
+        }
+
+    variants = gd.paraphrase_prompts(
+        config,
+        ["Find all .log files larger than 100MB"],
+        1,
+        42,
+        mock=False,
+        endpoint="http://localhost:8000/v1",
+        model="teacher",
+        request_fn=fake_request,
+        sleep_fn=lambda _: None,
+    )
+
+    assert variants == ["Please list every log file over 100 MB"]
+    assert "Rewrite the request" in seen[0]
+
+
+def test_paraphrases_fall_back_to_templates_on_teacher_error(config):
+    def failing_request(url, payload):
+        raise OSError("server down")
+
+    variants = gd.paraphrase_prompts(
+        config,
+        ["Find log files"],
+        2,
+        42,
+        mock=False,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=failing_request,
+        sleep_fn=lambda _: None,
+    )
+
+    assert variants == gd.template_paraphrases(config, "Find log files", 2, 42)
+
+
+def test_hard_prompts_are_deterministic_and_bounded(config):
+    first = gd.build_hard_prompts(config, "list listening ports", 3, 7)
+
+    assert first == gd.build_hard_prompts(config, "list listening ports", 3, 7)
+    assert len(first) == 3
+    assert len(set(first)) == 3
+    assert all("list listening ports" in prompt for prompt in first)
+    assert len(gd.build_hard_prompts(config, "x", 50, 7)) == len(
+        gd.HARD_PROMPT_TEMPLATES["shell"]
+    )
+
+
+def test_hard_prompts_match_task_type(config):
+    json_config = load_task_config(TASKS_DIR / "json_formatter.yaml")
+    regex_config = load_task_config(TASKS_DIR / "regex_builder.yaml")
+
+    shell = gd.build_hard_prompts(config, "same request", 4, 7)
+    json_prompts = gd.build_hard_prompts(json_config, "same request", 4, 7)
+    regex_prompts = gd.build_hard_prompts(regex_config, "same request", 4, 7)
+
+    assert set(shell) != set(json_prompts)
+    assert set(json_prompts) != set(regex_prompts)
+    assert all("JSON" in prompt or "field" in prompt or "note" in prompt for prompt in json_prompts)
+    assert all("pattern" in prompt or "re.search" in prompt for prompt in regex_prompts)
+
+
+def test_generate_dataset_adds_paraphrases_and_hard_prompts(tmp_path, config):
+    out = tmp_path / "raw.jsonl"
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=out,
+        count=2,
+        seed=42,
+        endpoint="http://localhost:11434/v1",
+        model="mock-teacher",
+        mock=True,
+        paraphrases=1,
+        hard_prompts=1,
+    )
+
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert summary.requested == 6
+    assert summary.generated == 6
+    assert len({row["prompt"] for row in rows}) == 6
+
+
+def test_mine_failures_from_eval_report(tmp_path, config):
+    report = tmp_path / "eval.json"
+    report.write_text(
+        json.dumps(
+            {
+                "per_example": [
+                    {
+                        "prompt": "Find log files",
+                        "reference": "find . -name '*.log'",
+                        "student": "bad",
+                        "student_verifier_pass": False,
+                        "student_verifier_reason": "multi_line",
+                        "student_exact_match": False,
+                    },
+                    {
+                        "prompt": "List ports",
+                        "reference": "ss -ltn",
+                        "student": "ss -ltn",
+                        "student_verifier_pass": True,
+                        "student_exact_match": True,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    failures = gd.load_failure_rows([report])
+    training, tests = gd.mine_failure_examples(
+        config,
+        failures,
+        mock=True,
+        endpoint="http://127.0.0.1:1",
+        model="mock-teacher",
+        seed=42,
+    )
+
+    assert len(training) == 1
+    assert training[0]["prompt"] == "Find log files"
+    assert training[0]["source"] == "mined_failure"
+    assert training[0]["failure_reason"] == "multi_line"
+    assert tests[0]["expected_response"] == training[0]["response"]
+
+
+def test_failure_hints_cover_known_reasons():
+    assert "one line" in gd.failure_hint("multi_line")
+    assert "JSON" in gd.failure_hint("missing_key:event")
+    assert gd.failure_hint("unknown_reason") == gd.DEFAULT_FAILURE_HINT
+
+
+def test_main_mines_rejected_rows_in_mock_mode(tmp_path, config, capsys):
+    rejected = tmp_path / "rejected.jsonl"
+    rejected.write_text(
+        json.dumps(
+            {
+                "task_id": config.task_id,
+                "teacher_model": "teacher",
+                "prompt": "Find all .log files larger than 100MB",
+                "response": "```bash\nfind . -name '*.log'\n```",
+                "reject_reason": "markdown_fence",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "mined.jsonl"
+    test_out = tmp_path / "mined_test.jsonl"
+    args = [
+        "--mock",
+        "--count",
+        "0",
+        "--out",
+        str(out),
+        "--mine-failures",
+        str(rejected),
+        "--mine-test-out",
+        str(test_out),
+    ]
+
+    assert gd.main(args) == 0
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1
+    assert rows[0]["failure_reason"] == "markdown_fence"
+    assert rows[0]["source"] == "mined_failure"
+    tests = [
+        json.loads(line) for line in test_out.read_text(encoding="utf-8").splitlines()
+    ]
+    assert tests[0]["prompt"] == rows[0]["prompt"]
+    assert "mined: failures=1 examples=1" in capsys.readouterr().out
+
+    # Mining the same failures again resumes instead of duplicating rows.
+    assert gd.main(args) == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_main_dry_run_does_not_write_mined_rows(tmp_path, config, capsys):
+    rejected = tmp_path / "rejected.jsonl"
+    rejected.write_text(
+        json.dumps(
+            {
+                "task_id": config.task_id,
+                "prompt": "Find log files",
+                "response": "bad",
+                "reject_reason": "multi_line",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "mined.jsonl"
+
+    code = gd.main(
+        ["--mock", "--dry-run", "--count", "0", "--out", str(out),
+         "--mine-failures", str(rejected)]
+    )
+
+    assert code == 0
+    assert not out.exists()
+    assert "would mine 1 failure row" in capsys.readouterr().out
