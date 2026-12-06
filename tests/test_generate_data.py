@@ -190,7 +190,12 @@ def test_checkpoint_sidecar_records_progress(tmp_path, config):
     assert summary.generated == 5
     assert progress["rows_written"] == 5
     assert progress["model"] == "qwen2.5-coder:32b"
+    assert progress["schema_version"] == gd.CHECKPOINT_SCHEMA_VERSION
+    assert progress["last_prompt"]
     assert len(out.read_text(encoding="utf-8").splitlines()) == 5
+    # The sidecar is written to a temp file and swapped in, so a crash never
+    # leaves a half-written checkpoint and no temp file survives a clean run.
+    assert not checkpoint.with_name(checkpoint.name + ".tmp").exists()
 
 
 def test_mock_dataset_run_is_reproducible(tmp_path, config):

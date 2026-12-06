@@ -618,6 +618,10 @@ def test_summary_out_writes_metrics_json(tmp_path):
     assert payload["rejected"] == 1
     assert payload["reasons"]["blocked_substring:rm -rf /"] == 1
     assert payload["triage"]["unsafe"] == 1
+    # The machine-readable summary keeps every dedup counter and triage
+    # category, including the zeroes, so downstream tooling can rely on it.
+    assert set(payload["dedup"]) == set(fd.DEDUP_REASONS)
+    assert set(payload["triage"]) == set(fd.TRIAGE_CATEGORIES)
 
 
 @pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
