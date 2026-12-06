@@ -270,52 +270,82 @@ def merge_pipeline_summary(sections: dict, payload: dict) -> None:
             sections[key] = items
 
 
+def collect_directory_reports(directory: Path) -> dict[str, list[Path]]:
+    """Group JSON reports in a directory by family, oldest first."""
+    grouped: dict[str, list[Path]] = {"benchmark": [], "eval": [], "summary": []}
+    for path in sorted(
+        directory.glob("*.json"), key=lambda item: item.stat().st_mtime
+    ):
+        try:
+            kind = classify_report(load_json(path))
+        except (TypeError, ValueError):
+            continue
+        grouped[kind].append(path)
+    return grouped
+
+
 def build_site_data(
     benchmark_path: Path | None = None,
     eval_path: Path | None = None,
     targets: TargetsConfig | None = None,
     summary_path: Path | None = None,
     latest_path: Path | None = None,
+    report_dir: Path | None = None,
 ) -> dict:
     sections = sample_sections(targets)
-    smoke = False
+    ingestion: list[dict] = []
+    state = {"smoke": False, "measured": False}
+
+    def ingest(kind: str, path: Path, payload: dict) -> None:
+        if kind == "benchmark":
+            normalized = normalize_benchmark(payload)
+            if normalized["tiers"]:
+                sections["tiers"] = normalized["tiers"]
+            if normalized["artifacts"]:
+                sections["artifacts"] = normalized["artifacts"]
+            state["measured"] = True
+        elif kind == "eval":
+            normalized = normalize_eval(payload)
+            if normalized["candidates"]:
+                sections["candidates"] = normalized["candidates"]
+            if normalized["tasks"]:
+                sections["tasks"] = normalized["tasks"]
+            state["measured"] = True
+        else:
+            merge_pipeline_summary(sections, payload)
+            state["smoke"] = payload.get("status") == "smoke"
+        ingestion.append(
+            {
+                "path": str(path),
+                "kind": kind,
+                "generated_at": payload.get("generated_at"),
+                "measured": kind != "summary",
+            }
+        )
+
+    # Lowest precedence first: explicit summary, directory reports, latest,
+    # then explicit benchmark/eval paths.
+    if summary_path is not None:
+        ingest("summary", summary_path, load_json(summary_path))
+    if report_dir is not None:
+        grouped = collect_directory_reports(report_dir)
+        for kind in ("summary", "benchmark", "eval"):
+            for path in grouped[kind]:
+                ingest(kind, path, load_json(path))
     if latest_path is not None:
         payload = load_json(latest_path)
-        kind = classify_report(payload)
-        if kind == "benchmark" and benchmark_path is None:
-            benchmark_path = latest_path
-        elif kind == "eval" and eval_path is None:
-            eval_path = latest_path
-        elif kind == "summary":
-            merge_pipeline_summary(sections, payload)
-            smoke = payload.get("status") == "smoke"
-    sources = list(
-        dict.fromkeys(
-            str(path)
-            for path in (benchmark_path, eval_path, summary_path, latest_path)
-            if path is not None
-        )
-    )
-    if summary_path is not None:
-        summary_payload = load_json(summary_path)
-        merge_pipeline_summary(sections, summary_payload)
-        smoke = summary_payload.get("status") == "smoke" or smoke
+        ingest(classify_report(payload), latest_path, payload)
     if benchmark_path is not None:
-        benchmark = normalize_benchmark(load_json(benchmark_path))
-        if benchmark["tiers"]:
-            sections["tiers"] = benchmark["tiers"]
-        if benchmark["artifacts"]:
-            sections["artifacts"] = benchmark["artifacts"]
+        ingest("benchmark", benchmark_path, load_json(benchmark_path))
     if eval_path is not None:
-        evaluation = normalize_eval(load_json(eval_path))
-        if evaluation["candidates"]:
-            sections["candidates"] = evaluation["candidates"]
-        if evaluation["tasks"]:
-            sections["tasks"] = evaluation["tasks"]
+        ingest("eval", eval_path, load_json(eval_path))
 
+    sources = list(dict.fromkeys(item["path"] for item in ingestion))
     if not sources:
         status = "sample"
-    elif smoke and benchmark_path is None and eval_path is None:
+    elif state["measured"]:
+        status = "synced"
+    elif state["smoke"]:
         status = "smoke"
     else:
         status = "synced"
@@ -336,6 +366,7 @@ def build_site_data(
         "status": status,
         "generated_by": "scripts/sync_site.py",
         "sources": sources,
+        "ingestion": ingestion,
         "note": note,
         **sections,
     }
@@ -383,6 +414,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="pipeline summary JSON written by run_pipeline.py --smoke",
     )
     parser.add_argument(
+        "--from-dir",
+        type=Path,
+        help="ingest every JSON report in a directory, oldest first",
+    )
+    parser.add_argument(
         "--targets-config",
         type=Path,
         default=DEFAULT_TARGETS_CONFIG_PATH,
@@ -419,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
     for path in (args.benchmark, args.eval, args.summary):
         if path is not None and not path.is_file():
             parser.error(f"report not found: {path}")
+    if args.from_dir is not None and not args.from_dir.is_dir():
+        parser.error(f"report directory not found: {args.from_dir}")
 
     targets = load_targets_config(args.targets_config)
     latest_path = None
@@ -428,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         except FileNotFoundError as exc:
             parser.error(str(exc))
     data = build_site_data(
-        args.benchmark, args.eval, targets, args.summary, latest_path
+        args.benchmark, args.eval, targets, args.summary, latest_path, args.from_dir
     )
 
     if args.dry_run:

@@ -338,6 +338,91 @@ def test_gguf_sizes_survive_the_site_sync(tmp_path, targets):
     assert artifact["task_type"] == "shell"
 
 
+def test_from_dir_merges_reports_and_keeps_measured_labels(tmp_path, targets):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    write_report(
+        reports,
+        "smoke.json",
+        {
+            "kind": "pipeline-smoke",
+            "status": "smoke",
+            "tiers": [
+                {"tier": "mock-tier", "verifier_pass_rate": 1.0, "measured": False}
+            ],
+        },
+    )
+    write_report(
+        reports,
+        "benchmark.json",
+        {
+            "generated_at": "2026-12-06T00:00:00Z",
+            "tiers": [{"tier": "tier1_constrained_cpu", "p95_latency_ms": 12.5}],
+        },
+    )
+    write_report(
+        reports,
+        "eval.json",
+        {
+            "candidates": [
+                {
+                    "name": "student-q8_0",
+                    "role": "quantized",
+                    "verifier_pass_rate": 0.9,
+                }
+            ]
+        },
+    )
+
+    data = ss.build_site_data(targets=targets, report_dir=reports)
+
+    assert data["status"] == "synced"
+    assert data["tiers"][0]["tier"] == "tier1_constrained_cpu"
+    assert data["tiers"][0]["measured"] is True
+    assert data["candidates"][0]["name"] == "student-q8_0"
+    assert data["candidates"][0]["measured"] is True
+    kinds = [item["kind"] for item in data["ingestion"]]
+    assert set(kinds) == {"summary", "benchmark", "eval"}
+    assert all(
+        item["measured"] for item in data["ingestion"] if item["kind"] != "summary"
+    )
+
+
+def test_from_dir_summary_only_is_smoke(tmp_path, targets):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    write_report(
+        reports,
+        "smoke.json",
+        {
+            "kind": "pipeline-smoke",
+            "status": "smoke",
+            "tiers": [
+                {"tier": "mock-tier", "verifier_pass_rate": 1.0, "measured": False}
+            ],
+        },
+    )
+
+    data = ss.build_site_data(targets=targets, report_dir=reports)
+
+    assert data["status"] == "smoke"
+    assert data["tiers"][0]["measured"] is False
+
+
+def test_from_dir_skips_invalid_json(tmp_path, targets):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    (reports / "broken.json").write_text("not json", encoding="utf-8")
+    write_report(reports, "benchmark.json", {"tiers": [{"tier": "t"}]})
+
+    data = ss.build_site_data(targets=targets, report_dir=reports)
+
+    assert data["status"] == "synced"
+    assert [item["path"] for item in data["ingestion"]] == [
+        str(reports / "benchmark.json")
+    ]
+
+
 def test_gitignore_keeps_site_data_but_not_weights():
     ignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
 

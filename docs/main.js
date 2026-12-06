@@ -191,8 +191,11 @@
 
     var statusText = document.querySelector('[data-results-status]');
     if (statusText) {
+      var reports = (data.ingestion || []).length;
       statusText.textContent =
-        data.note + (data.status === 'sample' ? ' Showing sample placeholders.' : '');
+        data.note +
+        (data.status === 'sample' ? ' Showing sample placeholders.' : '') +
+        (reports ? ' ' + reports + ' report(s) ingested.' : '');
     }
 
     var candidateBody = document.querySelector('[data-candidate-table] tbody');

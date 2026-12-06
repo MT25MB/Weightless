@@ -4,6 +4,7 @@ window.weightlessResults = {
   "status": "sample",
   "generated_by": "scripts/sync_site.py",
   "sources": [],
+  "ingestion": [],
   "note": "No benchmark or evaluation run has been recorded yet. Every figure is pending.",
   "tiers": [
     {
