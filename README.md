@@ -114,6 +114,8 @@ python scripts/filter_data.py --in data/regex_raw.jsonl --out data/regex_clean.j
   --rejected data/regex_rejected.jsonl --task-config configs/tasks/regex_builder.yaml
 ```
 
+Add `--triage` for grouped failure categories and `--summary-out reports/filter.json` for a machine-readable keep/reject summary.
+
 To filter all three tasks into clean train/val splits in one pass:
 
 ```powershell
