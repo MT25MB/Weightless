@@ -953,6 +953,103 @@ td.num {
   }
 }
 
+/* ---- task examples --------------------------------------------------- */
+.task-explorer {
+  margin-top: 0.6rem;
+}
+
+.example-cases {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.6rem;
+}
+
+.example-card {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+  padding: 0.9rem 1rem;
+}
+
+.example-prompt {
+  margin: 0 0 0.6rem;
+  font-size: 0.92rem;
+}
+
+.example-label {
+  margin-right: 0.45rem;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+
+.example-outputs {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.example-row {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr);
+  gap: 0.15rem 0.7rem;
+  align-items: baseline;
+}
+
+.example-row dt {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+
+.example-row dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.example-row code {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.example-row.distilled code {
+  color: var(--pass);
+}
+
+.example-row.baseline code {
+  color: var(--accent);
+}
+
+.example-verdict {
+  display: inline-block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+}
+
+.example-verdict.match {
+  color: var(--pass);
+}
+
+.example-verdict.miss {
+  color: var(--accent);
+}
+
+.example-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 560px) {
+  .example-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---- code ------------------------------------------------------------ */
 .quickstart-grid {
   display: grid;

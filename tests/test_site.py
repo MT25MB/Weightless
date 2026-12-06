@@ -305,5 +305,37 @@ def test_results_payload_is_wired_into_the_site(parser):
         (SITE_DIR / "data" / "benchmarks.json").read_text(encoding="utf-8")
     )
     assert payload["schema_version"] == 1
-    assert payload["status"] in {"sample", "synced"}
+    assert payload["status"] in {"sample", "smoke", "synced"}
     assert payload["tiers"]
+
+
+def test_site_has_no_external_assets(parser):
+    assert parser.asset_refs
+    assert all(
+        not ref.startswith(("http://", "https://", "//"))
+        for ref in parser.asset_refs
+    )
+
+
+def test_task_explorer_is_wired_and_complete(parser):
+    assert "data/task_examples.js" in parser.asset_refs
+    html = INDEX.read_text(encoding="utf-8")
+    for tier in ("tier0_local_rig", "tier1_constrained_cpu", "tier2_extreme_edge"):
+        assert f'data-example-tier="{tier}"' in html
+    script = (SITE_DIR / "main.js").read_text(encoding="utf-8")
+    for hook in (
+        "weightlessTaskExamples",
+        "[data-example-cases]",
+        "[data-example-tier]",
+    ):
+        assert hook in script
+
+    text = (SITE_DIR / "data" / "task_examples.js").read_text(encoding="utf-8")
+    payload = json.loads(text[text.index("{") : text.rindex("}") + 1])
+    assert payload["status"] == "sample"
+    assert set(payload["tasks"]) == {"cli_helper", "json_formatter", "regex_builder"}
+    for task in payload["tasks"].values():
+        assert task["cases"]
+        for case in task["cases"]:
+            for field in ("prompt", "expected", "distilled", "baseline"):
+                assert case[field]

@@ -161,6 +161,31 @@
           </dl>
           <p class="tier-note" data-student-note>Default. Half a billion parameters, comfortable on CPU.</p>
         </div>
+      <h3 class="results-heading">Task examples</h3>
+      <div class="explorer task-explorer" data-task-explorer>
+        <div class="control-row">
+          <div class="control-group" role="group" aria-label="Task examples">
+            <span class="control-label">Task</span>
+            <button type="button" class="chip" data-example-task="cli_helper" aria-pressed="true">cli_helper</button>
+            <button type="button" class="chip" data-example-task="json_formatter" aria-pressed="false">json_formatter</button>
+            <button type="button" class="chip" data-example-task="regex_builder" aria-pressed="false">regex_builder</button>
+          </div>
+          <div class="control-group" role="group" aria-label="Hardware tier">
+            <span class="control-label">Tier</span>
+            <button type="button" class="chip" data-example-tier="tier0_local_rig" aria-pressed="true">Local rig</button>
+            <button type="button" class="chip" data-example-tier="tier1_constrained_cpu" aria-pressed="false">Constrained CPU</button>
+            <button type="button" class="chip" data-example-tier="tier2_extreme_edge" aria-pressed="false">Extreme edge</button>
+          </div>
+        </div>
+        <div class="explorer-output" aria-live="polite">
+          <p class="explorer-title" data-example-title>cli_helper_v1 on tier0_local_rig</p>
+          <dl class="explorer-facts">
+            <div><dt>Tier budget</dt><dd data-example-budget>configured in configs/targets.yaml</dd></div>
+            <div><dt>Measured</dt><dd data-example-measured>pending</dd></div>
+          </dl>
+          <div class="example-cases" data-example-cases></div>
+          <p class="tier-note" data-example-note>Hand-written examples, not model measurements.</p>
+        </div>
       </div>
 
       <p class="code-note">Intended use, limitations and license notes live in the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a>.</p>
@@ -814,6 +839,7 @@ python scripts/check_quality.py</code></pre>
     </div>
   </footer>
 
+  <script src="data/task_examples.js"></script>
   <script src="data/benchmarks.js"></script>
   <script src="main.js"></script>
 </body>

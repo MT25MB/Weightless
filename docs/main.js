@@ -318,6 +318,185 @@
     }
   }
 
+  function initTaskExplorer(root) {
+    var examples = window.weightlessTaskExamples;
+    if (!examples || !examples.tasks) return;
+    var taskButtons = Array.prototype.slice.call(root.querySelectorAll('[data-example-task]'));
+    var tierButtons = Array.prototype.slice.call(root.querySelectorAll('[data-example-tier]'));
+    if (!taskButtons.length) return;
+    var title = root.querySelector('[data-example-title]');
+    var budget = root.querySelector('[data-example-budget]');
+    var measured = root.querySelector('[data-example-measured]');
+    var cases = root.querySelector('[data-example-cases]');
+    var note = root.querySelector('[data-example-note]');
+    var state = {
+      task: taskButtons[0].getAttribute('data-example-task'),
+      tier: tierButtons.length ? tierButtons[0].getAttribute('data-example-tier') : '',
+    };
+
+    function tierData(name) {
+      var results = window.weightlessResults;
+      if (!results || !results.tiers) return null;
+      for (var index = 0; index < results.tiers.length; index += 1) {
+        if (results.tiers[index].tier === name) return results.tiers[index];
+      }
+      return null;
+    }
+
+    function sortKeys(value) {
+      if (Array.isArray(value)) return value.map(sortKeys);
+      if (value && typeof value === 'object') {
+        var sorted = {};
+        Object.keys(value).sort().forEach(function (key) {
+          sorted[key] = sortKeys(value[key]);
+        });
+        return sorted;
+      }
+      return value;
+    }
+
+    function normalized(task, value) {
+      var text = value === null || value === undefined ? '' : String(value).trim();
+      if (task === 'json_formatter') {
+        try {
+          return JSON.stringify(sortKeys(JSON.parse(text)));
+        } catch (error) {
+          return text;
+        }
+      }
+      return text.replace(/\s+/g, ' ');
+    }
+
+    function tierLabel(name) {
+      var button = tierButtons.filter(function (item) {
+        return item.getAttribute('data-example-tier') === name;
+      })[0];
+      return button ? button.textContent : name;
+    }
+
+    function outputRow(label, value, kind, task, expected) {
+      var wrapper = document.createElement('div');
+      wrapper.className = 'example-row ' + kind;
+      var dt = document.createElement('dt');
+      dt.textContent = label;
+      var dd = document.createElement('dd');
+      var code = document.createElement('code');
+      code.textContent = value;
+      dd.appendChild(code);
+      if (kind !== 'expected') {
+        var verdict = document.createElement('span');
+        var matches = normalized(task, value) === normalized(task, expected);
+        verdict.className = 'example-verdict ' + (matches ? 'match' : 'miss');
+        verdict.textContent = matches ? 'matches expected' : 'differs from expected';
+        dd.appendChild(verdict);
+      }
+      wrapper.appendChild(dt);
+      wrapper.appendChild(dd);
+      return wrapper;
+    }
+
+    function caseCard(task, item) {
+      var card = document.createElement('article');
+      card.className = 'example-card';
+
+      var prompt = document.createElement('p');
+      prompt.className = 'example-prompt';
+      var promptLabel = document.createElement('span');
+      promptLabel.className = 'example-label';
+      promptLabel.textContent = 'Prompt';
+      prompt.appendChild(promptLabel);
+      prompt.appendChild(document.createTextNode(item.prompt));
+      card.appendChild(prompt);
+
+      var outputs = document.createElement('dl');
+      outputs.className = 'example-outputs';
+      outputs.appendChild(outputRow('Expected', item.expected, 'expected', task, item.expected));
+      outputs.appendChild(outputRow('Distilled', item.distilled, 'distilled', task, item.expected));
+      outputs.appendChild(outputRow('Baseline', item.baseline, 'baseline', task, item.expected));
+      card.appendChild(outputs);
+
+      if (item.note) {
+        var caseNote = document.createElement('p');
+        caseNote.className = 'example-note';
+        caseNote.textContent = item.note;
+        card.appendChild(caseNote);
+      }
+      return card;
+    }
+
+    function renderTier() {
+      var tier = tierData(state.tier);
+      if (!tier) {
+        if (budget) budget.textContent = 'configured budget unavailable';
+        if (measured) measured.textContent = 'pending';
+        return;
+      }
+      var limits = tier.budgets || {};
+      var parts = [];
+      if (limits.ram_gb !== undefined && limits.ram_gb !== null) {
+        parts.push(limits.ram_gb + ' GB RAM');
+      }
+      if (limits.vram_gb !== undefined && limits.vram_gb !== null) {
+        parts.push(limits.vram_gb + ' GB VRAM');
+      }
+      if (limits.storage_gb !== undefined && limits.storage_gb !== null) {
+        parts.push(limits.storage_gb + ' GB storage');
+      }
+      if (limits.max_p95_latency_ms !== undefined) {
+        parts.push('p95 <= ' + limits.max_p95_latency_ms + ' ms');
+      }
+      if (limits.min_task_accuracy !== undefined) {
+        parts.push('accuracy >= ' + limits.min_task_accuracy);
+      }
+      if (budget) budget.textContent = parts.join(', ') || 'not configured';
+
+      if (!measured) return;
+      if (tier.verifier_pass_rate === null || tier.verifier_pass_rate === undefined) {
+        measured.textContent = 'pending: no measured run';
+      } else if (tier.measured === false) {
+        measured.textContent = 'mock only (not a measurement)';
+      } else {
+        var latency =
+          tier.p95_latency_ms === null || tier.p95_latency_ms === undefined
+            ? 'n/a'
+            : Number(tier.p95_latency_ms).toFixed(2) + ' ms';
+        measured.textContent =
+          'verifier ' + (tier.verifier_pass_rate * 100).toFixed(1) + '%, p95 ' + latency;
+      }
+    }
+
+    function render() {
+      var task = examples.tasks[state.task];
+      if (!task) return;
+      if (title) title.textContent = task.label + ' on ' + tierLabel(state.tier);
+      if (cases) {
+        cases.textContent = '';
+        task.cases.forEach(function (item) {
+          cases.appendChild(caseCard(state.task, item));
+        });
+      }
+      if (note) note.textContent = task.note || examples.note || '';
+      renderTier();
+    }
+
+    taskButtons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        state.task = button.getAttribute('data-example-task');
+        pressOnly(taskButtons, button);
+        render();
+      });
+    });
+    tierButtons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        state.tier = button.getAttribute('data-example-tier');
+        pressOnly(tierButtons, button);
+        render();
+      });
+    });
+    render();
+  }
+
+  document.querySelectorAll('[data-task-explorer]').forEach(initTaskExplorer);
   initResults();
 
   document.querySelectorAll('.code-block').forEach(function (block) {
