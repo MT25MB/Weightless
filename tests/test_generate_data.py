@@ -193,6 +193,27 @@ def test_checkpoint_sidecar_records_progress(tmp_path, config):
     assert len(out.read_text(encoding="utf-8").splitlines()) == 5
 
 
+def test_mock_dataset_run_is_reproducible(tmp_path, config):
+    """Same seed and arguments produce byte-identical rows, checkpointing included."""
+    outputs = []
+    for name in ("first", "second"):
+        out = tmp_path / name / "raw.jsonl"
+        summary = gd.generate_dataset(
+            config,
+            out_path=out,
+            count=8,
+            seed=7,
+            endpoint="http://localhost:11434/v1",
+            model="teacher",
+            mock=True,
+            checkpoint_every=1,
+        )
+        assert summary.failed == 0
+        assert summary.generated == 8
+        outputs.append(out.read_text(encoding="utf-8"))
+    assert outputs[0] == outputs[1]
+
+
 def test_response_cleanup_strips_fence_and_backticks():
     assert gd.clean_response("```bash\nfind .\n```") == "find ."
     assert gd.clean_response("`df -h`") == "df -h"
