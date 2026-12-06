@@ -170,29 +170,29 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 ## Project layout
 
 ```
-AGENTS.md                      agent workflow and conventions
-.github/workflows/pages.yml    deploys docs/ to GitHub Pages
-.github/workflows/ci.yml       runs pytest plus the site and config checks
-configs/                       teacher, student, targets and task definitions
-src/weightless/                typed pydantic config loader
-scripts/                       generate, filter, train, evaluate, export, benchmark
-scripts/run_pipeline.py        one-command orchestrator
-scripts/build_dataset.py       filters tasks and writes train/val splits
-scripts/check_quality.py       release gate: pytest, references, artifact hygiene
-scripts/sync_site.py           syncs report JSON into the site data
-scripts/build_release_manifest.py  records release identity and metadata checksums
-scripts/run_ollama.ps1         PowerShell: check/serve Ollama, run generation or eval
-runtime/runner.py              single-prompt inference runner
-docs/                          static project site (GitHub Pages ready)
-docs/data/                     site data (benchmark payload and task examples)
-tests/                         offline pytest suite
+AGENTS.md                         agent workflow and conventions
+.github/workflows/pages.yml       deploys docs/ to GitHub Pages
+.github/workflows/ci.yml          runs pytest plus the site and config checks
+configs/                          teacher, student, targets and task definitions
+src/weightless/                   typed pydantic config loader
+scripts/                          generate, filter, train, evaluate, export, benchmark
+scripts/run_pipeline.py           one-command orchestrator
+scripts/build_dataset.py          filters tasks and writes train/val splits
+scripts/check_quality.py          release gate: pytest, links, site assets, artifacts
+scripts/sync_site.py              syncs report JSON into the site data
+scripts/build_release_manifest.py records release identity and metadata checksums
+scripts/run_ollama.ps1            PowerShell: check/serve Ollama, run a workflow stage
+runtime/runner.py                 single-prompt inference runner
+docs/                             static project site (GitHub Pages ready)
+docs/data/                        site data (benchmark payload and task examples)
+tests/                            offline pytest suite
 ```
 
 ## Tests
 
 ```powershell
 python -m pytest
-python scripts/check_quality.py   # pytest plus link, YAML and artifact checks
+python scripts/check_quality.py   # pytest plus link, site-asset, label and artifact checks
 python scripts/sync_site.py --check   # site data matches the committed reports
 ```
 
