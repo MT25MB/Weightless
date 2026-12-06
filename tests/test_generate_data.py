@@ -397,14 +397,19 @@ def test_hard_prompts_match_task_type(config):
     json_config = load_task_config(TASKS_DIR / "json_formatter.yaml")
     regex_config = load_task_config(TASKS_DIR / "regex_builder.yaml")
 
-    shell = gd.build_hard_prompts(config, "same request", 4, 7)
-    json_prompts = gd.build_hard_prompts(json_config, "same request", 4, 7)
-    regex_prompts = gd.build_hard_prompts(regex_config, "same request", 4, 7)
+    shell = gd.build_hard_prompts(config, "same request", 5, 7)
+    json_prompts = gd.build_hard_prompts(json_config, "same request", 5, 7)
+    regex_prompts = gd.build_hard_prompts(regex_config, "same request", 5, 7)
 
     assert set(shell) != set(json_prompts)
     assert set(json_prompts) != set(regex_prompts)
-    assert all("JSON" in prompt or "field" in prompt or "note" in prompt for prompt in json_prompts)
-    assert all("pattern" in prompt or "re.search" in prompt for prompt in regex_prompts)
+    assert all(
+        "Hard case (" in prompt for prompt in shell + json_prompts + regex_prompts
+    )
+    assert any("unsafe" in prompt for prompt in shell)
+    assert any("ambiguous" in prompt for prompt in shell)
+    assert any("schema" in prompt or "JSON" in prompt for prompt in json_prompts)
+    assert any("anchor" in prompt for prompt in regex_prompts)
 
 
 def test_generate_dataset_adds_paraphrases_and_hard_prompts(tmp_path, config):
@@ -727,3 +732,111 @@ def test_num_ctx_must_be_positive(tmp_path):
         gd.main(
             ["--mock", "--out", str(tmp_path / "raw.jsonl"), "--num-ctx", "0"]
         )
+
+
+def test_seed_prompt_cli_is_repeatable():
+    args = gd.build_parser().parse_args(
+        ["--seed-prompt", "one", "--seed-prompt", "two"]
+    )
+
+    assert args.seed_prompt == ["one", "two"]
+
+
+def test_extra_seed_prompts_reach_expansion(tmp_path, config, monkeypatch):
+    captured = {}
+
+    def fake_expand(seeds, count, seed):
+        captured["seeds"] = list(seeds)
+        return ["find . -maxdepth 1 -type f"] * count
+
+    monkeypatch.setattr(gd, "expand_seed_prompts", fake_expand)
+
+    gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=2,
+        seed=42,
+        endpoint="http://localhost:11434/v1",
+        model="mock-teacher",
+        mock=True,
+        extra_seeds=["check who owns port 8080"],
+    )
+
+    assert "check who owns port 8080" in captured["seeds"]
+
+
+def test_summary_counts_thinking_stripped(tmp_path, config):
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+
+    def teacher(url, payload):
+        return {
+            "message": {
+                "content": (
+                    f"{think_open}reasoning{think_close}\n"
+                    "find . -maxdepth 1 -type f"
+                )
+            }
+        }
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=2,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        think_strip=True,
+    )
+
+    assert summary.thinking_stripped == 2
+    assert summary.total_generated == 2
+    assert summary.generated == 2
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "raw.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert all("reasoning" not in row["response"] for row in rows)
+
+
+def test_summary_text_reports_each_counter():
+    summary = gd.GenerationSummary(
+        4,
+        1,
+        2,
+        0,
+        already_rejected=1,
+        rejected=1,
+        thinking_stripped=1,
+        task_id="cli_helper_v1",
+    )
+
+    text = summary.summary_text()
+
+    assert "task=cli_helper_v1" in text
+    assert "total_generated=3" in text
+    assert "thinking_stripped=1" in text
+    assert "filtered_kept=2" in text
+    assert "filtered_rejected=1" in text
+
+
+def test_teacher_request_is_bounded_and_non_thinking():
+    teacher = load_teacher_config()
+
+    url, payload = gd.build_request(
+        teacher.endpoint,
+        teacher.model,
+        "prompt",
+        teacher.seed,
+        num_ctx=teacher.num_ctx,
+        temperature=teacher.temperature,
+        max_tokens=teacher.max_tokens,
+        enable_thinking=teacher.enable_thinking,
+    )
+
+    assert url == "http://localhost:11434/v1/chat/completions"
+    assert payload["num_ctx"] == 2048
+    assert payload["max_tokens"] == 128
+    assert payload["chat_template_kwargs"] == {"enable_thinking": False}
