@@ -129,6 +129,8 @@ window.weightlessResults = {
     }
   ],
   "artifacts": [],
+  "system": null,
+  "model_path": null,
   "candidates": [
     {
       "name": "baseline small model",

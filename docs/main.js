@@ -292,6 +292,22 @@
       });
     }
 
+    var machine = document.querySelector('[data-machine]');
+    if (machine) {
+      if (data.system) {
+        var parts = [];
+        if (data.system.cpu_logical_cores !== null && data.system.cpu_logical_cores !== undefined) {
+          parts.push(data.system.cpu_logical_cores + ' logical cores');
+        }
+        if (data.system.available_ram_human) parts.push(data.system.available_ram_human + ' RAM');
+        if (data.system.gpu_vram_human) parts.push(data.system.gpu_vram_human + ' VRAM');
+        if (data.system.runtime_backend) parts.push('backend ' + data.system.runtime_backend);
+        machine.textContent = parts.length ? 'Machine: ' + parts.join(', ') + '.' : '';
+      } else {
+        machine.textContent = '';
+      }
+    }
+
     var chart = document.querySelector('[data-tier-chart]');
     if (chart) {
       chart.textContent = '';

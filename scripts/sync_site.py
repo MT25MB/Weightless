@@ -149,7 +149,13 @@ def normalize_benchmark(payload: dict) -> dict:
     for artifact in payload.get("artifacts") or []:
         if isinstance(artifact, dict):
             artifacts.append({**pick(artifact, ARTIFACT_FIELDS), "measured": True})
-    return {"tiers": tiers, "artifacts": artifacts}
+    system = payload.get("system")
+    return {
+        "tiers": tiers,
+        "artifacts": artifacts,
+        "system": system if isinstance(system, dict) else None,
+        "model_path": payload.get("model_path"),
+    }
 
 
 def normalize_eval(payload: dict) -> dict:
@@ -226,6 +232,8 @@ def sample_sections(targets: TargetsConfig | None = None) -> dict:
     return {
         "tiers": tiers,
         "artifacts": [],
+        "system": None,
+        "model_path": None,
         "candidates": [
             placeholder_candidate("baseline small model", "baseline"),
             placeholder_candidate("fine-tuned student", "student"),
@@ -303,6 +311,10 @@ def build_site_data(
                 sections["tiers"] = normalized["tiers"]
             if normalized["artifacts"]:
                 sections["artifacts"] = normalized["artifacts"]
+            if normalized["system"]:
+                sections["system"] = normalized["system"]
+            if normalized["model_path"]:
+                sections["model_path"] = normalized["model_path"]
             state["measured"] = True
         elif kind == "eval":
             normalized = normalize_eval(payload)

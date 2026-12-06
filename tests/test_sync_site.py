@@ -51,6 +51,7 @@ def test_benchmark_report_is_normalized(tmp_path, targets):
         {
             "model_path": "artifacts/student-q4",
             "all_tiers_pass": False,
+            "system": {"cpu_logical_cores": 12, "runtime_backend": "cpu"},
             "tiers": [
                 {
                     "tier": "tier1_constrained_cpu",
@@ -85,6 +86,8 @@ def test_benchmark_report_is_normalized(tmp_path, targets):
     assert tier["verifier_pass_rate"] == 0.75
     assert tier["measured"] is True
     assert "extra_field" not in tier
+    assert data["system"] == {"cpu_logical_cores": 12, "runtime_backend": "cpu"}
+    assert data["model_path"] == "artifacts/student-q4"
 
 
 def test_artifact_comparison_report_is_normalized(tmp_path, targets):
