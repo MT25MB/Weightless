@@ -96,3 +96,198 @@ def test_merged_export_falls_back_to_packaged_file(tmp_path, monkeypatch):
 
     assert Path(manifest["artifact"]).is_file()
     assert manifest["artifact"].endswith("tokenizer.json")
+
+
+def make_hf_checkpoint(root: Path) -> Path:
+    checkpoint = root / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / "model.safetensors").write_bytes(b"x" * 2048)
+    (checkpoint / "config.json").write_text("{}", encoding="utf-8")
+    return checkpoint
+
+
+def make_adapter(root: Path) -> Path:
+    adapter = root / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text("{}", encoding="utf-8")
+    (adapter / "adapter_model.safetensors").write_bytes(b"x" * 128)
+    return adapter
+
+
+def parse_dry_run(output: str) -> dict:
+    return json.loads(output[output.index("{"):])
+
+
+def test_dry_run_previews_gguf_plan_without_tools(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, None)
+    )
+    checkpoint = make_hf_checkpoint(tmp_path)
+    out_dir = tmp_path / "out"
+
+    code = eq.main(
+        ["--checkpoint", str(checkpoint), "--out-dir", str(out_dir),
+         "--quant-type", "q4_k_m", "--dry-run"]
+    )
+
+    assert code == 0
+    preview = parse_dry_run(capsys.readouterr().out)
+    assert preview["export_status"] == "dry_run"
+    assert preview["dry_run"] is True
+    assert preview["would_write"] is False
+    assert preview["llama_cpp_tools"] == {"converter": None, "quantizer": None}
+    assert preview["export_format"] == "safetensors_fallback"
+    assert preview["preparation_commands"][0][1] == "convert_hf_to_gguf.py"
+    assert preview["quantization_command"][0] == "llama-quantize"
+    assert preview["quantization_command"][-1] == "Q4_K_M"
+    assert preview["source_model"]["kind"] == "hf_checkpoint"
+    assert preview["source_model"]["file_count"] == 2
+    assert not out_dir.exists()
+
+
+def test_dry_run_reports_installed_llama_cpp_tools(tmp_path, monkeypatch, capsys):
+    converter = tmp_path / "convert_hf_to_gguf.py"
+    converter.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        eq,
+        "find_llama_cpp_tools",
+        lambda llama_cpp_dir=None: (converter, "llama-quantize"),
+    )
+    checkpoint = make_hf_checkpoint(tmp_path)
+
+    code = eq.main(
+        ["--checkpoint", str(checkpoint), "--out-dir", str(tmp_path / "out"),
+         "--quant-type", "q8_0", "--dry-run"]
+    )
+
+    assert code == 0
+    preview = parse_dry_run(capsys.readouterr().out)
+    assert preview["export_format"] == "gguf"
+    assert preview["llama_cpp_tools"]["converter"] == str(converter)
+    assert preview["llama_cpp_tools"]["quantizer"] == "llama-quantize"
+    assert preview["quant_profile"] == "Q8_0"
+
+
+def test_dry_run_adapter_without_base_model_notes_requirement(tmp_path, capsys):
+    adapter = make_adapter(tmp_path)
+    out_dir = tmp_path / "out"
+
+    code = eq.main(
+        ["--checkpoint", str(adapter), "--out-dir", str(out_dir),
+         "--quant-type", "q4_k_m", "--dry-run"]
+    )
+
+    assert code == 0
+    preview = parse_dry_run(capsys.readouterr().out)
+    assert preview["source_model"]["kind"] == "adapter"
+    assert any("base-model" in note for note in preview["notes"])
+    assert not out_dir.exists()
+
+
+def test_missing_llama_cpp_tools_fall_back_to_safetensors(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, None)
+    )
+    checkpoint = make_hf_checkpoint(tmp_path)
+
+    manifest = eq.export_artifact(checkpoint, tmp_path / "out", "q4_k_m")
+
+    assert manifest["export_format"] == "safetensors_fallback"
+    assert manifest["llama_cpp_tools"] == {"converter": None, "quantizer": None}
+    assert manifest["quantization_status"] == "prepared"
+    assert manifest["preparation_commands"][0][1] == "convert_hf_to_gguf.py"
+    assert manifest["quantization_command"][-1] == "Q4_K_M"
+    assert manifest["quant_profile"] == "Q4_K_M"
+    assert manifest["output_file_size"] is None
+
+
+def test_executed_export_records_output_file_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, "llama-quantize")
+    )
+    checkpoint = tmp_path / "student.gguf"
+    checkpoint.write_bytes(b"x" * 256)
+    out_dir = tmp_path / "out"
+    calls = []
+
+    def fake_run(command, check):
+        calls.append(command)
+        if command[0] == "llama-quantize":
+            Path(command[2]).write_bytes(b"q" * 512)
+
+    monkeypatch.setattr(eq.subprocess, "run", fake_run)
+
+    manifest = eq.export_artifact(checkpoint, out_dir, "q4_k_m", execute=True)
+
+    assert manifest["export_status"] == "executed"
+    assert manifest["output_file_size"] == 512
+    assert manifest["output_file_size_human"] == "512 B"
+    assert manifest["source_model"]["kind"] == "gguf"
+    assert manifest["quant_profile"] == "Q4_K_M"
+    assert calls[-1][-1] == "Q4_K_M"
+    on_disk = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert on_disk["output_file_size"] == 512
+
+
+def test_iq_profiles_are_configured(tmp_path, monkeypatch):
+    assert {"q8_0", "iq4_xs", "iq2_m"} <= set(eq.QUANT_COMMANDS)
+    assert eq.QUANT_PROFILE_NAMES["q8_0"] == "Q8_0"
+    assert eq.QUANT_PROFILE_NAMES["iq4_xs"] == "IQ4_XS"
+    assert eq.QUANT_PROFILE_NAMES["iq2_m"] == "IQ2_M"
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, "llama-quantize")
+    )
+    checkpoint = tmp_path / "student.gguf"
+    checkpoint.write_bytes(b"x")
+
+    manifest = eq.export_artifact(checkpoint, tmp_path / "out", "iq4_xs")
+
+    assert manifest["quantization_command"][-1] == "IQ4_XS"
+    assert any("imatrix" in note for note in manifest["notes"])
+
+
+def test_base_model_gguf_conversion_uses_merged_model(tmp_path, monkeypatch):
+    converter = tmp_path / "convert_hf_to_gguf.py"
+    converter.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        eq,
+        "find_llama_cpp_tools",
+        lambda llama_cpp_dir=None: (converter, "llama-quantize"),
+    )
+    adapter = make_adapter(tmp_path)
+
+    def fake_merge(checkpoint, base, merged):
+        merged.mkdir(parents=True, exist_ok=True)
+        (merged / "model.safetensors").write_bytes(b"m" * 64)
+        (merged / "tokenizer.json").write_text("{}", encoding="utf-8")
+        return merged
+
+    monkeypatch.setattr(eq, "merge_adapter", fake_merge)
+
+    manifest = eq.export_artifact(
+        adapter, tmp_path / "out", "gguf", base_model="tiny-base", merge=True
+    )
+
+    assert manifest["adapter_merged"] is True
+    assert manifest["source_model"]["kind"] == "merged_adapter"
+    assert manifest["export_format"] == "gguf"
+    preparation = manifest["preparation_commands"][0]
+    assert str(tmp_path / "out" / "merged") in preparation
+    assert manifest["quantized_artifact"].endswith("adapter.f16.gguf")
+    assert manifest["quantization_status"] == "prepared"
+
+
+def test_adapter_gguf_export_requires_base_model(tmp_path):
+    adapter = make_adapter(tmp_path)
+
+    with pytest.raises(eq.ExportError, match="need --base-model"):
+        eq.export_artifact(adapter, tmp_path / "out", "q4_k_m", execute=True)
+
+
+def test_adapter_gguf_plan_keeps_warning_note(tmp_path):
+    adapter = make_adapter(tmp_path)
+
+    manifest = eq.export_artifact(adapter, tmp_path / "out", "q4_k_m")
+
+    assert manifest["quantization_status"] == "prepared"
+    assert any("base-model" in note for note in manifest["notes"])
