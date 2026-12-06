@@ -161,6 +161,8 @@ def test_build_request_uses_teacher_sampling_settings():
     assert payload["top_p"] == pytest.approx(0.8)
     assert payload["presence_penalty"] == pytest.approx(1.5)
     assert payload["seed"] == 42
+    # top_k is an Ollama-native option; OpenAI-compatible servers do not take it.
+    assert "top_k" not in payload
 
     _, native = gd.build_request(
         "http://localhost:11434", "teacher", "hello", 42,
@@ -856,6 +858,12 @@ def test_default_output_path_uses_storage(monkeypatch):
     assert captured["out_path"] == (
         gd.REPO_ROOT / "data" / "raw" / "cli_helper_v1.jsonl"
     )
+
+
+def test_storage_paths_anchor_relative_and_keep_absolute(tmp_path):
+    """Relative SSD paths resolve from the repo root; absolute ones pass through."""
+    assert gd.resolve_storage_path(Path("data")) == gd.REPO_ROOT / "data"
+    assert gd.resolve_storage_path(tmp_path) == tmp_path
 
 
 def test_seed_prompt_cli_is_repeatable():
