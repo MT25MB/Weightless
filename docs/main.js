@@ -47,6 +47,104 @@
 
   document.querySelectorAll('[data-tabs]').forEach(initTabs);
 
+  function pressOnly(buttons, selected) {
+    buttons.forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button === selected));
+    });
+  }
+
+  function initBenchmarkExplorer(root) {
+    var tiers = Array.prototype.slice.call(root.querySelectorAll('[data-tier]'));
+    if (!tiers.length) return;
+    var tasks = Array.prototype.slice.call(root.querySelectorAll('[data-task]'));
+    var metrics = Array.prototype.slice.call(root.querySelectorAll('[data-metric]'));
+    var state = {
+      task: tasks.length ? tasks[0].getAttribute('data-task') : 'cli_helper',
+      tier: tiers[0].getAttribute('data-tier'),
+      metric: metrics.length ? metrics[0].getAttribute('data-metric') : 'accuracy',
+    };
+    var title = root.querySelector('[data-explorer-title]');
+    var budget = root.querySelector('[data-budget]');
+    var measured = root.querySelector('[data-measured]');
+    var note = root.querySelector('[data-explorer-note]');
+    var metricLabels = {
+      accuracy: 'accuracy gate',
+      memory: 'memory budget',
+      tokens: 'tokens/sec gate',
+    };
+
+    function render() {
+      var tier = root.querySelector('[data-tier="' + state.tier + '"]');
+      var task =
+        state.task === 'json_formatter'
+          ? 'json_formatter (JSON schema verifier)'
+          : 'cli_helper (shell verifier)';
+      title.textContent =
+        task + ' on ' + tier.getAttribute('data-label') + ': ' + metricLabels[state.metric];
+      if (state.metric === 'memory') {
+        budget.textContent =
+          tier.getAttribute('data-ram') + ' GB RAM, ' +
+          tier.getAttribute('data-vram') + ' GB VRAM, ' +
+          tier.getAttribute('data-storage') + ' GB storage';
+      } else if (state.metric === 'tokens') {
+        budget.textContent =
+          'p95 ' + tier.getAttribute('data-p95') + ' ms; at most ' +
+          tier.getAttribute('data-drop') + '% tokens/sec drop';
+      } else {
+        budget.textContent = tier.getAttribute('data-accuracy') + ' minimum task accuracy';
+      }
+      measured.textContent = 'pending';
+      note.textContent =
+        'Budgets come from configs/targets.yaml. No measured run exists for this selection yet.';
+    }
+
+    function bind(buttons, key) {
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          state[key] = button.getAttribute('data-' + key);
+          pressOnly(buttons, button);
+          render();
+        });
+      });
+    }
+
+    bind(tasks, 'task');
+    bind(tiers, 'tier');
+    bind(metrics, 'metric');
+    render();
+  }
+
+  function initStudentPicker(root) {
+    var buttons = Array.prototype.slice.call(root.querySelectorAll('[data-model]'));
+    if (!buttons.length) return;
+    var fields = {
+      id: root.querySelector('[data-student-id]'),
+      params: root.querySelector('[data-student-params]'),
+      family: root.querySelector('[data-student-family]'),
+      seq: root.querySelector('[data-student-seq]'),
+      note: root.querySelector('[data-student-note]'),
+    };
+
+    function render(button) {
+      fields.id.textContent = button.getAttribute('data-model');
+      fields.params.textContent = button.getAttribute('data-params') + 'B';
+      fields.family.textContent = button.getAttribute('data-family');
+      fields.seq.textContent = button.getAttribute('data-seq');
+      fields.note.textContent = button.getAttribute('data-note');
+    }
+
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        pressOnly(buttons, button);
+        render(button);
+      });
+    });
+    render(buttons[0]);
+  }
+
+  document.querySelectorAll('[data-explorer]').forEach(initBenchmarkExplorer);
+  document.querySelectorAll('[data-student-picker]').forEach(initStudentPicker);
+
   document.querySelectorAll('.code-block').forEach(function (block) {
     var code = block.querySelector('code');
     if (!code || !navigator.clipboard) return;

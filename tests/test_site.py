@@ -28,6 +28,8 @@ class SiteParser(HTMLParser):
         self.roles: list[tuple[str, str | None]] = []
         self.svgs: list[dict] = []
         self.image_refs: list[str] = []
+        self.tier_buttons: list[dict] = []
+        self.student_buttons: list[dict] = []
         self.lang: str | None = None
         self.title = ""
         self._in_title = False
@@ -57,6 +59,10 @@ class SiteParser(HTMLParser):
             ref = values.get("href") or values.get("xlink:href")
             if ref:
                 self.image_refs.append(ref)
+        if tag == "button" and values.get("data-tier"):
+            self.tier_buttons.append(values)
+        if tag == "button" and values.get("data-model"):
+            self.student_buttons.append(values)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -211,3 +217,39 @@ def test_keyframes_only_animate_transform_and_opacity(css):
     for block in blocks:
         properties = set(re.findall(r"([a-z-]+)\s*:", block))
         assert properties <= {"opacity", "transform"}, properties
+
+def test_benchmark_explorer_budgets_match_targets_config(parser):
+    from weightless.task_schema import load_targets_config
+
+    targets = load_targets_config()
+    assert len(parser.tier_buttons) == len(targets.tiers)
+    for button in parser.tier_buttons:
+        tier = targets.tiers[button["data-tier"]]
+        envelope = tier.memory_envelope
+        thresholds = tier.benchmark_thresholds
+        assert float(button["data-ram"]) == envelope.ram_gb
+        assert float(button["data-vram"]) == envelope.vram_gb
+        assert float(button["data-storage"]) == envelope.storage_gb
+        assert float(button["data-accuracy"]) == thresholds.min_task_accuracy
+        assert float(button["data-p95"]) == thresholds.max_p95_latency_ms
+        assert float(button["data-drop"]) == thresholds.max_tokens_per_second_drop_pct
+        assert button["aria-pressed"] in {"true", "false"}
+
+
+def test_student_picker_matches_registry(parser):
+    from weightless.task_schema import load_student_registry
+
+    registry = load_student_registry()
+    by_id = {entry.model_id: entry for entry in registry.students.values()}
+    assert len(parser.student_buttons) == len(by_id)
+    for button in parser.student_buttons:
+        entry = by_id[button["data-model"]]
+        assert float(button["data-params"]) == entry.params_b
+        assert button["data-family"] == entry.family
+        assert int(button["data-seq"]) == entry.max_seq_len
+
+
+def test_comparison_controls_are_wired():
+    script = (SITE_DIR / "main.js").read_text(encoding="utf-8")
+    for hook in ("data-explorer", "data-student-picker", "aria-pressed"):
+        assert hook in script

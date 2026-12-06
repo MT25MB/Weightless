@@ -137,6 +137,27 @@
         <div><dt>Default teacher</dt><dd>Qwen3.8-27B via Ollama</dd></div>
         <div><dt>Method</dt><dd>Sequence-level distillation with LoRA SFT</dd></div>
       </dl>
+
+      <div class="explorer" data-student-picker>
+        <div class="control-row">
+          <div class="control-group" role="group" aria-label="Student model">
+            <span class="control-label">Student</span>
+            <button type="button" class="chip" data-model="Qwen/Qwen2.5-0.5B-Instruct" data-params="0.5" data-family="Qwen2.5" data-seq="256" data-note="Default. Half a billion parameters, comfortable on CPU." aria-pressed="true">Qwen2.5 0.5B</button>
+            <button type="button" class="chip" data-model="HuggingFaceTB/SmolLM2-360M-Instruct" data-params="0.36" data-family="SmolLM2" data-seq="256" data-note="The smallest option, for tight memory." aria-pressed="false">SmolLM2 360M</button>
+            <button type="button" class="chip" data-model="Qwen/Qwen3.5-0.8B" data-params="0.8" data-family="Qwen3.5" data-seq="256" data-note="Largest of the three. Confirm the exact Hugging Face id before pulling; availability changes." aria-pressed="false">Qwen3.5 0.8B</button>
+          </div>
+        </div>
+        <div class="explorer-output" aria-live="polite">
+          <dl class="explorer-facts">
+            <div><dt>Model id</dt><dd data-student-id>Qwen/Qwen2.5-0.5B-Instruct</dd></div>
+            <div><dt>Parameters</dt><dd data-student-params>0.5B</dd></div>
+            <div><dt>Family</dt><dd data-student-family>Qwen2.5</dd></div>
+            <div><dt>Max sequence</dt><dd data-student-seq>256</dd></div>
+          </dl>
+          <p class="tier-note" data-student-note>Default. Half a billion parameters, comfortable on CPU.</p>
+        </div>
+      </div>
+
       <p class="code-note">Intended use, limitations and license notes live in the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a>.</p>
     </section>
 
@@ -534,6 +555,37 @@
           <div class="tabpanel" role="tabpanel" id="panel-results" aria-labelledby="tab-results" tabindex="0">
             <h3>Current results</h3>
             <p>There are no real numbers yet. The harness runs end to end in mock mode and passes all four tiers, but a stub predictor answers in microseconds, so those figures say nothing about model performance. Real numbers need a pulled teacher, a trained artifact, and a non-mock run.</p>
+
+            <div class="explorer" data-explorer>
+              <div class="control-row">
+                <div class="control-group" role="group" aria-label="Task">
+                  <span class="control-label">Task</span>
+                  <button type="button" class="chip" data-task="cli_helper" aria-pressed="true">cli_helper</button>
+                  <button type="button" class="chip" data-task="json_formatter" aria-pressed="false">json_formatter</button>
+                </div>
+                <div class="control-group" role="group" aria-label="Hardware tier">
+                  <span class="control-label">Tier</span>
+                  <button type="button" class="chip" data-tier="tier0_ryzen5900x_32gb_8gbvram" data-label="Ryzen 5900X" data-ram="32" data-vram="8" data-storage="200" data-accuracy="0.95" data-p95="1500" data-drop="10" aria-pressed="true">Ryzen 5900X</button>
+                  <button type="button" class="chip" data-tier="tier0_local_rig" data-label="Local rig" data-ram="32" data-vram="8" data-storage="20" data-accuracy="0.95" data-p95="1500" data-drop="10" aria-pressed="false">Local rig</button>
+                  <button type="button" class="chip" data-tier="tier1_constrained_cpu" data-label="Constrained CPU" data-ram="2" data-vram="0" data-storage="1" data-accuracy="0.90" data-p95="4000" data-drop="20" aria-pressed="false">Constrained CPU</button>
+                  <button type="button" class="chip" data-tier="tier2_extreme_edge" data-label="Extreme edge" data-ram="0.5" data-vram="0" data-storage="0.1" data-accuracy="0.80" data-p95="10000" data-drop="35" aria-pressed="false">Extreme edge</button>
+                </div>
+                <div class="control-group" role="group" aria-label="Metric">
+                  <span class="control-label">Metric</span>
+                  <button type="button" class="chip" data-metric="accuracy" aria-pressed="true">Accuracy</button>
+                  <button type="button" class="chip" data-metric="memory" aria-pressed="false">Memory</button>
+                  <button type="button" class="chip" data-metric="tokens" aria-pressed="false">Tokens/s</button>
+                </div>
+              </div>
+              <div class="explorer-output" aria-live="polite">
+                <p class="explorer-title" data-explorer-title>cli_helper (shell verifier) on Ryzen 5900X: accuracy gate</p>
+                <dl class="explorer-facts">
+                  <div><dt>Budget</dt><dd data-budget>0.95 minimum task accuracy</dd></div>
+                  <div><dt>Measured</dt><dd data-measured>pending</dd></div>
+                </dl>
+                <p class="tier-note" data-explorer-note>Budgets come from configs/targets.yaml. No measured run exists for this selection yet.</p>
+              </div>
+            </div>
 
             <figure class="chart">
               <svg viewBox="0 0 440 240" role="img" aria-labelledby="chart-tasks-title" xmlns="http://www.w3.org/2000/svg">
