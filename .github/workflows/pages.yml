@@ -25,6 +25,9 @@ jobs:
           test -f docs/styles.css
           test -f docs/main.js
           test -f docs/.nojekyll
+          test -f docs/data/benchmarks.js
+          test -f docs/data/benchmarks.json
+          test -f docs/data/task_examples.js
 
       # Browsers cache styles.css and main.js aggressively. Stamping the commit
       # into the URLs prevents an old stylesheet from mixing with new HTML and
@@ -47,6 +50,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:

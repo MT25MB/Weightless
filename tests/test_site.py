@@ -87,7 +87,15 @@ def css() -> str:
 
 
 def test_site_files_exist():
-    for path in (INDEX, STYLES, SCRIPT, SITE_DIR / ".nojekyll"):
+    for path in (
+        INDEX,
+        STYLES,
+        SCRIPT,
+        SITE_DIR / ".nojekyll",
+        SITE_DIR / "data" / "benchmarks.js",
+        SITE_DIR / "data" / "benchmarks.json",
+        SITE_DIR / "data" / "task_examples.js",
+    ):
         assert path.is_file(), f"missing site file: {path}"
 
 
@@ -189,7 +197,11 @@ def test_pages_workflow_is_valid():
     build = workflow["jobs"]["build"]
     deploy = workflow["jobs"]["deploy"]
     assert deploy["needs"] == "build"
-    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    assert deploy["permissions"] == {
+        "contents": "read",
+        "pages": "write",
+        "id-token": "write",
+    }
     assert deploy["environment"]["name"] == "github-pages"
 
     uses = workflow_uses(build) + workflow_uses(deploy)
@@ -226,11 +238,36 @@ def test_ci_workflow_runs_checks_with_least_privilege():
     assert workflow["permissions"] == {"contents": "read"}
 
     job = workflow["jobs"]["checks"]
+    assert job["runs-on"] == "ubuntu-latest"
+    uses = workflow_uses(job)
+    assert any(entry.startswith("actions/checkout@") for entry in uses)
+    assert any(entry.startswith("actions/setup-python@") for entry in uses)
     runs = "\n".join(step.get("run", "") for step in job["steps"])
     assert "python -m pytest" in runs
     assert "scripts/check_quality.py" in runs
     assert "docs/index.html" in runs
     assert ".github/workflows" in runs
+
+
+@pytest.mark.parametrize("workflow_path", [CI_WORKFLOW, PAGES_WORKFLOW])
+def test_workflows_pin_actions_and_avoid_write_all(workflow_path):
+    workflow = load_workflow(workflow_path)
+    dumped = json.dumps(workflow)
+    assert "write-all" not in dumped
+    assert "pull_request_target" not in dumped
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "uses" in step:
+                assert re.match(r"^[\w.-]+/[\w.-]+@v?\d", step["uses"]), step["uses"]
+
+
+def test_workflow_site_checks_reference_existing_files():
+    for workflow_path in (CI_WORKFLOW, PAGES_WORKFLOW):
+        text = workflow_path.read_text(encoding="utf-8")
+        checked = re.findall(r"test -f (docs/\S+)", text)
+        assert checked, workflow_path
+        for relative in checked:
+            assert (REPO_ROOT / relative).is_file(), relative
 
 def test_inline_diagrams_are_accessible_and_self_contained(parser):
     assert len(parser.svgs) >= 2
