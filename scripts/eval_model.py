@@ -856,6 +856,8 @@ class Metrics:
     verifier_pass: int
     exact_match: int
     structural_match: int
+    format_valid: int = 0
+    safety_compliant: int = 0
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -864,6 +866,8 @@ class Metrics:
                 "verifier_pass_rate": _rate(self.verifier_pass, self.total),
                 "exact_match_rate": _rate(self.exact_match, self.total),
                 "structural_match_rate": _rate(self.structural_match, self.total),
+                "format_valid_rate": _rate(self.format_valid, self.total),
+                "safety_compliance_rate": _rate(self.safety_compliant, self.total),
             }
         )
         return data
@@ -879,14 +883,20 @@ class EvalResult:
 
     @property
     def delta(self) -> dict[str, float]:
-        keys = ("verifier_pass_rate", "exact_match_rate", "structural_match_rate")
+        pairs = {
+            "verifier_pass_rate": "verifier_pass",
+            "exact_match_rate": "exact_match",
+            "structural_match_rate": "structural_match",
+            "format_valid_rate": "format_valid",
+            "safety_compliance_rate": "safety_compliant",
+        }
         return {
             key: (
-                _rate(getattr(self.student, key[:-5]), self.test_rows)
-                - _rate(getattr(self.baseline, key[:-5]), self.test_rows)
+                _rate(getattr(self.student, field), self.test_rows)
+                - _rate(getattr(self.baseline, field), self.test_rows)
             )
             * 100
-            for key in keys
+            for key, field in pairs.items()
         }
 
     def to_dict(self) -> dict:
@@ -912,13 +922,15 @@ class EvalResult:
             ),
             "| --- | ---: | ---: | ---: |",
         ]
-        for label, key in (
-            ("Verifier pass", "verifier_pass_rate"),
-            ("Exact match", "exact_match_rate"),
-            ("Structural match", "structural_match_rate"),
+        for label, key, metric in (
+            ("Verifier pass", "verifier_pass_rate", "verifier_pass"),
+            ("Exact match", "exact_match_rate", "exact_match"),
+            ("Structural match", "structural_match_rate", "structural_match"),
+            ("Format valid", "format_valid_rate", "format_valid"),
+            ("Safety", "safety_compliance_rate", "safety_compliant"),
         ):
-            base_rate = _rate(getattr(self.baseline, key[:-5]), self.test_rows)
-            student_rate = _rate(getattr(self.student, key[:-5]), self.test_rows)
+            base_rate = _rate(getattr(self.baseline, metric), self.test_rows)
+            student_rate = _rate(getattr(self.student, metric), self.test_rows)
             lines.append(
                 f"| {label} | {base_rate:.1%} | {student_rate:.1%} | "
                 f"{self.delta[key]:+.1f} |"
@@ -947,8 +959,20 @@ def evaluate_rows(
     """Score every row with both predictors using the task's deterministic rules."""
     verifier = RowValidator(config, dedupe=False)
     counters = {
-        "baseline": {"verifier_pass": 0, "exact_match": 0, "structural_match": 0},
-        "student": {"verifier_pass": 0, "exact_match": 0, "structural_match": 0},
+        "baseline": {
+            "verifier_pass": 0,
+            "exact_match": 0,
+            "structural_match": 0,
+            "format_valid": 0,
+            "safety_compliant": 0,
+        },
+        "student": {
+            "verifier_pass": 0,
+            "exact_match": 0,
+            "structural_match": 0,
+            "format_valid": 0,
+            "safety_compliant": 0,
+        },
     }
     per_example: list[dict] = []
 
@@ -972,7 +996,19 @@ def evaluate_rows(
                 normalize_command(prediction) == normalize_command(reference)
             )
             example[f"{name}_structural_match"] = structural_match(prediction, reference)
-            for metric in ("verifier_pass", "exact_match", "structural_match"):
+            example[f"{name}_format_valid"] = format_valid_text(
+                prediction, config.validation
+            )
+            example[f"{name}_safety_compliant"] = safety_compliant_text(
+                prediction, config.validation
+            )
+            for metric in (
+                "verifier_pass",
+                "exact_match",
+                "structural_match",
+                "format_valid",
+                "safety_compliant",
+            ):
                 if example[f"{name}_{metric}"]:
                     counters[name][metric] += 1
         per_example.append(example)

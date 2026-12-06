@@ -85,6 +85,8 @@ def test_unverifiable_prediction_is_counted_as_failure(config, rows):
     result = em.evaluate_rows(rows, config, unsafe, unsafe, "bad", "bad")
     assert result.student.verifier_pass == 0
     assert result.student.exact_match == 0
+    assert result.student.format_valid == len(rows)
+    assert result.student.safety_compliant == 0
     assert all(
         item["student_verifier_reason"].startswith("blocked_substring")
         for item in result.per_example
@@ -125,10 +127,12 @@ def test_reports_are_written_as_json_and_markdown(tmp_path, config, rows, stub_p
     payload = json.loads(json_path.read_text(encoding="utf-8"))
     assert payload["test_rows"] == 2
     assert payload["student"]["exact_match_rate"] == 1.0
+    assert payload["student"]["safety_compliance_rate"] == 1.0
     assert payload["delta_percentage_points"]["exact_match_rate"] == 100.0
     markdown = md_path.read_text(encoding="utf-8")
     assert "| Metric | Baseline (`base`) | Student (`student`) | Delta (pp) |" in markdown
     assert "Verifier pass" in markdown
+    assert "Safety" in markdown
 
 
 def test_main_mock_mode_is_offline(tmp_path, monkeypatch):
