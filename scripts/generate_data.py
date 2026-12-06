@@ -84,6 +84,12 @@ THINK_TAG_RE = re.compile(
     + _LT + r"/\1" + _GT + r"\s*",
     re.DOTALL | re.IGNORECASE,
 )
+# A block that never closes runs to the end of the output: everything after
+# the opening tag is reasoning, so it is dropped too.
+UNCLOSED_THINK_RE = re.compile(
+    r"\s*" + _LT + r"(think|thinking)" + _GT + r".*\Z",
+    re.DOTALL | re.IGNORECASE,
+)
 
 
 def strip_think_tags(text: str) -> str:
@@ -92,8 +98,12 @@ def strip_think_tags(text: str) -> str:
     Qwen3 (and other thinking models) wrap their internal reasoning in
     think tags. The final command is the only part we want as a training
     label, so the block is removed before the deterministic verifier runs.
+    Closed blocks are removed in place; an unclosed block is removed to the
+    end of the text.
     """
-    return THINK_TAG_RE.sub("", text).strip()
+    stripped = THINK_TAG_RE.sub("", text)
+    stripped = UNCLOSED_THINK_RE.sub("", stripped)
+    return stripped.strip()
 
 
 class GenerationError(RuntimeError):

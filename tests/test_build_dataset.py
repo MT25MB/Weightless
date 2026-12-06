@@ -69,6 +69,22 @@ def test_build_dataset_filters_and_splits(raw_dir, tmp_path):
     assert summary["splits"] == payload["splits"]
 
 
+def test_validate_splits_reports_cross_split_duplicates():
+    config = load_task_config()
+    row = {
+        "task_id": config.task_id,
+        "teacher_model": "test-teacher",
+        "prompt": "shared prompt",
+        "response": "find . -type f",
+    }
+
+    payload = bd.validate_splits([dict(row)], [dict(row)], [config])
+
+    assert payload["train"] == {"rows": 1, "kept": 1, "rejected": 0, "reasons": {}}
+    assert payload["val"]["rejected"] == 1
+    assert payload["val"]["reasons"] == {"duplicate_prompt_exact": 1}
+
+
 def test_splits_are_deterministic(raw_dir, tmp_path):
     first = bd.build_dataset(TASK_CONFIGS, raw_dir, tmp_path / "a", seed=7, val_ratio=0.2)
     second = bd.build_dataset(TASK_CONFIGS, raw_dir, tmp_path / "b", seed=7, val_ratio=0.2)

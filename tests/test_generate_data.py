@@ -603,6 +603,19 @@ def test_strip_think_tags_handles_think_and_thinking():
     )
 
 
+def test_strip_think_tags_removes_unclosed_blocks():
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+    thinking_open = chr(60) + "thinking" + chr(62)
+
+    # An unclosed block runs to the end of the output.
+    assert gd.strip_think_tags(f"{think_open}still reasoning") == ""
+    # Everything before the unclosed block is kept.
+    assert gd.strip_think_tags(f"answer {thinking_open}more\nlines") == "answer"
+    # Closed blocks are still removed in place.
+    assert gd.strip_think_tags(f"{think_open}done{think_close}final") == "final"
+
+
 def test_clean_response_strips_think_tag():
     think_open = chr(60) + "think" + chr(62)
     think_close = chr(60) + "/think" + chr(62)

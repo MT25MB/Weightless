@@ -135,6 +135,39 @@ def process_task(
     return accepted, rejected, summary
 
 
+def validate_splits(
+    train_rows: list[dict], val_rows: list[dict], configs: list[TaskConfig]
+) -> dict:
+    """Re-validate both splits with one shared validator per task.
+
+    Train is checked before validation, so a prompt repeated across splits is
+    counted as a rejection in validation rather than silently trained on.
+    """
+    validators = {config.task_id: RowValidator(config) for config in configs}
+    payload: dict[str, dict] = {}
+    for name, rows in (("train", train_rows), ("val", val_rows)):
+        reasons: Counter[str] = Counter()
+        kept = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                reason = "invalid_row"
+            else:
+                task_id = row.get("task_id")
+                validator = validators.get(task_id) if isinstance(task_id, str) else None
+                reason = "unknown_task" if validator is None else validator.validate(row)
+            if reason is None:
+                kept += 1
+            else:
+                reasons[reason] += 1
+        payload[name] = {
+            "rows": len(rows),
+            "kept": kept,
+            "rejected": len(rows) - kept,
+            "reasons": dict(sorted(reasons.items())),
+        }
+    return payload
+
+
 def build_dataset(
     task_configs: list[Path],
     raw_dir: Path = DEFAULT_RAW_DIR,
@@ -148,8 +181,10 @@ def build_dataset(
     """Filter every task, then write clean files and a combined train/val split."""
     summaries: list[TaskSummary] = []
     clean_rows: list[dict] = []
+    configs: list[TaskConfig] = []
     for config_path in task_configs:
         config = load_task_config(config_path)
+        configs.append(config)
         raw_path = raw_dir / f"{config_path.stem}.jsonl"
         if not raw_path.is_file():
             raise FileNotFoundError(f"raw data not found: {raw_path}")
@@ -175,6 +210,7 @@ def build_dataset(
             "rejected": sum(summary.rejected for summary in summaries),
         },
         "splits": {"train": len(train_rows), "val": len(val_rows)},
+        "split_validation": validate_splits(train_rows, val_rows, configs),
     }
     if not dry_run:
         write_jsonl(out_dir / "train.jsonl", train_rows)
@@ -234,6 +270,15 @@ def main(argv: list[str] | None = None) -> int:
         print(summary.line())
     totals = payload["totals"]
     print(f"totals: kept={totals['kept']} rejected={totals['rejected']}")
+    for name, stats in payload["split_validation"].items():
+        detail = (
+            ", ".join(f"{reason}={count}" for reason, count in stats["reasons"].items())
+            or "none"
+        )
+        print(
+            f"split[{name}]: rows={stats['rows']} kept={stats['kept']} "
+            f"rejected={stats['rejected']} ({detail})"
+        )
     if args.dry_run:
         print("[dry-run] no files written")
     else:
