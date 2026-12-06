@@ -76,9 +76,16 @@ def test_build_request_supports_both_endpoint_styles(config):
     assert gd.extract_response({"choices": [{"message": {"content": "find ."}}]}) == "find ."
 
     url, payload = gd.build_request("http://localhost:11434", "teacher", "hello", 7)
-    assert url == "http://localhost:11434/api/generate"
-    assert payload["prompt"] == "hello"
+    assert url == "http://localhost:11434/api/chat"
+    assert payload["messages"][0]["content"] == "hello"
     assert payload["stream"] is False
+    assert gd.extract_response({"message": {"content": "ps aux"}}) == "ps aux"
+
+    url, legacy = gd.build_request(
+        "http://localhost:11434/api/generate", "teacher", "hello", 7
+    )
+    assert url == "http://localhost:11434/api/generate"
+    assert legacy["prompt"] == "hello"
     assert gd.extract_response({"response": "ps aux"}) == "ps aux"
 
 
@@ -565,6 +572,41 @@ def test_clean_response_strips_think_tag():
         gd.clean_response(f"{think_open}why{think_close}\ndf -h", think_strip=True)
         == "df -h"
     )
+
+
+def test_chat_response_with_think_tags_is_stripped(monkeypatch):
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+
+    def fake_request(url, payload, timeout=None):
+        assert url == "http://localhost:11434/api/chat"
+        return {"message": {"content": f"{think_open}hmm{think_close}\nss -ltn"}}
+
+    monkeypatch.setattr(gd, "request_completion", fake_request)
+
+    assert (
+        gd.generate_response(
+            "teacher prompt",
+            mock=False,
+            endpoint="http://localhost:11434",
+            model="m",
+            seed=1,
+            think_strip=True,
+        )
+        == "ss -ltn"
+    )
+
+
+def test_build_request_sets_concise_token_limits():
+    _, openai = gd.build_request(
+        "http://localhost:8000/v1", "teacher", "hello", 1, max_tokens=64
+    )
+    assert openai["max_tokens"] == 64
+
+    _, native = gd.build_request(
+        "http://localhost:11434", "teacher", "hello", 1, max_tokens=64
+    )
+    assert native["options"]["num_predict"] == 64
 
 
 def test_batching_checkpoints_each_batch(tmp_path, config):

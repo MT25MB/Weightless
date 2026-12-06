@@ -110,8 +110,8 @@ def test_http_predictor_uses_generated_request(monkeypatch):
     monkeypatch.setattr(gd, "request_completion", fake_request)
     predictor = em.make_http_predictor("local-teacher", "http://localhost:11434")
     assert predictor("check disk") == "df -h"
-    assert captured["url"] == "http://localhost:11434/api/generate"
-    assert captured["payload"]["prompt"] == "check disk"
+    assert captured["url"] == "http://localhost:11434/api/chat"
+    assert captured["payload"]["messages"][0]["content"] == "check disk"
 
 
 def test_reports_are_written_as_json_and_markdown(tmp_path, config, rows, stub_predictors):

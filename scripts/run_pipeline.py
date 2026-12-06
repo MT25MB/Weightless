@@ -242,6 +242,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         checkpoint_every=teacher.checkpoint_every,
         num_ctx=teacher.num_ctx,
         temperature=teacher.temperature,
+        max_tokens=teacher.max_tokens,
         timeout=teacher.timeout_sec,
         think_strip=teacher.think_strip,
         enable_thinking=teacher.enable_thinking,

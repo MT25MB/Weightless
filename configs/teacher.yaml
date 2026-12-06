@@ -2,7 +2,8 @@
 # All paths/values can be overridden by CLI flags; no paid API keys are used.
 
 # Ollama's OpenAI-compatible endpoint. Native Ollama also works, e.g.
-# "http://localhost:11434" (the generator detects /api/generate automatically).
+# "http://localhost:11434" (the generator uses /api/chat; /api/generate is
+# still accepted when given explicitly).
 endpoint: "http://localhost:11434/v1"
 
 # Primary teacher: qwen3.8:27b is a dense 27B parameter model released under
@@ -17,6 +18,9 @@ model: "qwen3.8:27b"
 # what it can.
 num_ctx: 2048
 temperature: 0.2
+# Answers are one short line, so cap the completion: Ollama num_predict,
+# OpenAI-compatible max_tokens. This bounds latency on a 27B teacher.
+max_tokens: 128
 checkpoint_every: 25
 
 # Instruct-style generation. Qwen3 models can emit chain-of-thought blocks;

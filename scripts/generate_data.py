@@ -450,12 +450,14 @@ def build_request(
     *,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    max_tokens: int | None = None,
     enable_thinking: bool | None = None,
 ) -> tuple[str, dict]:
-    """Build either an OpenAI-compatible or an Ollama native completion request.
+    """Build an Ollama chat/generate or OpenAI-compatible completion request.
 
-    enable_thinking=False asks for instruct-style output: native Ollama gets
-    "think": false, OpenAI-compatible servers get
+    Native Ollama defaults to /api/chat; an explicit /api/generate keeps the
+    legacy prompt shape. enable_thinking=False asks for instruct-style output:
+    Ollama gets "think": false, OpenAI-compatible servers get
     chat_template_kwargs.enable_thinking=false. Servers may ignore either key.
     """
     base = endpoint.rstrip("/")
@@ -470,19 +472,32 @@ def build_request(
         }
         if num_ctx is not None:
             payload["num_ctx"] = num_ctx
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
         if enable_thinking is False:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
     else:
-        url = base if base.endswith("/api/generate") else f"{base}/api/generate"
         options: dict = {"seed": seed, "temperature": temp}
         if num_ctx is not None:
             options["num_ctx"] = num_ctx
-        payload = {
-            "model": model,
-            "prompt": teacher_prompt,
-            "stream": False,
-            "options": options,
-        }
+        if max_tokens is not None:
+            options["num_predict"] = max_tokens
+        if base.endswith("/api/generate"):
+            url = base
+            payload = {
+                "model": model,
+                "prompt": teacher_prompt,
+                "stream": False,
+                "options": options,
+            }
+        else:
+            url = base if base.endswith("/api/chat") else f"{base}/api/chat"
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": teacher_prompt}],
+                "stream": False,
+                "options": options,
+            }
         if enable_thinking is False:
             payload["think"] = False
     return url, payload
@@ -524,12 +539,14 @@ def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT
 
 
 def extract_response(data: dict) -> str:
-    """Read the completion text from either supported response shape."""
+    """Read the completion text from every supported response shape."""
     try:
         if "choices" in data:
             text = data["choices"][0]["message"]["content"]
+        elif "message" in data:
+            text = data["message"]["content"]  # Ollama /api/chat
         elif "response" in data:
-            text = data["response"]
+            text = data["response"]  # Ollama /api/generate
         else:
             raise GenerationError(f"unexpected completion payload: {data!r}")
     except (KeyError, IndexError, TypeError) as exc:
@@ -567,6 +584,7 @@ def generate_response(
     max_attempts: int = MAX_ATTEMPTS,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    max_tokens: int | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
     enable_thinking: bool | None = None,
@@ -587,6 +605,7 @@ def generate_response(
         seed,
         num_ctx=num_ctx,
         temperature=temperature,
+        max_tokens=max_tokens,
         enable_thinking=enable_thinking,
     )
     last_error: Exception | None = None
@@ -700,6 +719,7 @@ def generate_dataset(
     checkpoint_every: int = 0,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    max_tokens: int | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
     enable_thinking: bool | None = None,
@@ -809,6 +829,7 @@ def generate_dataset(
                         sleep_fn=sleep_fn,
                         num_ctx=num_ctx,
                         temperature=temperature,
+                        max_tokens=max_tokens,
                         timeout=timeout,
                         think_strip=think_strip,
                         enable_thinking=enable_thinking,
@@ -1018,6 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_every=teacher.checkpoint_every,
         num_ctx=teacher.num_ctx,
         temperature=teacher.temperature,
+        max_tokens=teacher.max_tokens,
         timeout=timeout,
         think_strip=think_strip,
         enable_thinking=enable_thinking,
