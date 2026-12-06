@@ -30,6 +30,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import eval_model as em  # noqa: E402
 from scripts.export_quant import artifact_size, human_size  # noqa: E402
 from scripts.filter_data import RowValidator, filter_rows  # noqa: E402
+from weightless.perf import current_peak_rss_bytes, percentile  # noqa: E402
 from weightless.task_schema import (  # noqa: E402
     DEFAULT_TARGETS_CONFIG_PATH,
     DEFAULT_TASK_CONFIG_PATH,
@@ -42,63 +43,6 @@ from weightless.task_schema import (  # noqa: E402
 DEFAULT_ENDPOINT = "http://localhost:11434"
 Clock = Callable[[], float]
 Predictor = Callable[[str], str]
-
-
-def current_peak_rss_bytes() -> int:
-    """Peak resident set size of this process, on Windows or POSIX."""
-    if sys.platform == "win32":
-        import ctypes
-
-        class MemoryCounters(ctypes.Structure):
-            _fields_ = [
-                ("cb", ctypes.c_ulong),
-                ("PageFaultCount", ctypes.c_ulong),
-                ("PeakWorkingSetSize", ctypes.c_size_t),
-                ("WorkingSetSize", ctypes.c_size_t),
-                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                ("PagefileUsage", ctypes.c_size_t),
-                ("PeakPagefileUsage", ctypes.c_size_t),
-            ]
-
-        counters = MemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        try:
-            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            psapi = ctypes.WinDLL("psapi", use_last_error=True)
-            kernel.GetCurrentProcess.restype = ctypes.c_void_p
-            kernel.GetCurrentProcess.argtypes = []
-            psapi.GetProcessMemoryInfo.argtypes = [
-                ctypes.c_void_p,
-                ctypes.POINTER(MemoryCounters),
-                ctypes.c_ulong,
-            ]
-            psapi.GetProcessMemoryInfo.restype = ctypes.c_int
-            if not psapi.GetProcessMemoryInfo(
-                kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb
-            ):
-                return 0
-        except OSError:
-            return 0
-        return int(counters.PeakWorkingSetSize)
-
-    import resource
-
-    peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
-    return peak if sys.platform == "darwin" else peak * 1024  # KB on Linux
-
-
-def percentile(values: list[float], quantile: float) -> float:
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    position = (len(ordered) - 1) * quantile
-    lower = int(position)
-    upper = min(lower + 1, len(ordered) - 1)
-    fraction = position - lower
-    return ordered[lower] * (1 - fraction) + ordered[upper] * fraction
 
 
 def measure_latency(predict: Predictor, prompts: list[str], clock: Clock) -> tuple[list[str], list[float]]:
@@ -251,9 +195,166 @@ def write_reports(results: list[TierResult], model_path: Path, json_path: Path, 
     md_path.write_text(render_markdown(results, model_path), encoding="utf-8")
 
 
+@dataclass
+class ArtifactComparison:
+    """One artifact's side-by-side summary across every hardware tier."""
+
+    name: str
+    path: str
+    size_class: str
+    quant: str
+    artifact_bytes: int
+    artifact_human: str
+    peak_rss_bytes: int
+    peak_rss_human: str
+    p95_latency_ms: float
+    tokens_per_second: float
+    verifier_pass_rate: float
+    exact_match_rate: float
+    tiers_passed: int
+    tiers_total: int
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def parse_artifact_spec(spec: str) -> tuple[str, Path]:
+    """Parse a repeatable NAME=PATH artifact argument."""
+    name, separator, path = spec.partition("=")
+    if not separator or not name.strip() or not path.strip():
+        raise ValueError(f"artifact spec must be NAME=PATH: {spec!r}")
+    return name.strip(), Path(path.strip())
+
+
+def make_mock_artifact_predictor(name: str) -> Predictor:
+    """Deterministic offline predictor that varies by artifact name."""
+    bad = em.make_mock_predictors()[0]
+    good = em.make_mock_predictors()[1]
+    lowered = name.casefold()
+    if "tiny" in lowered or "q4_k_s" in lowered:
+        return bad
+    if "q4_k_m" in lowered:
+        return lambda prompt: bad(prompt) if sum(map(ord, prompt)) % 5 == 0 else good(prompt)
+    return good
+
+
+def compare_artifacts(
+    artifacts: list[tuple[str, Path]],
+    tiers: dict[str, HardwareTier],
+    config: TaskConfig,
+    rows: list[dict],
+    predictor_factory: Callable[[str, Path], Predictor],
+    rss_fn: Callable[[], int] | None = None,
+    clock: Clock = time.perf_counter,
+) -> list[ArtifactComparison]:
+    """Benchmark each artifact across every tier and summarize it in one row."""
+    rss_fn = rss_fn or current_peak_rss_bytes
+    comparisons: list[ArtifactComparison] = []
+    for name, path in artifacts:
+        if not path.exists():
+            raise FileNotFoundError(f"artifact not found: {path}")
+        weight = artifact_size(path)
+        predict = predictor_factory(name, path)
+        predict(rows[0]["prompt"])  # warm the model so peak RSS includes it
+        peak_rss = rss_fn()
+        tier_results = [
+            benchmark_tier(
+                tier_name, tier, config, rows, predict, weight, peak_rss, clock=clock
+            )
+            for tier_name, tier in tiers.items()
+        ]
+        first = tier_results[0]
+        size_class, quant = em.infer_model_traits(name)
+        comparisons.append(
+            ArtifactComparison(
+                name=name,
+                path=str(path),
+                size_class=size_class,
+                quant=quant,
+                artifact_bytes=weight,
+                artifact_human=human_size(weight),
+                peak_rss_bytes=peak_rss,
+                peak_rss_human=human_size(peak_rss),
+                p95_latency_ms=max(result.p95_latency_ms for result in tier_results),
+                tokens_per_second=min(result.tokens_per_second for result in tier_results),
+                verifier_pass_rate=first.verifier_pass_rate,
+                exact_match_rate=first.exact_match_rate,
+                tiers_passed=sum(1 for result in tier_results if result.passed),
+                tiers_total=len(tier_results),
+            )
+        )
+    return comparisons
+
+
+def render_comparison_markdown(
+    comparisons: list[ArtifactComparison], tier_count: int, row_count: int
+) -> str:
+    lines = [
+        "# Weightless artifact comparison",
+        "",
+        f"- Tiers: {tier_count} from `configs/targets.yaml`",
+        f"- Test rows: {row_count}",
+        "- Throughput uses a word-count token proxy (no tokenizer dependency).",
+        "",
+        "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for item in comparisons:
+        lines.append(
+            f"| {item.name} | {item.size_class} | {item.quant} | {item.artifact_human} | "
+            f"{item.peak_rss_human} | {item.p95_latency_ms:.2f} | "
+            f"{item.tokens_per_second:.1f} | {item.verifier_pass_rate:.1%} | "
+            f"{item.exact_match_rate:.1%} | {item.tiers_passed}/{item.tiers_total} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_comparison_reports(
+    comparisons: list[ArtifactComparison],
+    tier_count: int,
+    row_count: int,
+    json_path: Path,
+    md_path: Path,
+) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    summary = {
+        "all_artifacts_pass": all(
+            item.tiers_passed == item.tiers_total for item in comparisons
+        ),
+        "artifacts": [item.to_dict() for item in comparisons],
+    }
+    json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    md_path.write_text(
+        render_comparison_markdown(comparisons, tier_count, row_count), encoding="utf-8"
+    )
+
+
+def load_test_rows(path: Path, config: TaskConfig) -> list[dict]:
+    rows, rejected = filter_rows(
+        [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8-sig").splitlines()
+            if line.strip()
+        ],
+        RowValidator(config, dedupe=False),
+    )
+    for row in rejected:
+        print(f"warning: skipped test row: {row.get('reject_reason')}", file=sys.stderr)
+    return rows
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Benchmark a student across hardware tiers.")
-    parser.add_argument("--model-path", required=True, type=Path, help="exported artifact path")
+    parser.add_argument("--model-path", type=Path, help="exported artifact path (single mode)")
+    parser.add_argument(
+        "--artifact",
+        action="append",
+        default=[],
+        metavar="NAME=PATH",
+        help="artifact for side-by-side comparison, repeatable (enables comparison mode)",
+    )
     parser.add_argument("--test-data", required=True, type=Path, help="held-out JSONL")
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
     parser.add_argument("--targets-config", type=Path, default=DEFAULT_TARGETS_CONFIG_PATH)
@@ -262,32 +363,64 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out-md", type=Path, default=Path("reports/benchmark.md"))
     parser.add_argument("--out-json", type=Path, default=Path("reports/benchmark.json"))
     parser.add_argument("--mock", action="store_true", help="offline stub predictor")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="with --artifact, print the comparison plan without running or writing",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if not args.model_path.exists():
+    if args.model_path is not None and not args.model_path.exists():
         parser.error(f"model artifact not found: {args.model_path}")
     if not args.test_data.is_file():
         parser.error(f"test data not found: {args.test_data}")
 
     task_config = load_task_config(args.task_config)
     targets = load_targets_config(args.targets_config)
-    rows, rejected = filter_rows(
-        [
-            json.loads(line)
-            for line in args.test_data.read_text(encoding="utf-8-sig").splitlines()
-            if line.strip()
-        ],
-        RowValidator(task_config, dedupe=False),
-    )
-    for row in rejected:
-        print(f"warning: skipped test row: {row.get('reject_reason')}", file=sys.stderr)
+    rows = load_test_rows(args.test_data, task_config)
     if not rows:
         print("error: no valid test rows", file=sys.stderr)
         return 1
+
+    if args.artifact:
+        artifacts: list[tuple[str, Path]] = []
+        for spec in args.artifact:
+            try:
+                artifacts.append(parse_artifact_spec(spec))
+            except ValueError as exc:
+                parser.error(str(exc))
+        if args.dry_run:
+            print("[dry-run] no benchmark run, no reports written")
+            for name, path in artifacts:
+                print(f"artifact: {name} -> {path}")
+            print(f"tiers: {', '.join(targets.tiers)}")
+            return 0
+        if args.mock:
+            predictor_factory = lambda name, path: make_mock_artifact_predictor(name)  # noqa: E731
+        else:
+            predictor_factory = lambda name, path: em.make_http_predictor(  # noqa: E731
+                str(path), args.endpoint
+            )
+        comparisons = compare_artifacts(
+            artifacts, targets.tiers, task_config, rows, predictor_factory
+        )
+        write_comparison_reports(
+            comparisons, len(targets.tiers), len(rows), args.out_json, args.out_md
+        )
+        print(render_comparison_markdown(comparisons, len(targets.tiers), len(rows)))
+        print(f"reports: {args.out_json}, {args.out_md}")
+        return (
+            0
+            if all(item.tiers_passed == item.tiers_total for item in comparisons)
+            else 1
+        )
+
+    if args.model_path is None:
+        parser.error("--model-path is required unless --artifact is given")
 
     if args.mock:
         _, predict = em.make_mock_predictors()

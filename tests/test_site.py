@@ -93,7 +93,7 @@ def test_local_asset_links_exist(parser):
     ]
     for ref in local_refs:
         if ref.startswith("http://") or ref.startswith("https://"):
-            assert ref == REPO_URL, f"unexpected external link: {ref}"
+            assert ref.startswith(REPO_URL), f"unexpected external link: {ref}"
             continue
         assert (SITE_DIR / ref).is_file(), f"missing local asset: {ref}"
 

@@ -1,16 +1,18 @@
 # Weightless
 
-Local-first distillation for CLI models: a bigger teacher writes shell commands, a small student learns them, and every step is checked on one machine.
+Weightless is a compact, open-source large language model distilled from a stronger local teacher model and engineered to run on constrained hardware. Rather than forcing a massive general-purpose model onto limited memory or pretending a tiny model can answer everything, Weightless focuses on narrow, high-precision tasks (such as single-line CLI commands, structured outputs, or targeted helpers) where small models deliver fast responses and predictable resource use.
 
 The first task is `cli_helper_v1`, which turns a plain-English request into one POSIX/Linux command. Every generated row has to survive a deterministic verifier before it can join a training split.
 
-[Project site](docs/index.html) · [Repository](https://github.com/MT25MB/Weightless)
+[Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Repository](https://github.com/MT25MB/Weightless)
 
 ## What it does
 
-You point Weightless at a teacher model running locally. It asks that teacher for shell commands, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+The repository includes both the distilled model workflow and the end-to-end build pipeline: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering out bad or unsafe outputs deterministically, fine-tuning a compact student model, exporting quantized artifacts, and measuring real memory, speed, and accuracy across hardware tiers.
 
-Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, so the mock path is a first-class citizen rather than an afterthought.
+Concretely, you point Weightless at a teacher model running locally. It asks that teacher for shell commands, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+
+Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, and mock mode is how most of it runs.
 
 ## How the pipeline works
 
@@ -102,7 +104,7 @@ python -m pip install "optimum[onnxruntime]"  # optional ONNX export
 
 For GGUF conversion and quantization, install llama.cpp and put `convert_hf_to_gguf.py` and `llama-quantize` on `PATH`, or set `LLAMA_CPP_DIR` / pass `--llama-cpp-dir`. Without them, `export_quant.py` writes a `quantize_plan.json` and keeps a safetensors fallback.
 
-One honest note about the hardware: on Windows with an AMD card there is no CUDA, so training runs on CPU and DirectML (if installed) only helps inference. A 27B teacher at 4 bits does not fit in 8 GB of VRAM either. Expect CPU offload, slow first tokens, and let the SSD carry the weights and datasets.
+A practical note about the hardware: on Windows with an AMD card there is no CUDA, so training runs on CPU and DirectML (if installed) only helps inference. A 27B teacher at 4 bits does not fit in 8 GB of VRAM either. Expect CPU offload, slow first tokens, and let the SSD carry the weights and datasets.
 
 ## What gets validated
 

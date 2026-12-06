@@ -17,6 +17,7 @@
       <nav aria-label="Primary">
         <ul class="nav-list">
           <li><a href="#what">What it is</a></li>
+          <li><a href="#model">Model</a></li>
           <li><a href="#pipeline">Pipeline</a></li>
           <li><a href="#tiers">Tiers</a></li>
           <li><a href="#benchmarks">Benchmarks</a></li>
@@ -49,8 +50,25 @@
       </div>
       <div class="prose">
         <p>Weightless is a distillation pipeline for a single workstation. A larger local teacher model turns plain-English requests into shell commands. Those commands are checked against a strict verifier, split into train, validation and test sets, and used to fine-tune a small student with LoRA. The student is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
-        <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, so the mock path is a first-class citizen rather than an afterthought.</p>
+        <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, and mock mode is how most of it runs.</p>
       </div>
+    </section>
+
+    <section class="section container" id="model" aria-labelledby="model-title">
+      <div class="section-head">
+        <h2 id="model-title">The model</h2>
+        <p>A small student for narrow jobs, not a chatbot.</p>
+      </div>
+      <div class="prose">
+        <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command or returning a structured field, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
+        <p>The teacher produces candidate commands, the verifier decides which ones survive, and the student learns from what is left. That split matters. A 27B model can be wrong in ways a small model cannot afford, so its output is filtered before it ever becomes a training label.</p>
+      </div>
+      <dl class="hero-facts model-facts">
+        <div><dt>Default student</dt><dd>Qwen2.5 0.5B Instruct</dd></div>
+        <div><dt>Default teacher</dt><dd>qwen3.8:27b via Ollama</dd></div>
+        <div><dt>Method</dt><dd>Sequence-level distillation with LoRA SFT</dd></div>
+      </dl>
+      <p class="code-note">Intended use, limitations and license notes live in the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a>.</p>
     </section>
 
     <section class="section container" id="pipeline" aria-labelledby="pipeline-title">
@@ -291,7 +309,7 @@ python scripts/filter_data.py --in data/raw.jsonl --out data/clean.jsonl --rejec
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p>Weightless is built in the open at <a href="https://github.com/MT25MB/Weightless">github.com/MT25MB/Weightless</a>.</p>
+      <p>Weightless is built in the open at <a href="https://github.com/MT25MB/Weightless">github.com/MT25MB/Weightless</a>. Read the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a> for scope and limitations.</p>
       <p class="footer-note">Plain HTML, CSS and JavaScript. No build step, no tracking.</p>
     </div>
   </footer>

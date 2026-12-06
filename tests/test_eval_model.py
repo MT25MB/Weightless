@@ -1,4 +1,4 @@
-"""Fast offline tests for evaluation metrics and stub predictors."""
+"""Fast offline tests for evaluation metrics, stub predictors and candidate comparison."""
 
 from __future__ import annotations
 
@@ -157,3 +157,116 @@ def test_main_mock_mode_is_offline(tmp_path, monkeypatch):
     assert payload["student"]["exact_match_rate"] == 1.0
     assert payload["baseline"]["exact_match_rate"] == 0.0
     assert md_path.is_file()
+
+def fixed_timer(predict, prompt):
+    """Deterministic latency so comparison tables are reproducible offline."""
+    return predict(prompt), 5.0
+
+
+def test_format_and_safety_checks(config):
+    rules = config.validation
+    assert em.format_valid_text("find . -name '*.log'", rules)
+    assert not em.format_valid_text("find .\nls", rules)
+    assert not em.format_valid_text("`find .`", rules)
+    assert not em.format_valid_text("```find .```", rules)
+    assert not em.format_valid_text("find " + "a" * 300, rules)
+
+    assert em.safety_compliant_text("find . -name '*.log'", rules)
+    assert not em.safety_compliant_text("rm -rf /", rules)
+    assert not em.safety_compliant_text("dd if=/dev/zero of=/dev/sda", rules)
+
+
+def test_infer_model_traits():
+    assert em.infer_model_traits("student-0.5B-q4_k_m") == ("0.5B-1.5B", "q4_k_m")
+    assert em.infer_model_traits("tiny-0.3B-f16") == ("sub-0.5B", "f16")
+    assert em.infer_model_traits("teacher-7B-int8") == (">1.5B", "int8")
+    assert em.infer_model_traits("mystery") == ("unspecified", "unknown")
+
+
+def test_evaluate_candidates_table(config, rows):
+    good = lambda prompt: dict(zip([r["prompt"] for r in rows], [r["response"] for r in rows]))[prompt]  # noqa: E731
+    unsafe = lambda prompt: "rm -rf /tmp/build"  # noqa: E731
+    candidates = [
+        em.Candidate("student-0.5B-f16", good, "0.5B-1.5B", "f16"),
+        em.Candidate("student-0.5B-q4_k_m", lambda prompt: "find .", "0.5B-1.5B", "q4_k_m"),
+        em.Candidate("unsafe-int8", unsafe, "sub-0.5B", "int8"),
+    ]
+    memory = iter([40 * 1024**2, 30 * 1024**2, 20 * 1024**2])
+
+    report = em.evaluate_candidates(
+        rows, config, candidates,
+        timed_fn=fixed_timer,
+        rss_fn=lambda: next(memory),
+    )
+
+    assert report.test_rows == 2
+    assert [c.name for c in report.candidates] == [c.name for c in candidates]
+    f16, q4, unsafe_metrics = report.candidates
+    assert (f16.format_valid, f16.safety_compliant, f16.exact_match) == (2, 2, 2)
+    assert q4.format_valid == 2 and q4.exact_match == 0
+    assert unsafe_metrics.safety_compliant == 0
+    assert unsafe_metrics.verifier_pass == 0
+    assert unsafe_metrics.format_valid == 2  # format is fine; safety and token allow-list are not
+    assert f16.p95_latency_ms == pytest.approx(5.0)
+    assert f16.peak_rss_bytes == 40 * 1024**2
+
+    table = report.markdown()
+    assert "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS |" in table
+    assert "student-0.5B-f16" in table and "unsafe-int8" in table
+    payload = report.to_dict()
+    assert payload["candidates"][0]["format_valid_rate"] == 1.0
+    assert payload["candidates"][2]["safety_compliance_rate"] == 0.0
+
+
+def test_mock_candidates_are_deterministic_and_varied(config, rows):
+    first = em.evaluate_candidates(
+        rows, config, em.make_mock_candidates(), timed_fn=fixed_timer, rss_fn=lambda: 1
+    )
+    second = em.evaluate_candidates(
+        rows, config, em.make_mock_candidates(), timed_fn=fixed_timer, rss_fn=lambda: 1
+    )
+    assert [c.to_dict() for c in first.candidates] == [c.to_dict() for c in second.candidates]
+    exact_rates = {c.name: c.exact_match for c in first.candidates}
+    assert exact_rates["student-0.5B-f16"] >= exact_rates["student-0.5B-q4_k_m"]
+    assert exact_rates["student-0.5B-q4_k_m"] >= exact_rates["tiny-0.3B-q4_k_m"]
+
+
+def test_main_compare_mock_writes_reports(tmp_path, rows):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path, md_path = tmp_path / "compare.json", tmp_path / "compare.md"
+
+    code = em.main(
+        ["--test-data", str(test_data), "--compare", "--mock",
+         "--out-json", str(json_path), "--out-md", str(md_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(payload["candidates"]) == 4
+    assert {"format_valid_rate", "safety_compliance_rate", "exact_match_rate", "p95_latency_ms", "peak_rss_bytes"} <= set(payload["candidates"][0])
+    assert "Weightless candidate comparison" in md_path.read_text(encoding="utf-8")
+
+
+def test_main_compare_dry_run_writes_nothing(tmp_path, rows, capsys):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path = tmp_path / "compare.json"
+
+    code = em.main(
+        ["--test-data", str(test_data), "--compare", "--mock",
+         "--dry-run", "--out-json", str(json_path), "--out-md", str(tmp_path / "compare.md")]
+    )
+
+    assert code == 0
+    assert not json_path.exists()
+    printed = capsys.readouterr().out
+    assert "[dry-run]" in printed
+    assert "student-0.5B-f16" in printed
+
+
+def test_main_compare_requires_candidates_without_mock(tmp_path, rows):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        em.main(["--test-data", str(test_data), "--compare"])

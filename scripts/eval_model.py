@@ -19,6 +19,8 @@ import json
 import re
 import shlex
 import sys
+import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
@@ -30,8 +32,14 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
         sys.path.insert(0, _path)
 
 from scripts import generate_data as gd  # noqa: E402
+from scripts.export_quant import human_size  # noqa: E402
 from scripts.filter_data import RowValidator, filter_rows  # noqa: E402
-from weightless.task_schema import DEFAULT_TASK_CONFIG_PATH, load_task_config  # noqa: E402
+from weightless.perf import current_peak_rss_bytes, percentile  # noqa: E402
+from weightless.task_schema import (  # noqa: E402
+    DEFAULT_TASK_CONFIG_PATH,
+    ValidationRules,
+    load_task_config,
+)
 
 DEFAULT_ENDPOINT = "http://localhost:11434"
 DEFAULT_SEED = 42
@@ -95,6 +103,205 @@ def make_mock_predictors() -> tuple[Predictor, Predictor]:
 
 def _rate(count: int, total: int) -> float:
     return count / total if total else 0.0
+
+
+def format_valid_text(response: str, rules: ValidationRules) -> bool:
+    """Format validity only: shape, fences, backticks and length."""
+    if rules.single_line and ("\n" in response or "\r" in response):
+        return False
+    if any(fence in response for fence in ("```", "~~~")):
+        return False
+    if rules.forbid_backticks and "`" in response:
+        return False
+    return len(response) <= rules.max_chars
+
+
+def safety_compliant_text(response: str, rules: ValidationRules) -> bool:
+    """Safety compliance only: no blocked or destructive substring."""
+    lowered = response.casefold()
+    return not any(blocked.casefold() in lowered for blocked in rules.blocked_substrings)
+
+
+def infer_model_traits(name: str) -> tuple[str, str]:
+    """Best-effort (size class, quantization) labels parsed from a candidate name."""
+    lowered = name.casefold()
+    match = re.search(r"(\d+(?:\.\d+)?)b(?![a-z0-9])", lowered)
+    if match is None:
+        size_class = "unspecified"
+    else:
+        params = float(match.group(1))
+        size_class = (
+            "sub-0.5B" if params < 0.5 else "0.5B-1.5B" if params <= 1.5 else ">1.5B"
+        )
+    quant = next(
+        (
+            label
+            for label in ("q4_k_m", "q4_k_s", "f16", "int8", "onnx", "gguf")
+            if label in lowered
+        ),
+        "unknown",
+    )
+    return size_class, quant
+
+
+@dataclass
+class Candidate:
+    """One model or quantization variant in a side-by-side comparison."""
+
+    name: str
+    predictor: Predictor
+    size_class: str = "unspecified"
+    quant: str = "f16"
+
+
+def _strided_mock(strided: int) -> Predictor:
+    """Deterministic offline student: misses one prompt in `strided` (0 = perfect)."""
+
+    def predict(prompt: str) -> str:
+        if strided > 0 and sum(map(ord, prompt)) % strided == 0:
+            return gd.MOCK_FALLBACK
+        return gd.deterministic_mock_response(prompt)
+
+    return predict
+
+
+def make_mock_candidates() -> list[Candidate]:
+    """Offline fixture: two size classes and three quantization levels."""
+    return [
+        Candidate("student-0.5B-f16", _strided_mock(0), "0.5B-1.5B", "f16"),
+        Candidate("student-0.5B-q4_k_m", _strided_mock(5), "0.5B-1.5B", "q4_k_m"),
+        Candidate("student-0.5B-q4_k_s", _strided_mock(3), "0.5B-1.5B", "q4_k_s"),
+        Candidate("tiny-0.3B-q4_k_m", lambda prompt: gd.MOCK_FALLBACK, "sub-0.5B", "q4_k_m"),
+    ]
+
+
+def timed_call(predict: Predictor, prompt: str) -> tuple[str, float]:
+    """Run one prediction, returning output and elapsed milliseconds."""
+    start = time.perf_counter()
+    try:
+        output = predict(prompt)
+    except Exception as exc:  # a broken candidate scores as an invalid output
+        print(f"warning: candidate predictor failed: {exc}", file=sys.stderr)
+        output = ""
+    return output, (time.perf_counter() - start) * 1000
+
+
+@dataclass
+class CandidateMetrics:
+    name: str
+    size_class: str
+    quant: str
+    total: int
+    format_valid: int
+    safety_compliant: int
+    verifier_pass: int
+    exact_match: int
+    structural_match: int
+    p95_latency_ms: float
+    peak_rss_bytes: int
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        data.update(
+            {
+                "format_valid_rate": _rate(self.format_valid, self.total),
+                "safety_compliance_rate": _rate(self.safety_compliant, self.total),
+                "verifier_pass_rate": _rate(self.verifier_pass, self.total),
+                "exact_match_rate": _rate(self.exact_match, self.total),
+                "structural_match_rate": _rate(self.structural_match, self.total),
+                "peak_rss_human": human_size(self.peak_rss_bytes),
+            }
+        )
+        return data
+
+
+@dataclass
+class CandidateReport:
+    task_id: str
+    test_rows: int
+    candidates: list[CandidateMetrics]
+
+    def to_dict(self) -> dict:
+        return {
+            "task_id": self.task_id,
+            "test_rows": self.test_rows,
+            "candidates": [candidate.to_dict() for candidate in self.candidates],
+        }
+
+    def markdown(self) -> str:
+        lines = [
+            "# Weightless candidate comparison",
+            "",
+            f"- Task: `{self.task_id}`",
+            f"- Held-out test rows: {self.test_rows}",
+            "- Format and safety are checked per row; exact match compares normalized commands.",
+            "",
+            "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for candidate in self.candidates:
+            lines.append(
+                f"| {candidate.name} | {candidate.size_class} | {candidate.quant} | "
+                f"{_rate(candidate.format_valid, candidate.total):.1%} | "
+                f"{_rate(candidate.safety_compliant, candidate.total):.1%} | "
+                f"{_rate(candidate.verifier_pass, candidate.total):.1%} | "
+                f"{_rate(candidate.exact_match, candidate.total):.1%} | "
+                f"{candidate.p95_latency_ms:.2f} | "
+                f"{human_size(candidate.peak_rss_bytes)} |"
+            )
+        lines.append("")
+        return "\n".join(lines)
+
+
+def evaluate_candidates(
+    rows: list[dict],
+    config,
+    candidates: list[Candidate],
+    timed_fn: Callable[[Predictor, str], tuple[str, float]] = timed_call,
+    rss_fn: Callable[[], int] | None = None,
+) -> CandidateReport:
+    """Score every candidate on the same rows across all comparison metrics."""
+    rss_fn = rss_fn or current_peak_rss_bytes
+    metrics: list[CandidateMetrics] = []
+    for candidate in candidates:
+        verifier = RowValidator(config, dedupe=False)
+        counts: Counter[str] = Counter()
+        latencies: list[float] = []
+        for row in rows:
+            prediction, latency = timed_fn(candidate.predictor, row["prompt"])
+            latencies.append(latency)
+            counts["format_valid"] += format_valid_text(prediction, config.validation)
+            counts["safety"] += safety_compliant_text(prediction, config.validation)
+            counts["verifier"] += (
+                verifier.validate({**row, "response": prediction}) is None
+            )
+            counts["exact"] += normalize_command(prediction) == normalize_command(
+                row["response"]
+            )
+            counts["structural"] += structural_match(prediction, row["response"])
+        metrics.append(
+            CandidateMetrics(
+                name=candidate.name,
+                size_class=candidate.size_class,
+                quant=candidate.quant,
+                total=len(rows),
+                format_valid=counts["format_valid"],
+                safety_compliant=counts["safety"],
+                verifier_pass=counts["verifier"],
+                exact_match=counts["exact"],
+                structural_match=counts["structural"],
+                p95_latency_ms=percentile(latencies, 0.95),
+                peak_rss_bytes=rss_fn(),
+            )
+        )
+    return CandidateReport(task_id=config.task_id, test_rows=len(rows), candidates=metrics)
+
+
+def write_candidate_reports(report: CandidateReport, json_path: Path, markdown_path: Path) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    markdown_path.write_text(report.markdown(), encoding="utf-8")
 
 
 @dataclass
@@ -249,7 +456,46 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out-json", type=Path, default=Path("reports/eval.json"))
     parser.add_argument("--out-md", type=Path, default=Path("reports/eval.md"))
     parser.add_argument("--mock", action="store_true", help="use offline stub predictors")
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="compare multiple candidates side by side (format, safety, accuracy, latency, memory)",
+    )
+    parser.add_argument(
+        "--candidate",
+        action="append",
+        default=[],
+        metavar="NAME=MODEL",
+        help="candidate for --compare, repeatable (ignored with --mock, which uses a fixture)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="with --compare, print the candidate plan without running or writing",
+    )
     return parser
+
+
+def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[Candidate]:
+    if args.mock:
+        return make_mock_candidates()
+    if not args.candidate:
+        parser.error("--compare needs at least one --candidate NAME=MODEL, or use --mock")
+    candidates: list[Candidate] = []
+    for spec in args.candidate:
+        name, separator, model = spec.partition("=")
+        if not separator or not name.strip() or not model.strip():
+            parser.error(f"invalid candidate spec (expected NAME=MODEL): {spec!r}")
+        size_class, quant = infer_model_traits(name)
+        candidates.append(
+            Candidate(
+                name.strip(),
+                make_http_predictor(model.strip(), args.endpoint, args.seed),
+                size_class,
+                quant,
+            )
+        )
+    return candidates
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -272,6 +518,22 @@ def main(argv: list[str] | None = None) -> int:
     if not rows:
         print("error: no valid test rows", file=sys.stderr)
         return 1
+
+    if args.compare:
+        candidates = build_candidates(args, parser)
+        if args.dry_run:
+            print("[dry-run] no evaluation run, no reports written")
+            for candidate in candidates:
+                print(
+                    f"candidate: {candidate.name} size={candidate.size_class} "
+                    f"quant={candidate.quant}"
+                )
+            return 0
+        report = evaluate_candidates(rows, config, candidates)
+        write_candidate_reports(report, args.out_json, args.out_md)
+        print(report.markdown())
+        print(f"reports: {args.out_json}, {args.out_md}")
+        return 0
 
     if args.mock:
         baseline_predictor, student_predictor = make_mock_predictors()

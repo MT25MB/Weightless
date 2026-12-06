@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from scripts import bench_targets as bt
+from scripts import eval_model as em
 from scripts import generate_data as gd
 from weightless.task_schema import load_targets_config, load_task_config
 
@@ -190,3 +192,81 @@ def test_main_rejects_test_file_with_no_valid_rows(tmp_path):
         ]
     )
     assert code == 1
+
+def test_parse_artifact_spec():
+    assert bt.parse_artifact_spec("student-q4=artifacts/student-q4") == ("student-q4", Path("artifacts/student-q4"))
+    for bad in ("no-equals", "=path", "name="):
+        with pytest.raises(ValueError, match="NAME=PATH"):
+            bt.parse_artifact_spec(bad)
+
+
+def test_compare_artifacts_side_by_side(tmp_path, config, targets, rows):
+    good, weak = tmp_path / "student-0.5B-f16", tmp_path / "tiny-0.3B-q4_k_s"
+    for path in (good, weak):
+        path.mkdir()
+        (path / "model.bin").write_bytes(b"x" * 2048)
+    predictors = {"student-0.5B-f16": em.make_mock_predictors()[1], "tiny-0.3B-q4_k_s": em.make_mock_predictors()[0]}
+    memory = iter([50 * 1024**2, 10 * 1024**2])
+
+    comparisons = bt.compare_artifacts(
+        [("student-0.5B-f16", good), ("tiny-0.3B-q4_k_s", weak)],
+        targets.tiers,
+        config,
+        rows,
+        predictor_factory=lambda name, path: predictors[name],
+        rss_fn=lambda: next(memory),
+        clock=lambda: 0.0,
+    )
+
+    strong, small = comparisons
+    assert strong.artifact_bytes == small.artifact_bytes == 2048
+    assert strong.size_class == "0.5B-1.5B" and strong.quant == "f16"
+    assert small.size_class == "sub-0.5B" and small.quant == "q4_k_s"
+    assert strong.exact_match_rate > small.exact_match_rate
+    assert strong.tiers_passed >= small.tiers_passed
+    assert strong.tiers_total == len(targets.tiers)
+    assert strong.peak_rss_bytes == 50 * 1024**2
+
+    markdown = bt.render_comparison_markdown(comparisons, len(targets.tiers), len(rows))
+    assert "| Artifact | Size class | Quant | Artifact | Peak RSS |" in markdown
+    assert "student-0.5B-f16" in markdown and "tiny-0.3B-q4_k_s" in markdown
+
+
+def test_main_artifact_comparison_mock_writes_reports(tmp_path, rows, monkeypatch):
+    artifacts = []
+    for name in ("student-0.5B-f16", "student-0.5B-q4_k_m"):
+        path = tmp_path / name
+        path.mkdir()
+        (path / "model.bin").write_bytes(b"x" * 1024)
+        artifacts.extend(["--artifact", f"{name}={path}"])
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path, md_path = tmp_path / "bench.json", tmp_path / "bench.md"
+
+    code = bt.main(
+        ["--test-data", str(test_data), "--mock", *artifacts,
+         "--out-json", str(json_path), "--out-md", str(md_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["all_artifacts_pass"] is True
+    assert len(payload["artifacts"]) == 2
+    assert "Weightless artifact comparison" in md_path.read_text(encoding="utf-8")
+
+
+def test_main_artifact_comparison_dry_run_writes_nothing(tmp_path, rows, capsys):
+    artifact = tmp_path / "student"
+    artifact.mkdir()
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path = tmp_path / "bench.json"
+
+    code = bt.main(
+        ["--test-data", str(test_data), "--artifact", f"student={artifact}",
+         "--dry-run", "--out-json", str(json_path), "--out-md", str(tmp_path / "bench.md")]
+    )
+
+    assert code == 0
+    assert not json_path.exists()
+    assert "[dry-run]" in capsys.readouterr().out

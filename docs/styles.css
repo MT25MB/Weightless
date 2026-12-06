@@ -278,6 +278,10 @@ a:hover {
   border-top: 1px solid var(--rule);
 }
 
+.model-facts {
+  margin-top: 1.75rem;
+}
+
 .hero-facts dt {
   font-size: 0.82rem;
   color: var(--ink-faint);
