@@ -118,6 +118,8 @@ python -m pip install "optimum[onnxruntime]"  # optional ONNX export
 
 For GGUF conversion and quantization, install llama.cpp and put `convert_hf_to_gguf.py` and `llama-quantize` on `PATH`, or set `LLAMA_CPP_DIR` / pass `--llama-cpp-dir`. Without them, `export_quant.py` writes a `quantize_plan.json` and keeps a safetensors fallback.
 
+When an artifact is ready to release, `scripts/build_release_manifest.py --artifact-dir <dir>` records the model id, teacher, base student, quantization format, task configs and SHA-256 checksums of its metadata. Weights and GGUFs are listed as excluded, not hashed: they stay out of Git unless you release them separately.
+
 A practical note about the hardware: on Windows with an AMD card there is no CUDA, so training runs on CPU and DirectML (if installed) only helps inference. A 27B teacher at 4 bits does not fit in 8 GB of VRAM either. Expect CPU offload, slow first tokens, and let the SSD carry the weights and datasets.
 
 ## What gets validated
@@ -140,6 +142,7 @@ scripts/                       generate, filter, train, evaluate, export, benchm
 scripts/run_pipeline.py        one-command orchestrator
 scripts/check_quality.py       release gate: pytest, references, artifact hygiene
 scripts/sync_site.py           syncs report JSON into the site data
+scripts/build_release_manifest.py  records release identity and metadata checksums
 runtime/runner.py              single-prompt inference runner
 docs/                          static project site (GitHub Pages ready)
 docs/data/                     generated benchmark payload the site reads
@@ -155,5 +158,7 @@ python scripts/sync_site.py --check   # site data matches the committed reports
 ```
 
 The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --benchmark reports/benchmark.json --eval reports/eval.json`; with no reports it writes labelled placeholders.
+
+Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 
 The suite is offline by design: stub predictors, stub training backends, injected clocks and samplers. No GPU, model server or API key is needed. Real PEFT training and quantization tool execution are not covered by the tests.
