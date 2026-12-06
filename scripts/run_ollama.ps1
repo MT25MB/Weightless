@@ -61,6 +61,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $script:ModelAvailable = $false
+$script:ModelSizeBytes = $null
 
 function Test-OllamaEndpoint {
     try {
@@ -69,11 +70,65 @@ function Test-OllamaEndpoint {
     catch {
         return $false
     }
-    $models = @($tags.models | ForEach-Object { $_.name })
-    $script:ModelAvailable = [bool](
-        $models | Where-Object { $_ -eq $Model -or $_ -like "$Model*" }
-    )
+    $entry = $tags.models |
+        Where-Object { $_.name -eq $Model -or $_.name -like "$Model*" } |
+        Select-Object -First 1
+    $script:ModelAvailable = [bool]$entry
+    if ($entry -and $entry.size) {
+        $script:ModelSizeBytes = [int64]$entry.size
+    }
     return $true
+}
+
+function Get-AvailableMemoryBytes {
+    if ($env:OS -eq 'Windows_NT') {
+        try {
+            $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+            return [int64]$os.FreePhysicalMemory * 1KB
+        }
+        catch {
+            return $null
+        }
+    }
+    if (Test-Path '/proc/meminfo') {
+        $line = Select-String -Path '/proc/meminfo' -Pattern '^MemAvailable:' |
+            Select-Object -First 1
+        if ($line) {
+            return [int64](($line.Line -split '\s+')[1]) * 1KB
+        }
+    }
+    return $null
+}
+
+function Get-ModelContextLimit {
+    try {
+        $body = @{ name = $Model } | ConvertTo-Json
+        $show = Invoke-RestMethod -Uri "$Endpoint/api/show" -Method Post `
+            -Body $body -ContentType 'application/json' -TimeoutSec 5
+    }
+    catch {
+        return $null
+    }
+    $property = $show.model_info.PSObject.Properties |
+        Where-Object { $_.Name -like '*context_length' } |
+        Select-Object -First 1
+    if ($property) {
+        return [int]$property.Value
+    }
+    return $null
+}
+
+function Show-ResourceHints {
+    $limit = Get-ModelContextLimit
+    if ($limit -and $NumCtx -gt $limit) {
+        Write-Warning "num_ctx $NumCtx exceeds the model's $limit-token context; Ollama may truncate."
+    }
+    $available = Get-AvailableMemoryBytes
+    if ($available -and $script:ModelSizeBytes -and $available -lt $script:ModelSizeBytes) {
+        $free = [math]::Round($available / 1GB, 1)
+        $needed = [math]::Round($script:ModelSizeBytes / 1GB, 1)
+        Write-Warning "only $free GB RAM available; $Model weights are $needed GB before context."
+    }
 }
 
 function Start-OllamaIfNeeded {
@@ -106,6 +161,7 @@ function Start-OllamaIfNeeded {
         Test-OllamaEndpoint | Out-Null
     }
     Write-Host "Ollama ready: $Endpoint, model $Model"
+    Show-ResourceHints
 }
 
 function Invoke-Python {
@@ -136,6 +192,7 @@ switch ($Action) {
             Write-Host "Ollama is up at $Endpoint but $Model is not pulled"
             exit 1
         }
+        Show-ResourceHints
         Write-Host "OK: Ollama at $Endpoint has $Model"
         exit 0
     }

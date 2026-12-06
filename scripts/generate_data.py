@@ -467,6 +467,9 @@ def build_request(
     *,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    presence_penalty: float | None = None,
     max_tokens: int | None = None,
     enable_thinking: bool | None = None,
 ) -> tuple[str, dict]:
@@ -491,6 +494,10 @@ def build_request(
             payload["num_ctx"] = num_ctx
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
+        if top_p is not None:
+            payload["top_p"] = top_p
+        if presence_penalty is not None:
+            payload["presence_penalty"] = presence_penalty
         if enable_thinking is False:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
     else:
@@ -499,6 +506,12 @@ def build_request(
             options["num_ctx"] = num_ctx
         if max_tokens is not None:
             options["num_predict"] = max_tokens
+        if top_p is not None:
+            options["top_p"] = top_p
+        if top_k is not None:
+            options["top_k"] = top_k
+        if presence_penalty is not None:
+            options["presence_penalty"] = presence_penalty
         if base.endswith("/api/generate"):
             url = base
             payload = {
@@ -601,6 +614,9 @@ def generate_response(
     max_attempts: int = MAX_ATTEMPTS,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    presence_penalty: float | None = None,
     max_tokens: int | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
@@ -622,6 +638,9 @@ def generate_response(
         seed,
         num_ctx=num_ctx,
         temperature=temperature,
+        top_p=top_p,
+        top_k=top_k,
+        presence_penalty=presence_penalty,
         max_tokens=max_tokens,
         enable_thinking=enable_thinking,
     )
@@ -746,6 +765,9 @@ def generate_dataset(
     checkpoint_every: int = 0,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    presence_penalty: float | None = None,
     max_tokens: int | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
@@ -862,6 +884,9 @@ def generate_dataset(
                         sleep_fn=sleep_fn,
                         num_ctx=num_ctx,
                         temperature=temperature,
+                        top_p=top_p,
+                        top_k=top_k,
+                        presence_penalty=presence_penalty,
                         max_tokens=max_tokens,
                         timeout=timeout,
                         think_strip=False,
@@ -961,7 +986,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", default=None, help="override teacher.yaml model")
     parser.add_argument("--teacher-config", type=Path, default=DEFAULT_TEACHER_CONFIG_PATH, help="local teacher YAML")
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH, help="task YAML")
-    parser.add_argument("--out", type=Path, help="JSONL file to append generated rows to")
+    parser.add_argument("--out", type=Path, help="JSONL file to append generated rows to (default: <datasets_dir>/raw/<task_id>.jsonl)")
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="total number of prompts requested")
     parser.add_argument(
         "--paraphrases",
@@ -1065,15 +1090,16 @@ def main(argv: list[str] | None = None) -> int:
     for path in args.mine_failures:
         if not path.is_file():
             parser.error(f"failure file not found: {path}")
-    if not args.dry_run and args.out is None:
-        parser.error("--out is required unless --dry-run is set")
-
     config = load_task_config(args.task_config)
     teacher = load_teacher_config(args.teacher_config)
     settings = resolve_settings(args, teacher)
     out_path = args.out
     if out_path is None and not args.dry_run:
-        out_path = resolve_storage_path(teacher.storage.datasets_dir) / "raw.jsonl"
+        out_path = (
+            resolve_storage_path(teacher.storage.datasets_dir)
+            / "raw"
+            / f"{config.task_id}.jsonl"
+        )
 
     think_strip = teacher.think_strip if args.think_strip is None else args.think_strip
     enable_thinking = (
@@ -1094,6 +1120,9 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_every=teacher.checkpoint_every,
         num_ctx=num_ctx,
         temperature=teacher.temperature,
+        top_p=teacher.top_p,
+        top_k=teacher.top_k,
+        presence_penalty=teacher.presence_penalty,
         max_tokens=teacher.max_tokens,
         timeout=timeout,
         think_strip=think_strip,

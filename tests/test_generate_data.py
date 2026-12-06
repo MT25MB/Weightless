@@ -153,18 +153,23 @@ def test_generate_response_uses_think_strip(monkeypatch):
 def test_build_request_uses_teacher_sampling_settings():
     _, payload = gd.build_request(
         "http://localhost:11434/v1", "teacher", "hello", 42,
-        num_ctx=2048, temperature=0.2,
+        num_ctx=2048, temperature=0.7, top_p=0.8, presence_penalty=1.5,
     )
     assert payload["num_ctx"] == 2048
-    assert payload["temperature"] == pytest.approx(0.2)
+    assert payload["temperature"] == pytest.approx(0.7)
+    assert payload["top_p"] == pytest.approx(0.8)
+    assert payload["presence_penalty"] == pytest.approx(1.5)
     assert payload["seed"] == 42
 
     _, native = gd.build_request(
         "http://localhost:11434", "teacher", "hello", 42,
-        num_ctx=2048, temperature=0.2,
+        num_ctx=2048, temperature=0.7, top_p=0.8, top_k=20, presence_penalty=1.5,
     )
     assert native["options"]["num_ctx"] == 2048
-    assert native["options"]["temperature"] == pytest.approx(0.2)
+    assert native["options"]["temperature"] == pytest.approx(0.7)
+    assert native["options"]["top_p"] == pytest.approx(0.8)
+    assert native["options"]["top_k"] == 20
+    assert native["options"]["presence_penalty"] == pytest.approx(1.5)
 
 
 def test_checkpoint_sidecar_records_progress(tmp_path, config):
@@ -734,6 +739,21 @@ def test_num_ctx_must_be_positive(tmp_path):
         )
 
 
+def test_default_output_path_uses_storage(monkeypatch):
+    captured = {}
+
+    def fake_generate(*args, **kwargs):
+        captured.update(kwargs)
+        return gd.GenerationSummary(1, 0, 0, 0)
+
+    monkeypatch.setattr(gd, "generate_dataset", fake_generate)
+
+    assert gd.main(["--mock", "--count", "1"]) == 0
+    assert captured["out_path"] == (
+        gd.REPO_ROOT / "data" / "raw" / "cli_helper_v1.jsonl"
+    )
+
+
 def test_seed_prompt_cli_is_repeatable():
     args = gd.build_parser().parse_args(
         ["--seed-prompt", "one", "--seed-prompt", "two"]
@@ -832,6 +852,9 @@ def test_teacher_request_is_bounded_and_non_thinking():
         teacher.seed,
         num_ctx=teacher.num_ctx,
         temperature=teacher.temperature,
+        top_p=teacher.top_p,
+        top_k=teacher.top_k,
+        presence_penalty=teacher.presence_penalty,
         max_tokens=teacher.max_tokens,
         enable_thinking=teacher.enable_thinking,
     )
@@ -839,6 +862,8 @@ def test_teacher_request_is_bounded_and_non_thinking():
     assert url == "http://localhost:11434/v1/chat/completions"
     assert payload["num_ctx"] == 2048
     assert payload["max_tokens"] == 128
+    assert payload["top_p"] == pytest.approx(0.8)
+    assert payload["presence_penalty"] == pytest.approx(1.5)
     assert payload["chat_template_kwargs"] == {"enable_thinking": False}
 
 

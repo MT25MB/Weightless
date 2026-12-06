@@ -17,7 +17,12 @@ model: "qwen3.8:27b"
 # teacher at 4 bits leave headroom on 32 GB of RAM while 8 GB of VRAM holds
 # what it can.
 num_ctx: 2048
-temperature: 0.2
+# Non-thinking distillation sampling: a little variety for prompt coverage,
+# with a presence penalty that discourages repeating the prompt back.
+temperature: 0.7
+top_p: 0.8
+top_k: 20
+presence_penalty: 1.5
 # Answers are one short line, so cap the completion: Ollama num_predict,
 # OpenAI-compatible max_tokens. This bounds latency on a 27B teacher.
 max_tokens: 128
@@ -45,7 +50,8 @@ storage:
   #   checkpoints_dir: "D:/weightless/runs"
   #   artifacts_dir: "D:/weightless/artifacts"
   # Relative paths are resolved from the repository root. Do not store
-  # weights or datasets on a slow HDD.
+  # weights or datasets on a slow HDD. Generated JSONL defaults to
+  # <datasets_dir>/raw/<task_id>.jsonl with its checkpoint sidecar beside it.
   datasets_dir: "data"
   checkpoints_dir: "runs"
   artifacts_dir: "artifacts"

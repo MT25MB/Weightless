@@ -236,6 +236,9 @@ class TeacherConfig(StrictModel):
     model: str = Field(min_length=1)
     num_ctx: int = Field(gt=0)
     temperature: float = Field(ge=0, le=2)
+    top_p: float = Field(default=0.8, gt=0, le=1)
+    top_k: int = Field(default=20, ge=0)
+    presence_penalty: float = Field(default=1.5, ge=-2, le=2)
     # Caps the answer length: Ollama num_predict, OpenAI-compatible max_tokens.
     max_tokens: int = Field(default=128, gt=0)
     checkpoint_every: int = Field(gt=0)
