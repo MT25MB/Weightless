@@ -220,6 +220,18 @@ def test_runner_hf_adapter_inference_with_stubs(monkeypatch, tmp_path):
         def generate(self, **kwargs):
             return [[1, 2, 3, 4]]
 
+    class FakeNoGrad:
+        def __enter__(self):
+            return None
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        SimpleNamespace(no_grad=lambda: FakeNoGrad()),
+    )
     monkeypatch.setitem(
         sys.modules,
         "transformers",
