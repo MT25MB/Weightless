@@ -308,6 +308,36 @@ def test_latest_smoke_summary_keeps_measured_flags(tmp_path, targets):
     assert data["tiers"][0]["measured"] is False
 
 
+def test_gguf_sizes_survive_the_site_sync(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "benchmark.json",
+        {
+            "artifacts": [
+                {
+                    "name": "student-q4_k_m",
+                    "role": "quantized",
+                    "artifact_bytes": 1024,
+                    "artifact_human": "1.0 KiB",
+                    "gguf_files": [
+                        {"quant": "q4_k_m", "bytes": 1024, "human": "1.0 KiB"}
+                    ],
+                    "gguf_total_bytes": 1024,
+                    "task_type": "shell",
+                }
+            ]
+        },
+    )
+
+    data = ss.build_site_data(benchmark_path=path, targets=targets)
+
+    artifact = data["artifacts"][0]
+    assert artifact["measured"] is True
+    assert artifact["gguf_files"][0]["quant"] == "q4_k_m"
+    assert artifact["gguf_total_bytes"] == 1024
+    assert artifact["task_type"] == "shell"
+
+
 def test_gitignore_keeps_site_data_but_not_weights():
     ignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
 

@@ -189,6 +189,34 @@ def infer_candidate_role(name: str) -> str:
     return "candidate"
 
 
+GGUF_QUANT_HINTS = ("q4_k_m", "q4_k_s", "q8_0", "iq4_xs", "iq2_m", "f16")
+
+
+def gguf_inventory(path: Path | None) -> list[dict]:
+    """List GGUF files under an artifact with their per-quant sizes."""
+    if path is None or not path.exists():
+        return []
+    files = [path] if path.is_file() else sorted(path.rglob("*.gguf"))
+    inventory: list[dict] = []
+    for item in files:
+        if item.suffix.casefold() != ".gguf":
+            continue
+        lowered = item.name.casefold()
+        quant = next(
+            (hint for hint in GGUF_QUANT_HINTS if hint in lowered), "unknown"
+        )
+        size = item.stat().st_size
+        inventory.append(
+            {
+                "path": str(item),
+                "quant": quant,
+                "bytes": size,
+                "human": human_size(size),
+            }
+        )
+    return inventory
+
+
 @dataclass
 class Candidate:
     """One model or quantization variant in a side-by-side comparison."""
@@ -270,6 +298,8 @@ class CandidateMetrics:
     tokens_per_second: float
     peak_rss_bytes: int
     vram_bytes: int | None
+    gguf_files: list[dict]
+    gguf_total_bytes: int
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -285,6 +315,9 @@ class CandidateMetrics:
                 "peak_rss_human": human_size(self.peak_rss_bytes) if self.peak_rss_bytes else None,
                 "vram_measured": bool(self.vram_bytes),
                 "vram_human": human_size(self.vram_bytes) if self.vram_bytes else None,
+                "gguf_total_human": (
+                    human_size(self.gguf_total_bytes) if self.gguf_total_bytes else None
+                ),
             }
         )
         return data
@@ -470,6 +503,7 @@ def evaluate_parity(
 @dataclass
 class CandidateReport:
     task_id: str
+    task_type: str
     test_rows: int
     candidates: list[CandidateMetrics]
     parity: list[ParityMetrics] = field(default_factory=list)
@@ -479,6 +513,7 @@ class CandidateReport:
     def to_dict(self) -> dict:
         return {
             "task_id": self.task_id,
+            "task_type": self.task_type,
             "test_rows": self.test_rows,
             "candidates": [candidate.to_dict() for candidate in self.candidates],
             "parity": [metric.to_dict() for metric in self.parity],
@@ -512,6 +547,7 @@ class CandidateReport:
             "# Weightless candidate comparison",
             "",
             f"- Task: `{self.task_id}`",
+            f"- Task type: `{self.task_type}`",
             f"- Held-out test rows: {self.test_rows}",
             "- Format and safety are checked per row; exact match compares normalized commands.",
             "",
@@ -562,6 +598,7 @@ def evaluate_candidates(
                 row["response"]
             )
             counts["structural"] += structural_match(prediction, row["response"])
+        inventory = gguf_inventory(candidate.artifact_path)
         metrics.append(
             CandidateMetrics(
                 name=candidate.name,
@@ -580,9 +617,16 @@ def evaluate_candidates(
                 tokens_per_second=_tokens_per_second(predictions, latencies),
                 peak_rss_bytes=rss_fn(),
                 vram_bytes=vram_fn(),
+                gguf_files=inventory,
+                gguf_total_bytes=sum(item["bytes"] for item in inventory),
             )
         )
-    return CandidateReport(task_id=config.task_id, test_rows=len(rows), candidates=metrics)
+    return CandidateReport(
+        task_id=config.task_id,
+        task_type=config.task_type,
+        test_rows=len(rows),
+        candidates=metrics,
+    )
 
 
 def write_candidate_reports(report: CandidateReport, json_path: Path, markdown_path: Path) -> None:
@@ -679,6 +723,10 @@ def aggregate_candidates(task_reports: list[CandidateReport]) -> list[CandidateM
                     (item.vram_bytes for item in items if item.vram_bytes),
                     default=None,
                 ),
+                gguf_files=next(
+                    (item.gguf_files for item in items if item.gguf_files), []
+                ),
+                gguf_total_bytes=max(item.gguf_total_bytes for item in items),
             )
         )
     return aggregates

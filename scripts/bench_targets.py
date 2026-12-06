@@ -226,6 +226,7 @@ class TierResult:
     cold_latency_ms: float | None = None
     mean_latency_ms: float = 0.0
     budgets: dict = field(default_factory=dict)
+    task_type: str = ""
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -323,6 +324,7 @@ def benchmark_tier(
             "min_task_accuracy": thresholds.min_task_accuracy,
             "min_validation_pass_rate": thresholds.min_validation_pass_rate,
         },
+        task_type=config.task_type,
     )
 
 
@@ -433,6 +435,9 @@ class ArtifactComparison:
     quant: str
     artifact_bytes: int
     artifact_human: str
+    gguf_files: list[dict]
+    gguf_total_bytes: int
+    task_type: str
     peak_rss_bytes: int
     peak_rss_human: str
     p95_latency_ms: float
@@ -500,6 +505,7 @@ def compare_artifacts(
         ]
         first = tier_results[0]
         size_class, quant = em.infer_model_traits(name)
+        inventory = em.gguf_inventory(path)
         comparisons.append(
             ArtifactComparison(
                 name=name,
@@ -509,6 +515,9 @@ def compare_artifacts(
                 quant=quant,
                 artifact_bytes=weight,
                 artifact_human=human_size(weight),
+                gguf_files=inventory,
+                gguf_total_bytes=sum(item["bytes"] for item in inventory),
+                task_type=config.task_type,
                 peak_rss_bytes=peak_rss,
                 peak_rss_human=human_size(peak_rss),
                 p95_latency_ms=max(result.p95_latency_ms for result in tier_results),

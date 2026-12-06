@@ -525,3 +525,25 @@ def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
     assert code == 0
     assert not json_path.exists()
     assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_artifact_comparison_records_gguf_sizes(tmp_path, config, targets, rows):
+    artifact = tmp_path / "student-q4_k_m"
+    artifact.mkdir()
+    (artifact / "student.q4_k_m.gguf").write_bytes(b"x" * 1024)
+
+    comparisons = bt.compare_artifacts(
+        [("student-0.5B-q4_k_m", artifact)],
+        targets.tiers,
+        config,
+        rows,
+        predictor_factory=lambda name, path: em.make_mock_predictors()[1],
+        rss_fn=lambda: 0,
+        clock=lambda: 0.0,
+    )
+
+    comparison = comparisons[0]
+    assert comparison.gguf_total_bytes == 1024
+    assert comparison.gguf_files[0]["quant"] == "q4_k_m"
+    assert comparison.task_type == "shell"
+    assert comparison.to_dict()["gguf_files"][0]["human"] == "1.0 KiB"

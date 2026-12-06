@@ -532,6 +532,44 @@ def test_build_candidates_uses_explicit_trio():
     ]
 
 
+def test_gguf_inventory_lists_quant_variants(tmp_path):
+    artifact = tmp_path / "student"
+    artifact.mkdir()
+    (artifact / "student.q4_k_m.gguf").write_bytes(b"x" * 1024)
+    (artifact / "student.q8_0.gguf").write_bytes(b"x" * 2048)
+
+    inventory = em.gguf_inventory(artifact)
+
+    assert [(item["quant"], item["bytes"], item["human"]) for item in inventory] == [
+        ("q4_k_m", 1024, "1.0 KiB"),
+        ("q8_0", 2048, "2.0 KiB"),
+    ]
+    assert em.gguf_inventory(None) == []
+
+
+def test_candidate_metrics_record_gguf_sizes(tmp_path, config, rows):
+    artifact = tmp_path / "student-q4"
+    artifact.mkdir()
+    (artifact / "student.q4_k_m.gguf").write_bytes(b"x" * 512)
+    candidate = em.Candidate(
+        "student-q4", lambda prompt: "find .", artifact_path=artifact
+    )
+
+    report = em.evaluate_candidates(
+        rows,
+        config,
+        [candidate],
+        timed_fn=fixed_timer,
+        rss_fn=lambda: 0,
+        vram_fn=lambda: None,
+    )
+
+    metrics = report.candidates[0]
+    assert metrics.gguf_total_bytes == 512
+    assert metrics.to_dict()["gguf_total_human"] == "512 B"
+    assert report.to_dict()["task_type"] == "shell"
+
+
 def test_outputs_agree_is_task_aware():
     assert em.outputs_agree("json", '{"b": 2, "a": 1}', '{"a": 1, "b": 2}')
     assert not em.outputs_agree("json", '{"a": 1}', '{"a": 2}')

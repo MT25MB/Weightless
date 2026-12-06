@@ -57,6 +57,7 @@ TIER_FIELDS = (
     "cold_latency_ms",
     "mean_latency_ms",
     "budgets",
+    "task_type",
 )
 
 ARTIFACT_FIELDS = (
@@ -67,6 +68,9 @@ ARTIFACT_FIELDS = (
     "quant",
     "artifact_bytes",
     "artifact_human",
+    "gguf_files",
+    "gguf_total_bytes",
+    "task_type",
     "peak_rss_bytes",
     "peak_rss_human",
     "p95_latency_ms",
@@ -87,6 +91,8 @@ CANDIDATE_FIELDS = (
     "quant",
     "artifact_bytes",
     "artifact_human",
+    "gguf_files",
+    "gguf_total_bytes",
     "total",
     "format_valid_rate",
     "safety_compliance_rate",
