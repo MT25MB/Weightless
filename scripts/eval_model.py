@@ -23,6 +23,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import generate_data as gd
 from scripts.export_quant import artifact_size, human_size
 from scripts.filter_data import RowValidator, filter_rows
-from weightless.perf import current_peak_rss_bytes, percentile
+from weightless.perf import current_peak_rss_bytes, current_vram_bytes, percentile
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     TaskConfig,
@@ -44,7 +45,25 @@ from weightless.task_schema import (
 
 DEFAULT_ENDPOINT = "http://localhost:11434"
 DEFAULT_SEED = 42
+DEFAULT_REPORT_DIR = Path("artifacts/benchmarks")
 Predictor = Callable[[str], str]
+
+
+def utc_timestamp() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def timestamped_report_paths(
+    directory: Path, prefix: str, now: datetime | None = None
+) -> tuple[Path, Path]:
+    """Return (json, markdown) paths stamped with the UTC run time."""
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
+    return directory / f"{prefix}-{stamp}.json", directory / f"{prefix}-{stamp}.md"
+
+
+def stamped(payload: dict) -> dict:
+    """Add the generation timestamp without dropping any report field."""
+    return {"generated_at": utc_timestamp(), **payload}
 
 
 def normalize_command(text: str) -> str:
@@ -250,6 +269,7 @@ class CandidateMetrics:
     mean_latency_ms: float
     tokens_per_second: float
     peak_rss_bytes: int
+    vram_bytes: int | None
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -263,6 +283,8 @@ class CandidateMetrics:
                 "structural_match_rate": _rate(self.structural_match, self.total),
                 "peak_rss_measured": self.peak_rss_bytes > 0,
                 "peak_rss_human": human_size(self.peak_rss_bytes) if self.peak_rss_bytes else None,
+                "vram_measured": bool(self.vram_bytes),
+                "vram_human": human_size(self.vram_bytes) if self.vram_bytes else None,
             }
         )
         return data
@@ -323,9 +345,11 @@ def evaluate_candidates(
     candidates: list[Candidate],
     timed_fn: Callable[[Predictor, str], tuple[str, float]] = timed_call,
     rss_fn: Callable[[], int] | None = None,
+    vram_fn: Callable[[], int | None] | None = None,
 ) -> CandidateReport:
     """Score every candidate on the same rows across all comparison metrics."""
     rss_fn = rss_fn or current_peak_rss_bytes
+    vram_fn = vram_fn or current_vram_bytes
     metrics: list[CandidateMetrics] = []
     for candidate in candidates:
         verifier = RowValidator(config, dedupe=False)
@@ -362,6 +386,7 @@ def evaluate_candidates(
                 mean_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
                 tokens_per_second=_tokens_per_second(predictions, latencies),
                 peak_rss_bytes=rss_fn(),
+                vram_bytes=vram_fn(),
             )
         )
     return CandidateReport(task_id=config.task_id, test_rows=len(rows), candidates=metrics)
@@ -370,7 +395,9 @@ def evaluate_candidates(
 def write_candidate_reports(report: CandidateReport, json_path: Path, markdown_path: Path) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+    )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
 
@@ -455,6 +482,10 @@ def aggregate_candidates(task_reports: list[CandidateReport]) -> list[CandidateM
                     else 0.0
                 ),
                 peak_rss_bytes=max(item.peak_rss_bytes for item in items),
+                vram_bytes=max(
+                    (item.vram_bytes for item in items if item.vram_bytes),
+                    default=None,
+                ),
             )
         )
     return aggregates
@@ -465,10 +496,11 @@ def evaluate_suite_candidates(
     candidates: list[Candidate],
     timed_fn: Callable[[Predictor, str], tuple[str, float]] = timed_call,
     rss_fn: Callable[[], int] | None = None,
+    vram_fn: Callable[[], int | None] | None = None,
 ) -> SuiteCandidateReport:
     """Compare every candidate on every task and aggregate the results."""
     task_reports = [
-        evaluate_candidates(rows, config, candidates, timed_fn, rss_fn)
+        evaluate_candidates(rows, config, candidates, timed_fn, rss_fn, vram_fn)
         for config, rows in entries
     ]
     return SuiteCandidateReport(task_reports, aggregate_candidates(task_reports))
@@ -479,7 +511,9 @@ def write_suite_candidate_reports(
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+    )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
 
@@ -624,7 +658,9 @@ def evaluate_rows(
 def write_reports(result: EvalResult, json_path: Path, markdown_path: Path) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(result.to_dict(), indent=2) + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(stamped(result.to_dict()), indent=2) + "\n", encoding="utf-8"
+    )
     markdown_path.write_text(result.markdown(), encoding="utf-8")
 
 
@@ -788,7 +824,9 @@ def write_golden_reports(
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+    )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
 
@@ -808,12 +846,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="task config for --suite, optionally with its JSONL, repeatable",
     )
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
-    parser.add_argument("--baseline-model", default="baseline")
-    parser.add_argument("--student-model", default="student")
+    parser.add_argument("--baseline-model", help="baseline model id or path")
+    parser.add_argument("--student-model", help="fine-tuned student model id or path")
+    parser.add_argument(
+        "--quantized-model",
+        help="quantized student artifact for --compare (for example a .gguf path)",
+    )
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="local inference endpoint")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument("--out-json", type=Path, default=Path("reports/eval.json"))
-    parser.add_argument("--out-md", type=Path, default=Path("reports/eval.md"))
+    parser.add_argument(
+        "--report-dir",
+        type=Path,
+        default=DEFAULT_REPORT_DIR,
+        help="where timestamped reports go when --out-json/--out-md are omitted",
+    )
+    parser.add_argument("--out-json", type=Path)
+    parser.add_argument("--out-md", type=Path)
     parser.add_argument("--mock", action="store_true", help="use offline stub predictors")
     parser.add_argument(
         "--compare",
@@ -997,7 +1045,30 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
     if args.mock:
         return make_mock_candidates()
     if not args.candidate:
-        parser.error("--compare needs at least one --candidate NAME=MODEL, or use --mock")
+        explicit = [
+            (role, model)
+            for role, model in (
+                ("baseline", args.baseline_model),
+                ("student", args.student_model),
+                ("quantized", args.quantized_model),
+            )
+            if model
+        ]
+        if explicit:
+            return [
+                Candidate(
+                    role,
+                    make_http_predictor(model, args.endpoint, args.seed),
+                    *infer_model_traits(model),
+                    role,
+                    Path(model) if Path(model).exists() else None,
+                )
+                for role, model in explicit
+            ]
+        parser.error(
+            "--compare needs --candidate NAME=MODEL, a "
+            "--baseline-model/--student-model/--quantized-model trio, or --mock"
+        )
     candidates: list[Candidate] = []
     for spec in args.candidate:
         name, separator, model = spec.partition("=")
@@ -1021,13 +1092,16 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
 def write_suite_reports(report: SuiteReport, json_path: Path, markdown_path: Path) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    json_path.write_text(
+        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+    )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
 
 def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if not args.task:
         parser.error("--suite needs at least one --task")
+    student_model = args.student_model or "student"
     entries: list[tuple[TaskConfig, list[dict]]] = []
     for spec in args.task:
         config_part, separator, data_part = spec.partition("=")
@@ -1057,9 +1131,10 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 )
             return 0
         report = evaluate_suite_candidates(entries, candidates)
-        write_suite_candidate_reports(report, args.out_json, args.out_md)
+        json_path, md_path = resolve_report_paths(args, "suite-comparison")
+        write_suite_candidate_reports(report, json_path, md_path)
         print(report.markdown())
-        print(f"reports: {args.out_json}, {args.out_md}")
+        print(f"reports: {json_path}, {md_path}")
         return 0
 
     suite_entries: list[tuple[TaskConfig, list[dict], Predictor]] = []
@@ -1067,14 +1142,23 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         predictor = (
             mock_suite_predictor(config)
             if args.mock
-            else make_http_predictor(args.student_model, args.endpoint, args.seed)
+            else make_http_predictor(student_model, args.endpoint, args.seed)
         )
         suite_entries.append((config, rows, predictor))
     suite_report = evaluate_suite(suite_entries)
-    write_suite_reports(suite_report, args.out_json, args.out_md)
+    json_path, md_path = resolve_report_paths(args, "suite")
+    write_suite_reports(suite_report, json_path, md_path)
     print(suite_report.markdown())
-    print(f"reports: {args.out_json}, {args.out_md}")
+    print(f"reports: {json_path}, {md_path}")
     return 0
+
+
+def resolve_report_paths(
+    args: argparse.Namespace, prefix: str
+) -> tuple[Path, Path]:
+    """Explicit paths win; otherwise write timestamped reports."""
+    json_path, md_path = timestamped_report_paths(args.report_dir, prefix)
+    return args.out_json or json_path, args.out_md or md_path
 
 
 def run_split_evaluation(
@@ -1088,6 +1172,8 @@ def run_split_evaluation(
     if not rows:
         print("error: no valid test rows", file=sys.stderr)
         return 1
+    baseline_model = args.baseline_model or "baseline"
+    student_model = args.student_model or "student"
 
     if args.compare:
         candidates = build_candidates(args, parser)
@@ -1095,41 +1181,43 @@ def run_split_evaluation(
             print("[dry-run] no evaluation run, no reports written")
             for candidate in candidates:
                 print(
-                    f"candidate: {candidate.name} size={candidate.size_class} "
-                    f"quant={candidate.quant}"
+                    f"candidate: {candidate.name} role={candidate.role} "
+                    f"size={candidate.size_class} quant={candidate.quant}"
                 )
             return 0
         report = evaluate_candidates(rows, config, candidates)
-        write_candidate_reports(report, args.out_json, args.out_md)
+        json_path, md_path = resolve_report_paths(args, "comparison")
+        write_candidate_reports(report, json_path, md_path)
         print(report.markdown())
-        print(f"reports: {args.out_json}, {args.out_md}")
+        print(f"reports: {json_path}, {md_path}")
         return 0
 
     if args.dry_run:
         print("[dry-run] no evaluation run, no reports written")
         print(
             f"task: {config.task_id} rows: {len(rows)} "
-            f"baseline: {args.baseline_model} student: {args.student_model}"
+            f"baseline: {baseline_model} student: {student_model}"
         )
         return 0
 
     if args.mock:
         baseline_predictor, student_predictor = make_mock_predictors()
     else:
-        baseline_predictor = make_http_predictor(args.baseline_model, args.endpoint, args.seed)
-        student_predictor = make_http_predictor(args.student_model, args.endpoint, args.seed)
+        baseline_predictor = make_http_predictor(baseline_model, args.endpoint, args.seed)
+        student_predictor = make_http_predictor(student_model, args.endpoint, args.seed)
 
     result = evaluate_rows(
         rows,
         config,
         baseline_predictor,
         student_predictor,
-        args.baseline_model,
-        args.student_model,
+        baseline_model,
+        student_model,
     )
-    write_reports(result, args.out_json, args.out_md)
+    json_path, md_path = resolve_report_paths(args, "eval")
+    write_reports(result, json_path, md_path)
     print(result.markdown())
-    print(f"reports: {args.out_json}, {args.out_md}")
+    print(f"reports: {json_path}, {md_path}")
     return 0
 
 
@@ -1139,6 +1227,7 @@ def run_golden_evaluation(
     config: TaskConfig,
 ) -> int:
     """Score the student against golden regression rows."""
+    student_model = args.student_model or "student"
     rows: list[dict] = []
     for path in args.golden:
         if not path.is_file():
@@ -1156,16 +1245,16 @@ def run_golden_evaluation(
         print("[dry-run] no golden evaluation run, no reports written")
         print(
             f"task: {config.task_id} golden cases: {len(rows)} "
-            f"candidate: {args.student_model}"
+            f"candidate: {student_model}"
         )
         return 0
 
     predictor = (
         make_mock_predictors()[1]
         if args.mock
-        else make_http_predictor(args.student_model, args.endpoint, args.seed)
+        else make_http_predictor(student_model, args.endpoint, args.seed)
     )
-    report = evaluate_golden(rows, config, predictor, args.student_model)
+    report = evaluate_golden(rows, config, predictor, student_model)
     write_golden_reports(report, args.golden_out_json, args.golden_out_md)
     print(report.markdown())
     print(f"golden reports: {args.golden_out_json}, {args.golden_out_md}")

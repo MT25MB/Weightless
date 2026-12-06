@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -467,6 +469,67 @@ def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
     assert code == 0
     assert not json_path.exists()
     assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_timestamped_report_paths():
+    now = datetime(2026, 12, 6, 5, 30, tzinfo=UTC)
+
+    json_path, md_path = em.timestamped_report_paths(
+        Path("artifacts/benchmarks"), "eval", now
+    )
+
+    assert json_path == Path("artifacts/benchmarks/eval-20261206T053000Z.json")
+    assert md_path == Path("artifacts/benchmarks/eval-20261206T053000Z.md")
+
+
+def test_evaluate_candidates_records_vram(config, rows):
+    candidate = em.Candidate(
+        "student-0.5B-f16", lambda prompt: rows[0]["response"]
+    )
+
+    report = em.evaluate_candidates(
+        rows,
+        config,
+        [candidate],
+        timed_fn=fixed_timer,
+        rss_fn=lambda: 1,
+        vram_fn=lambda: 8 * 1024**3,
+    )
+
+    payload = report.candidates[0].to_dict()
+    assert payload["vram_bytes"] == 8 * 1024**3
+    assert payload["vram_measured"] is True
+    assert payload["vram_human"] == "8.0 GiB"
+
+
+def test_written_reports_include_generated_at(tmp_path, config, rows, stub_predictors):
+    result = em.evaluate_rows(rows, config, *stub_predictors, "base", "student")
+    json_path = tmp_path / "eval.json"
+
+    em.write_reports(result, json_path, tmp_path / "eval.md")
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["generated_at"].endswith("Z")
+
+
+def test_build_candidates_uses_explicit_trio():
+    args = argparse.Namespace(
+        mock=False,
+        candidate=[],
+        baseline_model="tiny-base",
+        student_model="student-lora",
+        quantized_model="student-q4.gguf",
+        endpoint="http://localhost:11434",
+        seed=42,
+    )
+
+    candidates = em.build_candidates(args, em.build_parser())
+
+    assert [(candidate.name, candidate.role) for candidate in candidates] == [
+        ("baseline", "baseline"),
+        ("student", "student"),
+        ("quantized", "quantized"),
+    ]
 
 
 @pytest.mark.parametrize("fixture_name", sorted(GOLDEN_FIXTURES))

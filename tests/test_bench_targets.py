@@ -275,10 +275,17 @@ def test_main_artifact_comparison_dry_run_writes_nothing(tmp_path, rows, capsys)
     assert "[dry-run]" in capsys.readouterr().out
 
 def test_detect_system_info_overrides():
-    info = bt.detect_system_info(cpu_count=24, ram_bytes=16 * 1024**3, backend="cuda")
+    info = bt.detect_system_info(
+        cpu_count=24,
+        ram_bytes=16 * 1024**3,
+        backend="cuda",
+        vram_bytes=8 * 1024**3,
+    )
     assert info.cpu_logical_cores == 24
     assert info.available_ram_bytes == 16 * 1024**3
     assert info.available_ram_human == "16.0 GiB"
+    assert info.gpu_vram_bytes == 8 * 1024**3
+    assert info.gpu_vram_human == "8.0 GiB"
     assert info.runtime_backend == "cuda"
     assert info.to_dict()["runtime_backend"] == "cuda"
 
@@ -362,7 +369,9 @@ def test_render_markdown_includes_system_and_cold_warm(config, targets, rows):
 
 
 def test_write_reports_json_includes_system_and_budgets(tmp_path, config, targets, rows):
-    system = bt.detect_system_info(cpu_count=12, ram_bytes=8 * 1024**3, backend="cpu")
+    system = bt.detect_system_info(
+        cpu_count=12, ram_bytes=8 * 1024**3, backend="cpu", vram_bytes=4 * 1024**3
+    )
     result = bt.benchmark_tier(
         "tier1_constrained_cpu",
         targets.tiers["tier1_constrained_cpu"],
@@ -377,8 +386,10 @@ def test_write_reports_json_includes_system_and_budgets(tmp_path, config, target
     bt.write_reports([result], tmp_path / "artifact", json_path, md_path, system=system)
 
     payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["generated_at"].endswith("Z")
     assert payload["system"]["cpu_logical_cores"] == 12
     assert payload["system"]["runtime_backend"] == "cpu"
+    assert payload["system"]["gpu_vram_human"] == "4.0 GiB"
     tier = payload["tiers"][0]
     assert "cold_latency_ms" in tier and "mean_latency_ms" in tier
     assert tier["budgets"]["ram_gb"] == 2

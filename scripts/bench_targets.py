@@ -31,7 +31,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import eval_model as em
 from scripts.export_quant import artifact_size, human_size
 from scripts.filter_data import RowValidator, filter_rows
-from weightless.perf import current_peak_rss_bytes, percentile
+from weightless.perf import current_peak_rss_bytes, current_vram_bytes, percentile
 from weightless.task_schema import (
     DEFAULT_TARGETS_CONFIG_PATH,
     DEFAULT_TASK_CONFIG_PATH,
@@ -53,6 +53,8 @@ class SystemInfo:
     cpu_logical_cores: int | None
     available_ram_bytes: int | None
     available_ram_human: str | None
+    gpu_vram_bytes: int | None
+    gpu_vram_human: str | None
     runtime_backend: str
 
     def to_dict(self) -> dict:
@@ -137,14 +139,18 @@ def detect_system_info(
     cpu_count: int | None = None,
     ram_bytes: int | None = None,
     backend: str | None = None,
+    vram_bytes: int | None = None,
 ) -> SystemInfo:
     """Summarize the machine. Every probe can be overridden for tests."""
     cores = cpu_count if cpu_count is not None else os.cpu_count()
     memory = ram_bytes if ram_bytes is not None else available_ram_bytes()
+    vram = vram_bytes if vram_bytes is not None else current_vram_bytes()
     return SystemInfo(
         cpu_logical_cores=cores,
         available_ram_bytes=memory,
         available_ram_human=human_size(memory) if memory else None,
+        gpu_vram_bytes=vram,
+        gpu_vram_human=human_size(vram) if vram else None,
         runtime_backend=backend if backend is not None else detect_runtime_backend(),
     )
 
@@ -343,6 +349,7 @@ def render_markdown(
                 "",
                 f"- CPU logical cores: {cores}",
                 f"- Available RAM: {system.available_ram_human or 'unavailable'}",
+                f"- GPU VRAM: {system.gpu_vram_human or 'unavailable'}",
                 f"- Runtime backend: {system.runtime_backend}",
             ]
         )
@@ -405,6 +412,7 @@ def write_reports(
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     summary = {
+        "generated_at": em.utc_timestamp(),
         "model_path": str(model_path),
         "all_tiers_pass": all(result.passed for result in results),
         "system": system.to_dict() if system is not None else None,
@@ -544,6 +552,7 @@ def render_comparison_markdown(
                 (
                     f"- System: {cores} logical cores, "
                     f"{system.available_ram_human or 'unknown RAM'}, "
+                    f"VRAM {system.gpu_vram_human or 'unavailable'}, "
                     f"backend {system.runtime_backend}"
                 ),
             ]
@@ -580,6 +589,7 @@ def write_comparison_reports(
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     summary = {
+        "generated_at": em.utc_timestamp(),
         "all_artifacts_pass": all(
             item.tiers_passed == item.tiers_total for item in comparisons
         ),
@@ -622,8 +632,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--targets-config", type=Path, default=DEFAULT_TARGETS_CONFIG_PATH)
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="local inference endpoint")
     parser.add_argument("--baseline-model", help="optional baseline for tokens/sec drop gate")
-    parser.add_argument("--out-md", type=Path, default=Path("reports/benchmark.md"))
-    parser.add_argument("--out-json", type=Path, default=Path("reports/benchmark.json"))
+    parser.add_argument(
+        "--report-dir",
+        type=Path,
+        default=em.DEFAULT_REPORT_DIR,
+        help="where timestamped reports go when --out-json/--out-md are omitted",
+    )
+    parser.add_argument("--out-md", type=Path)
+    parser.add_argument("--out-json", type=Path)
     parser.add_argument("--mock", action="store_true", help="offline stub predictor")
     parser.add_argument(
         "--dry-run",
@@ -673,12 +689,13 @@ def main(argv: list[str] | None = None) -> int:
             artifacts, targets.tiers, task_config, rows, predictor_factory
         )
         system = detect_system_info()
+        json_path, md_path = em.resolve_report_paths(args, "artifact-comparison")
         write_comparison_reports(
             comparisons,
             len(targets.tiers),
             len(rows),
-            args.out_json,
-            args.out_md,
+            json_path,
+            md_path,
             system=system,
         )
         print(
@@ -686,7 +703,7 @@ def main(argv: list[str] | None = None) -> int:
                 comparisons, len(targets.tiers), len(rows), system
             )
         )
-        print(f"reports: {args.out_json}, {args.out_md}")
+        print(f"reports: {json_path}, {md_path}")
         return (
             0
             if all(item.tiers_passed == item.tiers_total for item in comparisons)
@@ -695,6 +712,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.model_path is None:
         parser.error("--model-path is required unless --artifact is given")
+
+    json_path, md_path = em.resolve_report_paths(args, "benchmark")
 
     if args.dry_run:
         print("[dry-run] no benchmark run, no reports written")
@@ -736,9 +755,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         for name, tier in targets.tiers.items()
     ]
-    write_reports(results, args.model_path, args.out_json, args.out_md, system=system)
+    write_reports(results, args.model_path, json_path, md_path, system=system)
     print(render_markdown(results, args.model_path, system))
-    print(f"reports: {args.out_json}, {args.out_md}")
+    print(f"reports: {json_path}, {md_path}")
     return 0 if all(result.passed for result in results) else 1
 
 

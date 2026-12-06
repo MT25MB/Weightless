@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -233,6 +234,55 @@ def test_main_check_and_dry_run(tmp_path, capsys):
     assert ss.main(["--out-dir", str(tmp_path)]) == 0
     assert ss.main(["--out-dir", str(tmp_path), "--check"]) == 0
     assert "up to date" in capsys.readouterr().out
+
+
+def test_classify_report():
+    assert ss.classify_report({"tiers": []}) == "benchmark"
+    assert ss.classify_report({"artifacts": []}) == "benchmark"
+    assert ss.classify_report({"candidates": []}) == "eval"
+    assert ss.classify_report({"baseline": {}, "student": {}}) == "eval"
+    assert ss.classify_report({"tasks": []}) == "eval"
+    with pytest.raises(ValueError, match="unrecognized report"):
+        ss.classify_report({"something": []})
+
+
+def test_latest_report_is_ingested(tmp_path, targets):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    older = write_report(reports, "old.json", {"tiers": [{"tier": "old-tier"}]})
+    newest = write_report(
+        reports,
+        "eval.json",
+        {
+            "candidates": [
+                {"name": "student", "role": "student", "verifier_pass_rate": 1.0}
+            ]
+        },
+    )
+    os.utime(older, (1, 1))
+
+    latest = ss.latest_report(reports)
+    data = ss.build_site_data(targets=targets, latest_path=latest)
+
+    assert latest == newest
+    assert data["candidates"][0]["name"] == "student"
+    assert data["candidates"][0]["measured"] is True
+
+
+def test_latest_report_empty_dir_raises(tmp_path):
+    with pytest.raises(FileNotFoundError, match="no JSON reports"):
+        ss.latest_report(tmp_path)
+
+
+def test_main_latest_requires_reports(tmp_path):
+    with pytest.raises(SystemExit):
+        ss.main(
+            [
+                "--latest",
+                "--reports-dir", str(tmp_path / "missing"),
+                "--out-dir", str(tmp_path / "out"),
+            ]
+        )
 
 
 def test_pipeline_summary_merges_as_smoke(tmp_path, targets):

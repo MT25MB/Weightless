@@ -61,3 +61,36 @@ def current_peak_rss_bytes() -> int:
 
     peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     return peak if sys.platform == "darwin" else peak * 1024  # KB on Linux
+
+
+def current_vram_bytes() -> int | None:
+    """Total visible GPU memory, via torch or nvidia-smi; None when unavailable."""
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            _, total = torch.cuda.mem_get_info()
+            return int(total)
+    except (ImportError, RuntimeError, AttributeError):
+        pass
+
+    import shutil
+    import subprocess
+
+    if shutil.which("nvidia-smi") is None:
+        return None
+    try:
+        completed = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return int(float(completed.stdout.strip().splitlines()[0])) * 1024**2
+    except (OSError, IndexError, ValueError, subprocess.SubprocessError):
+        return None

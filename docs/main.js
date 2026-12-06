@@ -202,7 +202,7 @@
       if (!candidates.length) {
         var empty = document.createElement('tr');
         var cell = document.createElement('td');
-        cell.colSpan = 9;
+        cell.colSpan = 11;
         cell.textContent = 'No candidate results recorded.';
         empty.appendChild(cell);
         candidateBody.appendChild(empty);
@@ -223,6 +223,8 @@
             duration(candidate.p95_latency_ms),
             speed(candidate.tokens_per_second),
             candidate.artifact_human || 'pending',
+            candidate.peak_rss_human || 'n/a',
+            candidate.vram_human || 'n/a',
           ])
         );
       });
@@ -248,7 +250,7 @@
       if (!tiers.length) {
         var emptyTier = document.createElement('tr');
         var tierCell = document.createElement('td');
-        tierCell.colSpan = 6;
+        tierCell.colSpan = 9;
         tierCell.textContent = 'No tier results recorded.';
         emptyTier.appendChild(tierCell);
         tierBody.appendChild(emptyTier);
@@ -258,10 +260,13 @@
           row([
             tier.tier || 'unknown',
             budgetText(tier.budgets),
+            tier.artifact_human || 'n/a',
             duration(tier.p95_latency_ms),
             rate(tier.verifier_pass_rate),
             speed(tier.tokens_per_second),
             tierStatus(tier),
+            tier.peak_rss_human || 'n/a',
+            tier.vram_human || 'n/a',
           ])
         );
       });

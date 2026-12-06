@@ -229,6 +229,27 @@ def sample_sections(targets: TargetsConfig | None = None) -> dict:
     }
 
 
+def classify_report(payload: dict) -> str:
+    """Name the report family from its top-level keys."""
+    if "tiers" in payload or "artifacts" in payload:
+        return "benchmark"
+    if "candidates" in payload or "baseline" in payload or "tasks" in payload:
+        return "eval"
+    raise ValueError("unrecognized report: expected benchmark or eval JSON")
+
+
+def latest_report(directory: Path) -> Path:
+    """Newest JSON report in a directory, by modification time."""
+    reports = sorted(
+        directory.glob("*.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    if not reports:
+        raise FileNotFoundError(f"no JSON reports in {directory}")
+    return reports[0]
+
+
 def merge_pipeline_summary(sections: dict, payload: dict) -> None:
     """Merge a run_pipeline summary without ever promoting it to measured."""
     for key in ("tiers", "artifacts", "candidates", "tasks"):
@@ -246,7 +267,15 @@ def build_site_data(
     eval_path: Path | None = None,
     targets: TargetsConfig | None = None,
     summary_path: Path | None = None,
+    latest_path: Path | None = None,
 ) -> dict:
+    if latest_path is not None:
+        payload = load_json(latest_path)
+        kind = classify_report(payload)
+        if kind == "benchmark" and benchmark_path is None:
+            benchmark_path = latest_path
+        elif kind == "eval" and eval_path is None:
+            eval_path = latest_path
     sources = [
         str(path)
         for path in (benchmark_path, eval_path, summary_path)
@@ -348,6 +377,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out-dir", type=Path, default=SITE_DATA_DIR)
     parser.add_argument(
+        "--latest",
+        action="store_true",
+        help="ingest the newest JSON report under --reports-dir",
+    )
+    parser.add_argument(
+        "--reports-dir",
+        type=Path,
+        default=Path("artifacts/benchmarks"),
+        help="directory searched by --latest",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="exit 1 when the site data is missing or out of date",
@@ -368,7 +408,15 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"report not found: {path}")
 
     targets = load_targets_config(args.targets_config)
-    data = build_site_data(args.benchmark, args.eval, targets, args.summary)
+    latest_path = None
+    if args.latest:
+        try:
+            latest_path = latest_report(args.reports_dir)
+        except FileNotFoundError as exc:
+            parser.error(str(exc))
+    data = build_site_data(
+        args.benchmark, args.eval, targets, args.summary, latest_path
+    )
 
     if args.dry_run:
         print(json.dumps(data, indent=2))
