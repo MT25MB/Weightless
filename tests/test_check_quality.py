@@ -208,6 +208,27 @@ def test_measured_entries_are_allowed(tmp_path):
     assert cq.check_site_assets(tmp_path) == []
 
 
+def test_mock_status_needs_a_label_and_unmeasured_entries(tmp_path):
+    payload = {
+        "status": "mock",
+        "note": "Mock run reports: the figures are not model measurements.",
+        "tiers": [{"tier": "tier1_constrained_cpu", "measured": False}],
+    }
+    write_site_data(tmp_path, payload)
+    assert cq.check_site_assets(tmp_path) == []
+
+    write_site_data(
+        tmp_path,
+        {**payload, "tiers": [{"tier": "tier1_constrained_cpu", "measured": True}]},
+    )
+    messages = " ".join(finding.message for finding in cq.check_site_assets(tmp_path))
+    assert "mock entry marked measured" in messages
+
+    write_site_data(tmp_path, {**payload, "note": "Mock run."})
+    messages = " ".join(finding.message for finding in cq.check_site_assets(tmp_path))
+    assert "mock data must say it is not a model measurement" in messages
+
+
 def test_js_payload_mismatch_is_flagged(tmp_path):
     write_site_data(
         tmp_path, SAMPLE_BENCHMARKS, js_payload={**SAMPLE_BENCHMARKS, "status": "synced"}

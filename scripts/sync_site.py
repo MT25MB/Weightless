@@ -132,23 +132,24 @@ def pick(row: dict, fields: tuple[str, ...]) -> dict:
     return {field: row.get(field) for field in fields}
 
 
-def candidate_entry(row: dict) -> dict:
+def candidate_entry(row: dict, measured: bool = True) -> dict:
     entry = pick(row, CANDIDATE_FIELDS)
     if entry["name"] is None and isinstance(row.get("model"), str):
         entry["name"] = row["model"]
-    entry["measured"] = True
+    entry["measured"] = measured
     return entry
 
 
 def normalize_benchmark(payload: dict) -> dict:
+    measured = not bool(payload.get("mock", False))
     tiers = []
     for tier in payload.get("tiers") or []:
         if isinstance(tier, dict):
-            tiers.append({**pick(tier, TIER_FIELDS), "measured": True})
+            tiers.append({**pick(tier, TIER_FIELDS), "measured": measured})
     artifacts = []
     for artifact in payload.get("artifacts") or []:
         if isinstance(artifact, dict):
-            artifacts.append({**pick(artifact, ARTIFACT_FIELDS), "measured": True})
+            artifacts.append({**pick(artifact, ARTIFACT_FIELDS), "measured": measured})
     system = payload.get("system")
     return {
         "tiers": tiers,
@@ -159,11 +160,12 @@ def normalize_benchmark(payload: dict) -> dict:
 
 
 def normalize_eval(payload: dict) -> dict:
+    measured = not bool(payload.get("mock", False))
     candidates: list[dict] = []
     tasks: list[dict] = []
     if isinstance(payload.get("candidates"), list):
         candidates = [
-            candidate_entry(item)
+            candidate_entry(item, measured)
             for item in payload["candidates"]
             if isinstance(item, dict)
         ]
@@ -174,7 +176,7 @@ def normalize_eval(payload: dict) -> dict:
                 {
                     "task_id": task.get("task_id"),
                     "candidates": [
-                        candidate_entry(item)
+                        candidate_entry(item, measured)
                         for item in task.get("candidates") or []
                         if isinstance(item, dict)
                     ],
@@ -186,7 +188,9 @@ def normalize_eval(payload: dict) -> dict:
         for role in ("baseline", "student"):
             metrics = payload[role]
             candidates.append(
-                candidate_entry({**metrics, "name": metrics.get("model"), "role": role})
+                candidate_entry(
+                    {**metrics, "name": metrics.get("model"), "role": role}, measured
+                )
             )
     elif isinstance(payload.get("tasks"), list):
         for task in payload["tasks"]:
@@ -302,9 +306,10 @@ def build_site_data(
 ) -> dict:
     sections = sample_sections(targets)
     ingestion: list[dict] = []
-    state = {"smoke": False, "measured": False}
+    state = {"smoke": False, "measured": False, "mock": False}
 
     def ingest(kind: str, path: Path, payload: dict) -> None:
+        is_mock = bool(payload.get("mock", False))
         if kind == "benchmark":
             normalized = normalize_benchmark(payload)
             if normalized["tiers"]:
@@ -315,23 +320,28 @@ def build_site_data(
                 sections["system"] = normalized["system"]
             if normalized["model_path"]:
                 sections["model_path"] = normalized["model_path"]
-            state["measured"] = True
+            if not is_mock:
+                state["measured"] = True
         elif kind == "eval":
             normalized = normalize_eval(payload)
             if normalized["candidates"]:
                 sections["candidates"] = normalized["candidates"]
             if normalized["tasks"]:
                 sections["tasks"] = normalized["tasks"]
-            state["measured"] = True
+            if not is_mock:
+                state["measured"] = True
         else:
             merge_pipeline_summary(sections, payload)
             state["smoke"] = payload.get("status") == "smoke"
+        if is_mock:
+            state["mock"] = True
         ingestion.append(
             {
                 "path": str(path),
                 "kind": kind,
                 "generated_at": payload.get("generated_at"),
-                "measured": kind != "summary",
+                "measured": kind != "summary" and not is_mock,
+                "mock": is_mock,
             }
         )
 
@@ -359,6 +369,8 @@ def build_site_data(
         status = "synced"
     elif state["smoke"]:
         status = "smoke"
+    elif state["mock"]:
+        status = "mock"
     else:
         status = "synced"
     if status == "sample":
@@ -370,6 +382,11 @@ def build_site_data(
         note = (
             "Smoke run from the pipeline (mock): the wiring is exercised, but "
             "the figures are not model measurements."
+        )
+    elif status == "mock":
+        note = (
+            "Mock run reports: the wiring is exercised, but the figures are "
+            "not model measurements."
         )
     else:
         note = "Synced from report files. Sections without a report keep pending values."

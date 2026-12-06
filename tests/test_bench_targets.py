@@ -121,6 +121,44 @@ def test_tokens_per_second_drop_gate(config, targets, rows):
     assert result.gates["tps_drop"] is False
 
 
+def test_tps_drop_uses_baseline_outputs_for_baseline_tokens(config, targets):
+    rows = [
+        {
+            "prompt": "list files",
+            "response": "find . -type f",
+            "task_id": config.task_id,
+            "teacher_model": "test-teacher",
+        }
+    ]
+    # Candidate: one word in 1 ms. Baseline: four words in 1 ms.
+    clock_values = iter([0.0, 0.001, 0.0, 0.001])
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: "one",
+        artifact_bytes=1024,
+        peak_rss_bytes=1024**2,
+        baseline_predictor=lambda prompt: "one two three four",
+        clock=lambda: next(clock_values),
+    )
+
+    # candidate 1000 tok/s vs baseline 4000 tok/s -> 75% drop.
+    assert result.tps_drop_pct == pytest.approx(75.0)
+
+
+def test_reports_record_the_mock_flag(tmp_path):
+    json_path = tmp_path / "bench.json"
+    md_path = tmp_path / "bench.md"
+
+    bt.write_reports([], Path("artifact"), json_path, md_path, mock=True)
+    assert json.loads(json_path.read_text(encoding="utf-8"))["mock"] is True
+
+    bt.write_reports([], Path("artifact"), json_path, md_path)
+    assert json.loads(json_path.read_text(encoding="utf-8"))["mock"] is False
+
+
 def test_reports_contain_json_summary_and_markdown_table(tmp_path, targets, rows, config):
     result = bt.benchmark_tier(
         "tier0_local_rig",

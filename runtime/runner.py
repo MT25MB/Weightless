@@ -22,6 +22,7 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "src"
@@ -208,6 +209,7 @@ def _transformers_generate(
     if key not in _MODEL_CACHE:
         tokenizer = AutoTokenizer.from_pretrained(str(model_path))
         base = AutoModelForCausalLM.from_pretrained(base_model or str(model_path))
+        model: Any
         if (model_path / "adapter_config.json").is_file():
             try:
                 from peft import PeftModel

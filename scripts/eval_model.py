@@ -61,9 +61,9 @@ def timestamped_report_paths(
     return directory / f"{prefix}-{stamp}.json", directory / f"{prefix}-{stamp}.md"
 
 
-def stamped(payload: dict) -> dict:
-    """Add the generation timestamp without dropping any report field."""
-    return {"generated_at": utc_timestamp(), **payload}
+def stamped(payload: dict, mock: bool = False) -> dict:
+    """Add the generation timestamp and mock marker without dropping fields."""
+    return {"generated_at": utc_timestamp(), "mock": mock, **payload}
 
 
 def normalize_command(text: str) -> str:
@@ -720,11 +720,13 @@ def evaluate_candidates(
     )
 
 
-def write_candidate_reports(report: CandidateReport, json_path: Path, markdown_path: Path) -> None:
+def write_candidate_reports(
+    report: CandidateReport, json_path: Path, markdown_path: Path, mock: bool = False
+) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(
-        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+        json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
@@ -839,12 +841,15 @@ def evaluate_suite_candidates(
 
 
 def write_suite_candidate_reports(
-    report: SuiteCandidateReport, json_path: Path, markdown_path: Path
+    report: SuiteCandidateReport,
+    json_path: Path,
+    markdown_path: Path,
+    mock: bool = False,
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(
-        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+        json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
@@ -1023,11 +1028,13 @@ def evaluate_rows(
     )
 
 
-def write_reports(result: EvalResult, json_path: Path, markdown_path: Path) -> None:
+def write_reports(
+    result: EvalResult, json_path: Path, markdown_path: Path, mock: bool = False
+) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(
-        json.dumps(stamped(result.to_dict()), indent=2) + "\n", encoding="utf-8"
+        json.dumps(stamped(result.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(result.markdown(), encoding="utf-8")
 
@@ -1188,12 +1195,12 @@ def evaluate_golden(
 
 
 def write_golden_reports(
-    report: GoldenReport, json_path: Path, markdown_path: Path
+    report: GoldenReport, json_path: Path, markdown_path: Path, mock: bool = False
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(
-        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+        json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
@@ -1508,11 +1515,13 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
     return candidates
 
 
-def write_suite_reports(report: SuiteReport, json_path: Path, markdown_path: Path) -> None:
+def write_suite_reports(
+    report: SuiteReport, json_path: Path, markdown_path: Path, mock: bool = False
+) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(
-        json.dumps(stamped(report.to_dict()), indent=2) + "\n", encoding="utf-8"
+        json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
@@ -1551,7 +1560,7 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             return 0
         report = evaluate_suite_candidates(entries, candidates)
         json_path, md_path = resolve_report_paths(args, "suite-comparison")
-        write_suite_candidate_reports(report, json_path, md_path)
+        write_suite_candidate_reports(report, json_path, md_path, mock=args.mock)
         print(report.markdown())
         print(f"reports: {json_path}, {md_path}")
         return 0
@@ -1566,7 +1575,7 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         suite_entries.append((config, rows, predictor))
     suite_report = evaluate_suite(suite_entries)
     json_path, md_path = resolve_report_paths(args, "suite")
-    write_suite_reports(suite_report, json_path, md_path)
+    write_suite_reports(suite_report, json_path, md_path, mock=args.mock)
     print(suite_report.markdown())
     print(f"reports: {json_path}, {md_path}")
     return 0
@@ -1616,7 +1625,7 @@ def run_split_evaluation(
             report.parity_cases = parity.cases
             report.parity_reference = parity.reference
         json_path, md_path = resolve_report_paths(args, "comparison")
-        write_candidate_reports(report, json_path, md_path)
+        write_candidate_reports(report, json_path, md_path, mock=args.mock)
         print(report.markdown())
         print(f"reports: {json_path}, {md_path}")
         return 0
@@ -1644,7 +1653,7 @@ def run_split_evaluation(
         student_model,
     )
     json_path, md_path = resolve_report_paths(args, "eval")
-    write_reports(result, json_path, md_path)
+    write_reports(result, json_path, md_path, mock=args.mock)
     print(result.markdown())
     print(f"reports: {json_path}, {md_path}")
     return 0
@@ -1684,7 +1693,9 @@ def run_golden_evaluation(
         else make_http_predictor(student_model, args.endpoint, args.seed)
     )
     report = evaluate_golden(rows, config, predictor, student_model)
-    write_golden_reports(report, args.golden_out_json, args.golden_out_md)
+    write_golden_reports(
+        report, args.golden_out_json, args.golden_out_md, mock=args.mock
+    )
     print(report.markdown())
     print(f"golden reports: {args.golden_out_json}, {args.golden_out_md}")
     if report.fixture_errors:

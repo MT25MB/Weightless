@@ -90,6 +90,62 @@ def test_benchmark_report_is_normalized(tmp_path, targets):
     assert data["model_path"] == "artifacts/student-q4"
 
 
+def test_mock_reports_stay_unmeasured(tmp_path, targets):
+    benchmark = write_report(
+        tmp_path,
+        "benchmark-mock.json",
+        {
+            "mock": True,
+            "model_path": "artifacts/mock",
+            "tiers": [
+                {
+                    "tier": "tier1_constrained_cpu",
+                    "p95_latency_ms": 0.1,
+                    "verifier_pass_rate": 1.0,
+                }
+            ],
+        },
+    )
+    evaluation = write_report(
+        tmp_path,
+        "eval-mock.json",
+        {
+            "mock": True,
+            "candidates": [
+                {"name": "student", "role": "student", "verifier_pass_rate": 1.0}
+            ],
+        },
+    )
+
+    data = ss.build_site_data(
+        benchmark_path=benchmark, eval_path=evaluation, targets=targets
+    )
+
+    assert data["status"] == "mock"
+    assert "not model measurements" in data["note"]
+    assert all(tier["measured"] is False for tier in data["tiers"])
+    assert all(candidate["measured"] is False for candidate in data["candidates"])
+    assert all(item["measured"] is False for item in data["ingestion"])
+
+
+def test_real_report_beside_a_mock_report_stays_synced(tmp_path, targets):
+    write_report(tmp_path, "a-benchmark-mock.json", {"mock": True, "tiers": [{"tier": "mock"}]})
+    write_report(
+        tmp_path,
+        "b-benchmark-real.json",
+        {"tiers": [{"tier": "tier1_constrained_cpu", "p95_latency_ms": 9.0}]},
+    )
+
+    data = ss.build_site_data(report_dir=tmp_path, targets=targets)
+
+    assert data["status"] == "synced"
+    assert data["tiers"][0]["tier"] == "tier1_constrained_cpu"
+    assert data["tiers"][0]["measured"] is True
+    measured = {item["path"].split("\\")[-1]: item["measured"] for item in data["ingestion"]}
+    assert measured["a-benchmark-mock.json"] is False
+    assert measured["b-benchmark-real.json"] is True
+
+
 def test_artifact_comparison_report_is_normalized(tmp_path, targets):
     path = write_report(
         tmp_path,

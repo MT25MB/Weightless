@@ -141,7 +141,7 @@ def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
     """Sample and smoke payloads must never look like measured runs."""
     findings: list[Finding] = []
     status = payload.get("status")
-    if status not in {"sample", "smoke", "synced"}:
+    if status not in {"sample", "mock", "smoke", "synced"}:
         return [
             Finding("labels", "error", str(path), f"unknown benchmark status: {status!r}")
         ]
@@ -150,13 +150,13 @@ def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
         findings.append(
             Finding("labels", "error", str(path), "sample data must say its figures are pending")
         )
-    if status == "smoke" and "not model measurements" not in note:
+    if status in {"smoke", "mock"} and "not model measurements" not in note:
         findings.append(
             Finding(
                 "labels",
                 "error",
                 str(path),
-                "smoke data must say it is not a model measurement",
+                f"{status} data must say it is not a model measurement",
             )
         )
 
@@ -190,9 +190,9 @@ def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
                             f"{name}: sample entry has {field_name}",
                         )
                     )
-        if status == "smoke" and measured:
+        if status in {"smoke", "mock"} and measured:
             findings.append(
-                Finding("labels", "error", str(path), f"{name}: smoke entry marked measured")
+                Finding("labels", "error", str(path), f"{name}: {status} entry marked measured")
             )
     return findings
 

@@ -332,12 +332,12 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
     tokenizer = AutoTokenizer.from_pretrained(plan.base_model)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(plan.base_model)
+    base_model = AutoModelForCausalLM.from_pretrained(plan.base_model)
     if device == "cuda":
         # transformers types from_pretrained as an opaque wrapper; .to is nn.Module.to.
-        model.to("cuda")  # type: ignore[arg-type]
+        base_model.to("cuda")  # type: ignore[arg-type]
     model = get_peft_model(
-        model,
+        base_model,
         LoraConfig(
             r=plan.lora_r,
             lora_alpha=plan.lora_alpha,
@@ -363,7 +363,7 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
 
     plan.output_dir.mkdir(parents=True, exist_ok=True)
     # save_strategy="epoch" leaves checkpoint-* folders beside the final adapter.
-    model.save_pretrained(plan.output_dir)
+    model.save_pretrained(str(plan.output_dir))
     tokenizer.save_pretrained(plan.output_dir)
     (plan.output_dir / "training_manifest.json").write_text(
         json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8"

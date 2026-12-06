@@ -276,10 +276,10 @@ def benchmark_tier(
     tps = _tokens_per_second(predictions, latencies)
     drop_pct: float | None = None
     if baseline_predictor is not None:
-        _, baseline_latencies = measure_latency(
+        baseline_predictions, baseline_latencies = measure_latency(
             baseline_predictor, [row["prompt"] for row in rows], clock
         )
-        baseline_tps = _tokens_per_second(predictions, baseline_latencies)
+        baseline_tps = _tokens_per_second(baseline_predictions, baseline_latencies)
         if baseline_tps > 0:
             drop_pct = (baseline_tps - tps) / baseline_tps * 100
 
@@ -411,11 +411,14 @@ def write_reports(
     json_path: Path,
     md_path: Path,
     system: SystemInfo | None = None,
+    *,
+    mock: bool = False,
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     summary = {
         "generated_at": em.utc_timestamp(),
+        "mock": mock,
         "model_path": str(model_path),
         "all_tiers_pass": all(result.passed for result in results),
         "system": system.to_dict() if system is not None else None,
@@ -652,11 +655,14 @@ def write_comparison_reports(
     json_path: Path,
     md_path: Path,
     system: SystemInfo | None = None,
+    *,
+    mock: bool = False,
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     summary = {
         "generated_at": em.utc_timestamp(),
+        "mock": mock,
         "all_artifacts_pass": all(
             item.tiers_passed == item.tiers_total for item in comparisons
         ),
@@ -776,6 +782,7 @@ def main(argv: list[str] | None = None) -> int:
             json_path,
             md_path,
             system=system,
+            mock=args.mock,
         )
         print(
             render_comparison_markdown(
@@ -834,7 +841,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         for name, tier in targets.tiers.items()
     ]
-    write_reports(results, args.model_path, json_path, md_path, system=system)
+    write_reports(
+        results, args.model_path, json_path, md_path, system=system, mock=args.mock
+    )
     print(render_markdown(results, args.model_path, system))
     print(f"reports: {json_path}, {md_path}")
     return 0 if all(result.passed for result in results) else 1

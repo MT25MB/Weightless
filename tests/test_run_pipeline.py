@@ -196,7 +196,10 @@ def test_variant_artifacts_flow_to_the_site(tmp_path, monkeypatch):
         "student-q4_k_m",
         "student-q8_0",
     }
-    assert all(artifact["measured"] for artifact in data["artifacts"])
+    # The comparison came from a mock run, so nothing may surface as measured.
+    assert all(artifact["measured"] is False for artifact in data["artifacts"])
     assert all(
-        item["measured"] for item in data["ingestion"] if item["kind"] == "benchmark"
+        item["measured"] is False
+        for item in data["ingestion"]
+        if item["kind"] == "benchmark"
     )

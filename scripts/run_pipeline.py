@@ -338,7 +338,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         baseline_model=args.base_model,
         student_model=str(paths.checkpoint),
     )
-    em.write_reports(evaluation, paths.eval_json, paths.eval_md)
+    em.write_reports(evaluation, paths.eval_json, paths.eval_md, mock=args.mock)
     if args.report_dir is not None:
         copy_report_pair(paths.eval_json, paths.eval_md, args.report_dir, "eval")
     baseline_metrics = evaluation.baseline.to_dict()
@@ -394,7 +394,9 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         )
         for name, tier in targets.tiers.items()
     ]
-    bt.write_reports(results, paths.artifact_dir, paths.bench_json, paths.bench_md)
+    bt.write_reports(
+        results, paths.artifact_dir, paths.bench_json, paths.bench_md, mock=args.mock
+    )
     if args.report_dir is not None:
         copy_report_pair(paths.bench_json, paths.bench_md, args.report_dir, "benchmark")
     log_stage(
