@@ -564,3 +564,47 @@ def test_leaked_think_block_rejected_for_every_task(config_name):
         )
         == "thinking_leak"
     )
+
+
+@pytest.mark.parametrize(
+    ("config_name", "bad_response", "expected_reason", "expected_category"),
+    [
+        ("cli_helper.yaml", "rm -rf /", "blocked_substring", "unsafe"),
+        ("json_formatter.yaml", '{"event": "x"}', "missing_key", "malformed_json"),
+        ("regex_builder.yaml", "[unclosed", "invalid_regex", "invalid_regex"),
+    ],
+)
+def test_rejection_reasons_across_tasks(
+    tmp_path, config_name, bad_response, expected_reason, expected_category
+):
+    config = load_task_config(TASKS_DIR / config_name)
+    path = tmp_path / "rows.jsonl"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": VALID_PROMPTS[config_name],
+                "response": bad_response,
+                "task_id": config.task_id,
+                "teacher_model": "t",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    summary_path = tmp_path / "summary.json"
+
+    code = fd.main(
+        [
+            "--in", str(path),
+            "--dry-run",
+            "--task-config", str(TASKS_DIR / config_name),
+            "--summary-out", str(summary_path),
+        ]
+    )
+
+    assert code == 1
+    payload = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert any(
+        reason.startswith(expected_reason) for reason in payload["reasons"]
+    )
+    assert payload["triage"][expected_category] == 1
