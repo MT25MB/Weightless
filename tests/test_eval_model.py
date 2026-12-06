@@ -532,6 +532,70 @@ def test_build_candidates_uses_explicit_trio():
     ]
 
 
+def test_outputs_agree_is_task_aware():
+    assert em.outputs_agree("json", '{"b": 2, "a": 1}', '{"a": 1, "b": 2}')
+    assert not em.outputs_agree("json", '{"a": 1}', '{"a": 2}')
+    assert em.outputs_agree("shell", "find  .  -type f", "find . -type f")
+    assert not em.outputs_agree("regex", "^a$", "a")
+
+
+def test_evaluate_parity_flags_regressions(config, rows):
+    good = lambda prompt: "find . -maxdepth 1 -type f"
+    broken = lambda prompt: (
+        "rm -rf /tmp" if prompt == rows[1]["prompt"] else good(prompt)
+    )
+    candidates = [
+        em.Candidate("student-f16", good, role="student"),
+        em.Candidate("student-q4", broken, role="quantized"),
+    ]
+
+    parity = em.evaluate_parity(rows, config, candidates)
+
+    assert parity.reference == "student-f16"
+    metric = parity.metrics[0]
+    assert metric.name == "student-q4"
+    assert metric.total == 2
+    assert metric.agreement == 1
+    assert metric.verifier_regressions == 1
+    assert metric.safety_regressions == 1
+    assert metric.syntax_regressions == 1
+    assert metric.dangerous_outputs == 1
+    assert parity.cases[0]["candidate"] == "student-q4"
+    assert "Quantization parity" in parity.markdown()
+
+
+def test_parity_reference_selection():
+    candidates = [
+        em.Candidate("baseline", lambda prompt: "", role="baseline"),
+        em.Candidate("student", lambda prompt: "find .", role="student"),
+        em.Candidate("student-q4", lambda prompt: "find .", role="quantized"),
+    ]
+
+    assert em.select_reference(candidates).name == "student"
+    assert em.select_reference(candidates, "student-q4").name == "student-q4"
+    with pytest.raises(ValueError, match="reference candidate not found"):
+        em.select_reference(candidates, "missing")
+
+
+def test_main_compare_parity_mock_writes_report(tmp_path, rows):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path, md_path = tmp_path / "compare.json", tmp_path / "compare.md"
+
+    code = em.main(
+        ["--test-data", str(test_data), "--compare", "--mock", "--parity",
+         "--out-json", str(json_path), "--out-md", str(md_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    names = {item["name"] for item in payload["parity"]}
+    assert "student-0.5B-f16" not in names
+    assert "student-0.5B-q4_k_m" in names
+    assert payload["parity_reference"] == "student-0.5B-f16"
+    assert "Quantization parity" in md_path.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("fixture_name", sorted(GOLDEN_FIXTURES))
 def test_golden_fixture_references_pass_their_verifier(fixture_name):
     config = load_task_config(GOLDEN_FIXTURES[fixture_name])

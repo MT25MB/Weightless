@@ -373,11 +373,76 @@ def export_artifact(
     return manifest
 
 
+def export_variants(
+    checkpoint: Path,
+    out_dir: Path,
+    quant_types: list[str],
+    *,
+    execute: bool = False,
+    base_model: str | None = None,
+    merge: bool = False,
+    llama_cpp_dir: Path | None = None,
+) -> dict:
+    """Export several quantization profiles and record them in one manifest."""
+    if not quant_types:
+        raise ExportError("no quantization variants requested")
+    variants: list[dict] = []
+    for quant_type in quant_types:
+        if quant_type not in QUANT_COMMANDS:
+            raise ExportError(f"unsupported quant type: {quant_type}")
+        variant_dir = out_dir / quant_type
+        manifest = export_artifact(
+            checkpoint,
+            variant_dir,
+            quant_type,
+            execute=execute,
+            base_model=base_model,
+            merge=merge,
+            llama_cpp_dir=llama_cpp_dir,
+        )
+        variants.append(
+            {
+                "quant_type": quant_type,
+                "quant_profile": manifest["quant_profile"],
+                "out_dir": str(variant_dir),
+                "manifest": str(variant_dir / "manifest.json"),
+                "export_status": manifest["export_status"],
+                "quantization_status": manifest["quantization_status"],
+                "artifact_bytes": manifest["artifact_bytes"],
+                "artifact_bytes_human": manifest["artifact_bytes_human"],
+                "output_file_size": manifest["output_file_size"],
+                "output_file_size_human": manifest["output_file_size_human"],
+                "export_format": manifest["export_format"],
+            }
+        )
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "generated_by": "scripts/export_quant.py",
+        "checkpoint": str(checkpoint),
+        "base_model": base_model,
+        "variants": variants,
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "variants.json").write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
+    return payload
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Package and prepare quantization of a checkpoint.")
     parser.add_argument("--checkpoint", required=True, type=Path, help="model checkpoint file or directory")
     parser.add_argument("--out-dir", required=True, type=Path, help="artifact output directory")
     parser.add_argument("--quant-type", default="none", choices=sorted(QUANT_COMMANDS))
+    parser.add_argument(
+        "--variants",
+        nargs="+",
+        action="extend",
+        default=[],
+        choices=sorted(QUANT_COMMANDS),
+        metavar="QUANT",
+        help="export several quantization profiles into <out-dir>/<quant>/",
+    )
     parser.add_argument("--base-model", help="base model for merging a PEFT LoRA adapter")
     parser.add_argument("--merge", action="store_true", help="merge adapter into base before export")
     parser.add_argument("--llama-cpp-dir", type=Path, help="directory containing llama.cpp tools")
@@ -393,6 +458,34 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"checkpoint not found: {args.checkpoint}")
     if args.dry_run and args.execute:
         parser.error("--dry-run cannot be combined with --execute")
+
+    if args.variants:
+        if args.dry_run:
+            print("[dry-run] no files written")
+            for quant_type in args.variants:
+                print(f"variant: {quant_type} -> {args.out_dir / quant_type}")
+            return 0
+        try:
+            payload = export_variants(
+                args.checkpoint,
+                args.out_dir,
+                args.variants,
+                execute=args.execute,
+                base_model=args.base_model,
+                merge=args.merge,
+                llama_cpp_dir=args.llama_cpp_dir,
+            )
+        except ExportError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"variants: {args.out_dir / 'variants.json'}")
+        for variant in payload["variants"]:
+            print(
+                f"  {variant['quant_type']}: "
+                f"status={variant['quantization_status']} "
+                f"artifact={variant['out_dir']}"
+            )
+        return 0
 
     files = list_files(args.checkpoint)
     size = sum(item.stat().st_size for item in files)

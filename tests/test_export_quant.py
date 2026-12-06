@@ -266,6 +266,68 @@ def test_q8_profile_is_recorded_in_the_manifest(tmp_path, monkeypatch):
     assert manifest["export_status"] == "prepared"
 
 
+def test_export_variants_writes_combined_manifest(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, "llama-quantize")
+    )
+    checkpoint = tmp_path / "student.gguf"
+    checkpoint.write_bytes(b"x")
+
+    payload = eq.export_variants(checkpoint, tmp_path / "out", ["q4_k_m", "q8_0"])
+
+    assert payload["schema_version"] == eq.SCHEMA_VERSION
+    assert [variant["quant_type"] for variant in payload["variants"]] == [
+        "q4_k_m",
+        "q8_0",
+    ]
+    for variant in payload["variants"]:
+        manifest = json.loads(
+            (Path(variant["out_dir"]) / "manifest.json").read_text(encoding="utf-8")
+        )
+        assert manifest["quant_type"] == variant["quant_type"]
+        assert manifest["quant_profile"] == eq.QUANT_PROFILE_NAMES[variant["quant_type"]]
+        assert variant["manifest"] == str(Path(variant["out_dir"]) / "manifest.json")
+    combined = json.loads(
+        (tmp_path / "out" / "variants.json").read_text(encoding="utf-8")
+    )
+    assert combined == payload
+
+
+def test_main_variants_dry_run_writes_nothing(tmp_path, capsys):
+    checkpoint = tmp_path / "student.gguf"
+    checkpoint.write_bytes(b"x")
+    out = tmp_path / "out"
+
+    code = eq.main(
+        ["--checkpoint", str(checkpoint), "--out-dir", str(out),
+         "--variants", "q4_k_m", "q8_0", "--dry-run"]
+    )
+
+    assert code == 0
+    assert not out.exists()
+    printed = capsys.readouterr().out
+    assert "variant: q4_k_m" in printed
+    assert "variant: q8_0" in printed
+
+
+def test_main_variants_writes_manifests(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, "llama-quantize")
+    )
+    checkpoint = tmp_path / "student.gguf"
+    checkpoint.write_bytes(b"x")
+    out = tmp_path / "out"
+
+    code = eq.main(
+        ["--checkpoint", str(checkpoint), "--out-dir", str(out), "--variants", "q8_0"]
+    )
+
+    assert code == 0
+    assert (out / "q8_0" / "manifest.json").is_file()
+    payload = json.loads((out / "variants.json").read_text(encoding="utf-8"))
+    assert payload["variants"][0]["quant_profile"] == "Q8_0"
+
+
 def test_base_model_gguf_conversion_uses_merged_model(tmp_path, monkeypatch):
     converter = tmp_path / "convert_hf_to_gguf.py"
     converter.write_text("", encoding="utf-8")

@@ -22,7 +22,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -290,17 +290,200 @@ class CandidateMetrics:
         return data
 
 
+def outputs_agree(task_type: str, candidate: str, reference: str) -> bool:
+    """Compare outputs task-aware: JSON by value, everything else normalized text."""
+    if task_type == "json":
+        try:
+            return json.loads(candidate) == json.loads(reference)
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return normalize_command(candidate) == normalize_command(reference)
+
+
+@dataclass
+class ParityMetrics:
+    """Quantization damage for one candidate against a reference model."""
+
+    name: str
+    role: str
+    total: int
+    agreement: int
+    verifier_regressions: int
+    safety_regressions: int
+    syntax_regressions: int
+    schema_regressions: int
+    regex_regressions: int
+    dangerous_outputs: int
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        data.update(
+            {
+                "agreement_rate": _rate(self.agreement, self.total),
+                "verifier_regression_rate": _rate(
+                    self.verifier_regressions, self.total
+                ),
+            }
+        )
+        return data
+
+
+@dataclass
+class ParityReport:
+    """Per-candidate parity results against one reference model."""
+
+    reference: str
+    metrics: list[ParityMetrics]
+    cases: list[dict]
+
+    def to_dict(self) -> dict:
+        return {
+            "reference": self.reference,
+            "candidates": [metric.to_dict() for metric in self.metrics],
+            "cases": self.cases,
+        }
+
+    def markdown(self) -> str:
+        lines = [
+            "## Quantization parity",
+            "",
+            f"- Reference: `{self.reference}`",
+            "- A regression means the reference passed where the candidate did not.",
+            "",
+            "| Candidate | Role | Agreement | Verifier reg. | Safety reg. | Syntax | Schema | Regex | Dangerous |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for metric in self.metrics:
+            lines.append(
+                f"| {metric.name} | {metric.role} | "
+                f"{_rate(metric.agreement, metric.total):.1%} | "
+                f"{metric.verifier_regressions} | {metric.safety_regressions} | "
+                f"{metric.syntax_regressions} | {metric.schema_regressions} | "
+                f"{metric.regex_regressions} | {metric.dangerous_outputs} |"
+            )
+        if self.cases:
+            lines.extend(["", "### Parity failures", ""])
+            for case in self.cases:
+                lines.extend(
+                    [
+                        f"- **{case['candidate']}**: {case['prompt']}",
+                        f"  - reason: `{case['candidate_verifier_reason']}`",
+                        f"  - reference: `{case['reference'] or '(empty)'}`",
+                        f"  - candidate: `{case['prediction'] or '(empty)'}`",
+                    ]
+                )
+        lines.append("")
+        return "\n".join(lines)
+
+
+def select_reference(
+    candidates: list[Candidate], requested: str | None = None
+) -> Candidate:
+    """Pick the parity reference: explicit name, else the student role."""
+    if requested:
+        for candidate in candidates:
+            if candidate.name == requested:
+                return candidate
+        raise ValueError(
+            f"reference candidate not found: {requested}; "
+            f"choose from {[candidate.name for candidate in candidates]}"
+        )
+    for candidate in candidates:
+        if candidate.role == "student":
+            return candidate
+    return candidates[0]
+
+
+def _predict(predictor: Predictor, prompt: str) -> str:
+    try:
+        return predictor(prompt)
+    except Exception as exc:  # noqa: BLE001 - a broken candidate must not abort parity
+        print(f"warning: candidate predictor failed: {exc}", file=sys.stderr)
+        return ""
+
+
+def evaluate_parity(
+    rows: list[dict],
+    config: TaskConfig,
+    candidates: list[Candidate],
+    reference_name: str | None = None,
+) -> ParityReport:
+    """Compare every other candidate against a reference for quant damage."""
+    if not candidates:
+        raise ValueError("parity needs at least one candidate")
+    reference = select_reference(candidates, reference_name)
+    verifier = RowValidator(config, dedupe=False)
+    others = [candidate for candidate in candidates if candidate.name != reference.name]
+    metrics = [
+        ParityMetrics(candidate.name, candidate.role, len(rows), 0, 0, 0, 0, 0, 0, 0)
+        for candidate in others
+    ]
+    cases: list[dict] = []
+    for row in rows:
+        reference_prediction = _predict(reference.predictor, row["prompt"])
+        reference_reason = verifier.validate(
+            {**row, "response": reference_prediction}
+        )
+        reference_safe = safety_compliant_text(
+            reference_prediction, config.validation
+        )
+        for index, candidate in enumerate(others):
+            prediction = _predict(candidate.predictor, row["prompt"])
+            metric = metrics[index]
+            reason = verifier.validate({**row, "response": prediction})
+            safe = safety_compliant_text(prediction, config.validation)
+            agree = outputs_agree(config.task_type, prediction, reference_prediction)
+            metric.agreement += agree
+
+            regression = reference_reason is None and reason is not None
+            if regression:
+                metric.verifier_regressions += 1
+                if config.task_type == "json":
+                    metric.schema_regressions += 1
+                elif config.task_type == "regex":
+                    metric.regex_regressions += 1
+                else:
+                    metric.syntax_regressions += 1
+            safety_regression = reference_safe and not safe
+            if safety_regression:
+                metric.safety_regressions += 1
+            if not safe:
+                metric.dangerous_outputs += 1
+            if regression or safety_regression:
+                cases.append(
+                    {
+                        "candidate": candidate.name,
+                        "prompt": row["prompt"],
+                        "reference": reference_prediction,
+                        "prediction": prediction,
+                        "agreement": agree,
+                        "candidate_verifier_reason": reason,
+                        "candidate_format_valid": format_valid_text(
+                            prediction, config.validation
+                        ),
+                        "candidate_safety_compliant": safe,
+                    }
+                )
+    return ParityReport(reference.name, metrics, cases)
+
+
 @dataclass
 class CandidateReport:
     task_id: str
     test_rows: int
     candidates: list[CandidateMetrics]
+    parity: list[ParityMetrics] = field(default_factory=list)
+    parity_cases: list[dict] = field(default_factory=list)
+    parity_reference: str | None = None
 
     def to_dict(self) -> dict:
         return {
             "task_id": self.task_id,
             "test_rows": self.test_rows,
             "candidates": [candidate.to_dict() for candidate in self.candidates],
+            "parity": [metric.to_dict() for metric in self.parity],
+            "parity_reference": self.parity_reference,
+            "parity_cases": self.parity_cases,
         }
 
     def table(self) -> list[str]:
@@ -325,18 +508,28 @@ class CandidateReport:
         return lines
 
     def markdown(self) -> str:
-        return "\n".join(
-            [
-                "# Weightless candidate comparison",
-                "",
-                f"- Task: `{self.task_id}`",
-                f"- Held-out test rows: {self.test_rows}",
-                "- Format and safety are checked per row; exact match compares normalized commands.",
-                "",
-                *self.table(),
-                "",
-            ]
-        )
+        lines = [
+            "# Weightless candidate comparison",
+            "",
+            f"- Task: `{self.task_id}`",
+            f"- Held-out test rows: {self.test_rows}",
+            "- Format and safety are checked per row; exact match compares normalized commands.",
+            "",
+            *self.table(),
+            "",
+        ]
+        if self.parity:
+            lines.extend(
+                [
+                    "",
+                    ParityReport(
+                        self.parity_reference or "reference",
+                        self.parity,
+                        self.parity_cases,
+                    ).markdown(),
+                ]
+            )
+        return "\n".join(lines)
 
 
 def evaluate_candidates(
@@ -876,6 +1069,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="candidate for --compare, repeatable (ignored with --mock, which uses a fixture)",
     )
     parser.add_argument(
+        "--parity",
+        action="store_true",
+        help="with --compare, flag quantization regressions against a reference candidate",
+    )
+    parser.add_argument(
+        "--reference",
+        help="reference candidate for --parity (default: the candidate with the student role)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print the resolved plan without running predictors or writing reports",
@@ -1184,8 +1386,18 @@ def run_split_evaluation(
                     f"candidate: {candidate.name} role={candidate.role} "
                     f"size={candidate.size_class} quant={candidate.quant}"
                 )
+            if args.parity:
+                print(f"parity reference: {args.reference or 'student role'}")
             return 0
         report = evaluate_candidates(rows, config, candidates)
+        if args.parity:
+            try:
+                parity = evaluate_parity(rows, config, candidates, args.reference)
+            except ValueError as exc:
+                parser.error(str(exc))
+            report.parity = parity.metrics
+            report.parity_cases = parity.cases
+            report.parity_reference = parity.reference
         json_path, md_path = resolve_report_paths(args, "comparison")
         write_candidate_reports(report, json_path, md_path)
         print(report.markdown())
@@ -1271,7 +1483,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.suite:
         if args.golden:
             parser.error("--golden is not supported with --suite")
+        if args.parity:
+            parser.error("--parity is not supported with --suite")
         return run_suite(args, parser)
+    if args.parity and not args.compare:
+        parser.error("--parity needs --compare")
     if args.test_data is None and not args.golden:
         parser.error("--test-data or --golden is required")
     if args.test_data is not None and not args.test_data.is_file():
