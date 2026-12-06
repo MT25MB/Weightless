@@ -27,7 +27,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import RowValidator, filter_rows
+from scripts.filter_data import DEDUP_REASONS, RowValidator, filter_rows
 from weightless.task_schema import TaskConfig, load_task_config
 
 DEFAULT_TASK_CONFIGS = (
@@ -49,6 +49,7 @@ class TaskSummary:
     kept: int
     rejected: int
     reasons: dict[str, int]
+    dedup: dict[str, int]
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -58,7 +59,13 @@ class TaskSummary:
             ", ".join(f"{reason}={count}" for reason, count in self.reasons.items())
             or "none"
         )
-        return f"{self.task_id}: kept={self.kept} rejected={self.rejected} ({detail})"
+        line = f"{self.task_id}: kept={self.kept} rejected={self.rejected} ({detail})"
+        duplicates = ", ".join(
+            f"{reason}={count}" for reason, count in self.dedup.items() if count
+        )
+        if duplicates:
+            line += f" | dedup: {duplicates}"
+        return line
 
 
 def read_jsonl(path: Path) -> tuple[list[dict], list[dict]]:
@@ -108,10 +115,12 @@ def split_dataset(
 
 
 def process_task(
-    config: TaskConfig, raw_path: Path
+    config: TaskConfig, raw_path: Path, *, dedupe_outputs: bool = False
 ) -> tuple[list[dict], list[dict], TaskSummary]:
     rows, invalid = read_jsonl(raw_path)
-    accepted, rejected = filter_rows(rows, RowValidator(config))
+    accepted, rejected = filter_rows(
+        rows, RowValidator(config, dedupe_outputs=dedupe_outputs)
+    )
     rejected = invalid + rejected
     reasons = Counter(str(row.get("reject_reason", "unknown")) for row in rejected)
     summary = TaskSummary(
@@ -121,6 +130,7 @@ def process_task(
         kept=len(accepted),
         rejected=len(rejected),
         reasons=dict(sorted(reasons.items())),
+        dedup={reason: reasons.get(reason, 0) for reason in DEDUP_REASONS},
     )
     return accepted, rejected, summary
 
@@ -132,6 +142,7 @@ def build_dataset(
     *,
     seed: int = DEFAULT_SEED,
     val_ratio: float = DEFAULT_VAL_RATIO,
+    dedupe_outputs: bool = False,
     dry_run: bool = False,
 ) -> dict:
     """Filter every task, then write clean files and a combined train/val split."""
@@ -142,7 +153,9 @@ def build_dataset(
         raw_path = raw_dir / f"{config_path.stem}.jsonl"
         if not raw_path.is_file():
             raise FileNotFoundError(f"raw data not found: {raw_path}")
-        accepted, rejected, summary = process_task(config, raw_path)
+        accepted, rejected, summary = process_task(
+            config, raw_path, dedupe_outputs=dedupe_outputs
+        )
         summaries.append(summary)
         clean_rows.extend(accepted)
         if not dry_run:
@@ -188,6 +201,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--val-ratio", type=float, default=DEFAULT_VAL_RATIO)
     parser.add_argument(
+        "--dedupe-outputs",
+        action="store_true",
+        help="also reject an exactly repeated response",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true", help="report counts without writing files"
     )
     return parser
@@ -204,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             args.out_dir,
             seed=args.seed,
             val_ratio=args.val_ratio,
+            dedupe_outputs=args.dedupe_outputs,
             dry_run=args.dry_run,
         )
     except (OSError, ValueError) as exc:

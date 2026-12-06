@@ -367,3 +367,74 @@ def test_regex_builder_checks_row_test_cases(regex_validator):
 def test_regex_builder_row_test_cases_must_be_well_formed(regex_validator):
     row = make_regex_row(r"abc", [{"input": 1, "match": True}])
     assert regex_validator.validate(row) == "invalid_test_cases"
+
+
+def make_shell_row(prompt: str, response: str = "find . -type f") -> dict:
+    return {
+        "prompt": prompt,
+        "response": response,
+        "task_id": "cli_helper_v1",
+        "teacher_model": "local-teacher",
+    }
+
+
+def test_near_duplicate_prompts_are_rejected():
+    validator = fd.RowValidator(load_task_config())
+
+    assert (
+        validator.validate(
+            make_shell_row(
+                "Find all .log files larger than 100MB modified in the last 7 days"
+            )
+        )
+        is None
+    )
+    assert (
+        validator.validate(
+            make_shell_row(
+                "Find all .log files larger than 100MB changed in the last 7 days"
+            )
+        )
+        == "near_duplicate_prompt"
+    )
+
+
+def test_near_duplicate_threshold_can_be_disabled():
+    validator = fd.RowValidator(load_task_config(), near_duplicate_threshold=None)
+
+    assert (
+        validator.validate(
+            make_shell_row("Find all .log files larger than 100MB modified in the last 7 days")
+        )
+        is None
+    )
+    assert (
+        validator.validate(
+            make_shell_row("Find all .log files larger than 100MB changed in the last 7 days")
+        )
+        is None
+    )
+
+
+def test_output_dedupe_is_optional():
+    validator = fd.RowValidator(load_task_config(), dedupe_outputs=True)
+
+    assert validator.validate(make_shell_row("list files", "find . -type f")) is None
+    assert (
+        validator.validate(make_shell_row("show files", "find . -type f"))
+        == "duplicate_response"
+    )
+
+
+def test_filter_summary_reports_zero_dedup_counts():
+    summary = fd.FilterSummary(
+        total=2,
+        passed=1,
+        rejected=1,
+        reasons=fd.Counter({"near_duplicate_prompt": 1}),
+    )
+
+    text = summary.dedup_text()
+
+    assert "near_duplicate_prompt=1" in text
+    assert "duplicate_response=0" in text

@@ -20,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -158,6 +159,25 @@ def dedupe_prompts(prompts: list[str]) -> list[str]:
             seen.add(key)
             unique.append(prompt)
     return unique
+
+
+def majority_response(
+    responses: list[str], threshold: float
+) -> tuple[str, float] | None:
+    """Most common normalized response, if it reaches the agreement threshold."""
+    if not responses:
+        return None
+    normalized = [" ".join(response.split()) for response in responses]
+    best, count = Counter(normalized).most_common(1)[0]
+    agreement = count / len(responses)
+    if agreement < threshold:
+        return None
+    chosen = next(
+        response
+        for response, key in zip(responses, normalized)
+        if key == best
+    )
+    return chosen, agreement
 
 
 def template_paraphrases(
@@ -777,6 +797,8 @@ def generate_dataset(
     batch_size: int = 0,
     precheck: bool = True,
     retry_rejected: bool = False,
+    samples: int = 1,
+    consistency_threshold: float = 0.5,
     extra_seeds: list[str] | None = None,
     progress_fn: Callable[[str], None] | None = None,
 ) -> GenerationSummary:
@@ -873,42 +895,66 @@ def generate_dataset(
             for prompt in batch:
                 processed += 1
                 teacher_prompt = format_teacher_prompt(config, prompt)
-                try:
-                    response = generate_response(
-                        teacher_prompt,
-                        mock=mock,
-                        endpoint=endpoint,
-                        model=model,
-                        seed=seed,
-                        request_fn=request_fn,
-                        sleep_fn=sleep_fn,
-                        num_ctx=num_ctx,
-                        temperature=temperature,
-                        top_p=top_p,
-                        top_k=top_k,
-                        presence_penalty=presence_penalty,
-                        max_tokens=max_tokens,
-                        timeout=timeout,
-                        think_strip=False,
-                        enable_thinking=enable_thinking,
-                    )
-                except GenerationError as exc:
-                    summary.failed += 1
-                    print(f"warning: skipped {prompt!r}: {exc}", file=sys.stderr)
+                responses: list[str] = []
+                for sample_index in range(samples):
+                    try:
+                        sample = generate_response(
+                            teacher_prompt,
+                            mock=mock,
+                            endpoint=endpoint,
+                            model=model,
+                            seed=seed + sample_index,
+                            request_fn=request_fn,
+                            sleep_fn=sleep_fn,
+                            num_ctx=num_ctx,
+                            temperature=temperature,
+                            top_p=top_p,
+                            top_k=top_k,
+                            presence_penalty=presence_penalty,
+                            max_tokens=max_tokens,
+                            timeout=timeout,
+                            think_strip=False,
+                            enable_thinking=enable_thinking,
+                        )
+                    except GenerationError as exc:
+                        summary.failed += 1
+                        print(
+                            f"warning: sample failed for {prompt!r}: {exc}",
+                            file=sys.stderr,
+                        )
+                        continue
+                    if think_strip:
+                        stripped = strip_think_tags(sample)
+                        if stripped != sample:
+                            summary.thinking_stripped += 1
+                        sample = stripped
+                    responses.append(sample)
+                if not responses:
                     continue
 
-                if think_strip:
-                    stripped = strip_think_tags(response)
-                    if stripped != response:
-                        summary.thinking_stripped += 1
-                    response = stripped
+                consistent = majority_response(responses, consistency_threshold)
+                if consistent is None:
+                    summary.rejected += 1
+                    last_prompt = prompt
+                    rejected[normalize_prompt(prompt)] = {
+                        "prompt": prompt,
+                        "reason": "inconsistent_response",
+                    }
+                    print(
+                        f"warning: inconsistent samples for {prompt!r}",
+                        file=sys.stderr,
+                    )
+                    continue
+                response, agreement = consistent
 
-                row = {
+                row: dict = {
                     "task_id": config.task_id,
                     "teacher_model": model,
                     "prompt": prompt,
                     "response": response,
                 }
+                if samples > 1:
+                    row["sample_agreement"] = round(agreement, 3)
                 if validator is not None:
                     reason = validator.validate(row)
                     if reason is not None:
@@ -1021,6 +1067,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="regenerate prompts that a previous run rejected",
     )
     parser.add_argument(
+        "--samples",
+        type=int,
+        default=1,
+        metavar="N",
+        help="teacher samples per prompt for consistency checking",
+    )
+    parser.add_argument(
+        "--consistency-threshold",
+        type=float,
+        default=0.5,
+        help="share of samples that must agree (default: 0.5)",
+    )
+    parser.add_argument(
         "--mine-failures",
         type=Path,
         action="append",
@@ -1087,6 +1146,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--num-ctx must be >= 1")
     if args.batch_size < 0:
         parser.error("--batch-size must be >= 0")
+    if args.samples < 1:
+        parser.error("--samples must be >= 1")
+    if not 0 < args.consistency_threshold <= 1:
+        parser.error("--consistency-threshold must be in (0, 1]")
     for path in args.mine_failures:
         if not path.is_file():
             parser.error(f"failure file not found: {path}")
@@ -1132,6 +1195,8 @@ def main(argv: list[str] | None = None) -> int:
         batch_size=args.batch_size,
         precheck=args.precheck,
         retry_rejected=args.retry_rejected,
+        samples=args.samples,
+        consistency_threshold=args.consistency_threshold,
         extra_seeds=args.seed_prompt,
     )
     if args.dry_run:

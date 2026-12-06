@@ -18,6 +18,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TypeVar
 
@@ -34,6 +35,13 @@ from weightless.task_schema import (
 )
 
 REQUIRED_FIELDS = ("prompt", "response", "task_id", "teacher_model")
+DEFAULT_NEAR_DUPLICATE_THRESHOLD = 0.9
+DEDUP_REASONS = (
+    "duplicate_prompt_exact",
+    "duplicate_prompt_normalized",
+    "near_duplicate_prompt",
+    "duplicate_response",
+)
 FENCE_MARKERS = ("```", "~~~")
 RowT = TypeVar("RowT")
 
@@ -205,14 +213,45 @@ class RowValidator:
     JSON objects share the format and safety checks but differ afterwards.
     """
 
-    def __init__(self, config: TaskConfig, *, dedupe: bool = True) -> None:
+    def __init__(
+        self,
+        config: TaskConfig,
+        *,
+        dedupe: bool = True,
+        near_duplicate_threshold: float | None = DEFAULT_NEAR_DUPLICATE_THRESHOLD,
+        dedupe_outputs: bool = False,
+    ) -> None:
         self.rules: ValidationRules = config.validation
         self.task_id = config.task_id
         self.task_type = config.task_type
         self.dedupe = dedupe
+        self.near_duplicate_threshold = near_duplicate_threshold
+        self.dedupe_outputs = dedupe_outputs
         self.checker: ResponseChecker = CHECKERS[self.task_type](self.rules)
         self.seen_exact: set[str] = set()
         self.seen_normalized: set[str] = set()
+        self.seen_responses: set[str] = set()
+        self._seen_prompts: list[str] = []
+        self._token_index: dict[str, set[int]] = {}
+
+    def _near_duplicate(self, normalized: str) -> bool:
+        """Compare with prompts sharing a token, then record this one."""
+        threshold = self.near_duplicate_threshold
+        if threshold is None:
+            return False
+        tokens = set(re.findall(r"\w+", normalized))
+        candidates: set[int] = set()
+        for token in tokens:
+            candidates.update(self._token_index.get(token, ()))
+        for index in candidates:
+            ratio = SequenceMatcher(None, normalized, self._seen_prompts[index]).ratio()
+            if ratio >= threshold:
+                return True
+        index = len(self._seen_prompts)
+        self._seen_prompts.append(normalized)
+        for token in tokens:
+            self._token_index.setdefault(token, set()).add(index)
+        return False
 
     def validate(self, row: object) -> str | None:
         """Return a reject reason, or None when the row is accepted.
@@ -261,6 +300,13 @@ class RowValidator:
             normalized = normalize_prompt(prompt)
             if normalized in self.seen_normalized:
                 return "duplicate_prompt_normalized"
+            if self.dedupe_outputs:
+                response_key = normalize_prompt(response)
+                if response_key in self.seen_responses:
+                    return "duplicate_response"
+                self.seen_responses.add(response_key)
+            if self._near_duplicate(normalized):
+                return "near_duplicate_prompt"
 
             self.seen_exact.add(prompt)
             self.seen_normalized.add(normalized)
@@ -289,7 +335,15 @@ class FilterSummary:
         if self.reasons:
             detail = ", ".join(f"{key}={count}" for key, count in sorted(self.reasons.items()))
             lines.append(f"reject_reasons: {detail}")
+        lines.append(self.dedup_text())
         return "\n".join(lines)
+
+    def dedup_text(self) -> str:
+        """Explicit duplicate counters, including zeros."""
+        counts = ", ".join(
+            f"{reason}={self.reasons.get(reason, 0)}" for reason in DEDUP_REASONS
+        )
+        return f"dedup: {counts}"
 
 
 def filter_rows(
@@ -384,6 +438,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run", action="store_true", help="validate and report without writing files"
     )
+    parser.add_argument(
+        "--near-duplicates",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="reject near-duplicate prompts (default: on)",
+    )
+    parser.add_argument(
+        "--near-duplicate-threshold",
+        type=float,
+        default=DEFAULT_NEAR_DUPLICATE_THRESHOLD,
+        help="similarity ratio from 0 to 1 for near-duplicate prompts",
+    )
+    parser.add_argument(
+        "--dedupe-outputs",
+        action="store_true",
+        help="also reject an exactly repeated response",
+    )
     return parser
 
 
@@ -394,11 +465,19 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"input file not found: {args.input}")
     if not args.dry_run and (args.out is None or args.rejected is None):
         parser.error("--out and --rejected are required unless --dry-run is set")
+    if not 0 < args.near_duplicate_threshold <= 1:
+        parser.error("--near-duplicate-threshold must be in (0, 1]")
 
     config = load_task_config(args.task_config)
     summary = filter_jsonl(
         args.input,
-        RowValidator(config),
+        RowValidator(
+            config,
+            near_duplicate_threshold=(
+                args.near_duplicate_threshold if args.near_duplicates else None
+            ),
+            dedupe_outputs=args.dedupe_outputs,
+        ),
         out_path=args.out,
         rejected_path=args.rejected,
         dry_run=args.dry_run,

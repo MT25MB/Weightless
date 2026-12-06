@@ -117,3 +117,41 @@ def test_main_writes_summary(raw_dir, tmp_path, capsys):
     assert "cli_helper_v1: kept=5 rejected=2" in printed
     assert "splits:" in printed
     assert (out / "dataset_summary.json").is_file()
+
+
+def test_dedup_metrics_are_reported(tmp_path, capsys):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    rows = [
+        {
+            "prompt": "Find all .log files larger than 100MB modified in the last 7 days",
+            "response": "find . -type f -name '*.log'",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "local-teacher",
+        },
+        {
+            "prompt": "Find all .log files larger than 100MB changed in the last 7 days",
+            "response": "find . -type f -name '*.log'",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "local-teacher",
+        },
+    ]
+    (raw / "cli_helper.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+    out = tmp_path / "dataset"
+
+    code = bd.main(
+        [
+            "--task-config", str(REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml"),
+            "--raw-dir", str(raw),
+            "--out-dir", str(out),
+        ]
+    )
+
+    assert code == 0
+    payload = json.loads((out / "dataset_summary.json").read_text(encoding="utf-8"))
+    task = payload["tasks"][0]
+    assert task["kept"] == 1
+    assert task["dedup"]["near_duplicate_prompt"] == 1
+    assert "dedup: near_duplicate_prompt=1" in capsys.readouterr().out

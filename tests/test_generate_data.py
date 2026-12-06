@@ -958,3 +958,95 @@ def test_mined_examples_are_task_valid(config_name, corrected):
     assert training[0]["task_id"] == config.task_id
     assert filter_data.RowValidator(config, dedupe=False).validate(training[0]) is None
     assert tests[0]["expected_response"] == corrected
+
+
+def test_majority_response_picks_the_common_answer():
+    chosen = gd.majority_response(["find  .", "find .", "grep x"], 0.5)
+
+    assert chosen is not None
+    assert chosen[0] == "find  ."
+    assert chosen[1] == pytest.approx(2 / 3)
+    assert gd.majority_response(["a", "b"], 1.0) is None
+    assert gd.majority_response([], 0.5) is None
+
+
+def test_multi_sample_majority_is_kept(tmp_path, config):
+    answers = iter(["find . -type f", "find . -type f", "grep x ."])
+
+    def teacher(url, payload):
+        return {"message": {"content": next(answers)}}
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        samples=3,
+    )
+
+    assert summary.generated == 1
+    row = json.loads(
+        (tmp_path / "raw.jsonl").read_text(encoding="utf-8").splitlines()[0]
+    )
+    assert row["response"] == "find . -type f"
+    assert row["sample_agreement"] == pytest.approx(2 / 3, abs=1e-3)
+
+
+def test_multi_sample_inconsistency_is_rejected(tmp_path, config):
+    answers = iter(["find . -type f", "find . -type d", "grep x ."])
+
+    def teacher(url, payload):
+        return {"message": {"content": next(answers)}}
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        samples=3,
+        consistency_threshold=1.0,
+    )
+
+    assert summary.generated == 0
+    assert summary.rejected == 1
+    state = json.loads(
+        (tmp_path / "raw.jsonl.checkpoint.json").read_text(encoding="utf-8")
+    )
+    assert state["rejected"][0]["reason"] == "inconsistent_response"
+
+
+def test_mock_multi_sample_is_deterministic(tmp_path, config):
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=2,
+        seed=42,
+        endpoint="http://localhost:11434/v1",
+        model="mock-teacher",
+        mock=True,
+        samples=3,
+    )
+
+    assert summary.generated == 2
+    assert summary.rejected == 0
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--samples", "0"],
+        ["--consistency-threshold", "0"],
+        ["--consistency-threshold", "1.5"],
+    ],
+)
+def test_sample_flags_are_validated(tmp_path, extra):
+    with pytest.raises(SystemExit):
+        gd.main(["--mock", "--out", str(tmp_path / "raw.jsonl"), *extra])
