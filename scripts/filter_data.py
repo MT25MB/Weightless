@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import unicodedata
 from collections import Counter
@@ -158,10 +159,42 @@ class JsonOutputChecker:
         return None
 
 
-ResponseChecker = ShellCommandChecker | JsonOutputChecker
-CHECKERS: dict[str, type[ShellCommandChecker | JsonOutputChecker]] = {
+def check_regex_cases(
+    pattern: re.Pattern, cases: list[tuple[str, bool]]
+) -> str | None:
+    """Assert each (input, expected) pair with re.search."""
+    for text, expected in cases:
+        if bool(pattern.search(text)) is not expected:
+            return f"test_case_failed:{text}"
+    return None
+
+
+class RegexPatternChecker:
+    """One-line regex that compiles and satisfies the task's example cases."""
+
+    def __init__(self, rules: ValidationRules) -> None:
+        self.rules = rules
+
+    def check(self, response: str) -> str | None:
+        reason = _format_reason(response, self.rules) or _blocked_reason(
+            response, self.rules
+        )
+        if reason is not None:
+            return reason
+        try:
+            pattern = re.compile(response)
+        except re.error:
+            return "invalid_regex"
+        return check_regex_cases(
+            pattern, [(case.input, case.match) for case in self.rules.test_cases]
+        )
+
+
+ResponseChecker = ShellCommandChecker | JsonOutputChecker | RegexPatternChecker
+CHECKERS: dict[str, type[ShellCommandChecker | JsonOutputChecker | RegexPatternChecker]] = {
     "shell": ShellCommandChecker,
     "json": JsonOutputChecker,
+    "regex": RegexPatternChecker,
 }
 
 
@@ -202,6 +235,25 @@ class RowValidator:
         reason = self.checker.check(response)
         if reason is not None:
             return reason
+
+        if self.task_type == "regex" and "test_cases" in row:
+            cases = row["test_cases"]
+            if not isinstance(cases, list) or not all(
+                isinstance(case, dict)
+                and isinstance(case.get("input"), str)
+                and isinstance(case.get("match"), bool)
+                for case in cases
+            ):
+                return "invalid_test_cases"
+            try:
+                pattern = re.compile(response)
+            except re.error:
+                return "invalid_regex"
+            reason = check_regex_cases(
+                pattern, [(case["input"], case["match"]) for case in cases]
+            )
+            if reason is not None:
+                return reason
 
         if self.dedupe:
             if prompt in self.seen_exact:

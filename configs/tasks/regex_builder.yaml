@@ -1,0 +1,44 @@
+task_id: regex_builder_v1
+name: Natural Language to Regex Pattern
+description: Translate a plain-English pattern request into one Python-compatible regular expression that compiles and passes its example cases.
+
+# Selects the regex checker in scripts/filter_data.py.
+task_type: regex
+
+teacher_prompt_template: |
+  Write ONE Python regular expression for the request below.
+  Rules:
+  - Output only the pattern. No prose, no markdown fences, no backticks, no /.../ delimiters.
+  - It must compile with Python's re module.
+  - It must match the examples that should match and reject the examples that should not.
+
+  Request: {prompt}
+
+prompt_variation_templates:
+  - "{prompt}"
+  - "Write a regex for: {prompt}"
+  - "Give me a Python regular expression that {prompt}"
+
+seed_prompts:
+  - "Matches email addresses like alice@example.com but not plain words"
+  - "Matches ISO dates like 2026-12-05 but not 05/12/2026"
+  - "Matches log timestamps like 2026-12-05T14:32:00Z"
+  - "Matches semantic versions like 1.4.2 but not 1.4"
+  - "Matches IPv4 addresses like 10.0.0.5 but not 999.0.0.1"
+  - "Matches hex colour codes like #a8451f"
+
+validation:
+  single_line: true
+  max_chars: 240
+  forbid_backticks: true
+  blocked_substrings:
+    # Catastrophic-backtracking shapes.
+    - "(.*)+"
+    - "(.+)+"
+  # Assertions applied to every row with re.search. Rows may add their own
+  # "test_cases" list in the JSONL: [{"input": "...", "match": true}, ...].
+  test_cases:
+    - input: ""
+      match: false
+    - input: "zz9-plural-q-0000"
+      match: false

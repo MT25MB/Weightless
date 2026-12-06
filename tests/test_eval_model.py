@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from scripts import eval_model as em
 from scripts import generate_data as gd
 from weightless.task_schema import load_task_config
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_row(prompt: str, response: str) -> dict:
@@ -270,3 +273,56 @@ def test_main_compare_requires_candidates_without_mock(tmp_path, rows):
     test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         em.main(["--test-data", str(test_data), "--compare"])
+
+def test_evaluate_suite_aggregates_multi_task():
+    entries = []
+    for name in ("cli_helper.yaml", "json_formatter.yaml", "regex_builder.yaml"):
+        config = load_task_config(REPO_ROOT / "configs" / "tasks" / name)
+        entries.append((config, em.mock_suite_rows(config), em.mock_suite_predictor(config)))
+
+    report = em.evaluate_suite(entries)
+
+    assert [task.task_id for task in report.tasks] == [
+        "cli_helper_v1",
+        "json_formatter_v1",
+        "regex_builder_v1",
+    ]
+    assert report.totals.total == 9
+    assert report.totals.verifier_pass == 9
+    markdown = report.markdown()
+    for task_id in ("cli_helper_v1", "json_formatter_v1", "regex_builder_v1", "all"):
+        assert task_id in markdown
+
+
+def test_evaluate_task_regex_counts_failures():
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / "regex_builder.yaml")
+    rows = em.mock_suite_rows(config)
+
+    score = em.evaluate_task(config, rows, lambda prompt: "[unclosed")
+
+    assert score.task_type == "regex"
+    assert score.total == 3
+    assert score.verifier_pass == 0
+    assert score.exact_match == 0
+
+
+def test_main_suite_mock_writes_reports(tmp_path):
+    json_path, md_path = tmp_path / "suite.json", tmp_path / "suite.md"
+
+    code = em.main(
+        [
+            "--suite",
+            "--mock",
+            "--task", str(REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml"),
+            "--task", str(REPO_ROOT / "configs" / "tasks" / "json_formatter.yaml"),
+            "--task", str(REPO_ROOT / "configs" / "tasks" / "regex_builder.yaml"),
+            "--out-json", str(json_path),
+            "--out-md", str(md_path),
+        ]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(payload["tasks"]) == 3
+    assert payload["totals"]["total"] == 9
+    assert "multi-task evaluation" in md_path.read_text(encoding="utf-8")

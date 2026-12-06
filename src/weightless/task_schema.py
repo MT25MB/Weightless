@@ -57,11 +57,19 @@ class StrictModel(BaseModel):
 JSON_VALUE_TYPES = {"str", "int", "float", "bool", "list", "dict", "null"}
 
 
+class RegexTestCase(StrictModel):
+    """One input the pattern must match or must not match."""
+
+    input: str
+    match: bool
+
+
 class ValidationRules(StrictModel):
     """Rules shared by every task, plus per-type fields.
 
     Shell tasks use allowed_first_tokens. JSON tasks use required_keys,
-    key_types and allow_extra_keys. Both share the format and safety checks.
+    key_types and allow_extra_keys. Regex tasks use test_cases. All share
+    the format and safety checks.
     """
 
     single_line: bool
@@ -72,6 +80,7 @@ class ValidationRules(StrictModel):
     required_keys: list[str] = Field(default_factory=list)
     key_types: dict[str, str] = Field(default_factory=dict)
     allow_extra_keys: bool = True
+    test_cases: list[RegexTestCase] = Field(default_factory=list)
 
     @field_validator("blocked_substrings", "allowed_first_tokens", "required_keys")
     @classmethod
@@ -93,8 +102,9 @@ class TaskConfig(StrictModel):
     task_id: str = Field(min_length=1)
     name: str
     description: str
-    # "shell" keeps cli_helper.yaml working unchanged; "json" selects JSON checks.
-    task_type: Literal["shell", "json"] = "shell"
+    # "shell" keeps cli_helper.yaml working unchanged; "json" and "regex"
+    # select their own response checkers.
+    task_type: Literal["shell", "json", "regex"] = "shell"
     teacher_prompt_template: str
     seed_prompts: list[str] = Field(min_length=1)
     prompt_variation_templates: list[str] = Field(
@@ -107,7 +117,7 @@ class TaskConfig(StrictModel):
         if self.task_type == "shell":
             if not self.validation.allowed_first_tokens:
                 raise ValueError("shell tasks need validation.allowed_first_tokens")
-        else:
+        elif self.task_type == "json":
             if not self.validation.required_keys:
                 raise ValueError("json tasks need validation.required_keys")
             unknown = sorted(set(self.validation.key_types) - set(self.validation.required_keys))
@@ -115,6 +125,8 @@ class TaskConfig(StrictModel):
                 raise ValueError(
                     f"key_types references keys missing from required_keys: {unknown}"
                 )
+        elif not self.validation.test_cases:
+            raise ValueError("regex tasks need validation.test_cases")
         return self
 
     @field_validator("teacher_prompt_template")

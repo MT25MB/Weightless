@@ -316,3 +316,54 @@ def test_json_formatter_rejects_duplicate_keys(json_validator):
         ' "timestamp": "t"}'
     )
     assert json_validator.validate(make_json_row(response)) == "duplicate_key:event"
+
+REGEX_TASK_CONFIG = (
+    Path(__file__).resolve().parents[1] / "configs" / "tasks" / "regex_builder.yaml"
+)
+
+
+@pytest.fixture
+def regex_validator():
+    return fd.RowValidator(load_task_config(REGEX_TASK_CONFIG))
+
+
+def make_regex_row(response: str, test_cases: list | None = None) -> dict:
+    row = {
+        "prompt": "Matches email addresses like alice@example.com",
+        "response": response,
+        "task_id": "regex_builder_v1",
+        "teacher_model": "local-test-teacher",
+    }
+    if test_cases is not None:
+        row["test_cases"] = test_cases
+    return row
+
+
+def test_regex_builder_accepts_valid_pattern(regex_validator):
+    assert regex_validator.task_type == "regex"
+    assert regex_validator.validate(make_regex_row(r"[a-z]+@[a-z]+\.[a-z]+")) is None
+
+
+def test_regex_builder_rejects_invalid_syntax(regex_validator):
+    assert regex_validator.validate(make_regex_row("[unclosed")) == "invalid_regex"
+
+
+def test_regex_builder_rejects_failed_task_assertions(regex_validator):
+    # The task requires the pattern not to match the empty string.
+    assert regex_validator.validate(make_regex_row(".*")) == "test_case_failed:"
+
+
+def test_regex_builder_checks_row_test_cases(regex_validator):
+    row = make_regex_row(
+        r"[a-z]+@[a-z]+\.[a-z]+",
+        [
+            {"input": "alice@example.com", "match": True},
+            {"input": "plain", "match": True},
+        ],
+    )
+    assert regex_validator.validate(row) == "test_case_failed:plain"
+
+
+def test_regex_builder_row_test_cases_must_be_well_formed(regex_validator):
+    row = make_regex_row(r"abc", [{"input": 1, "match": True}])
+    assert regex_validator.validate(row) == "invalid_test_cases"

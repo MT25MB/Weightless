@@ -37,6 +37,7 @@ from scripts.filter_data import RowValidator, filter_rows
 from weightless.perf import current_peak_rss_bytes, percentile
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
+    TaskConfig,
     ValidationRules,
     load_task_config,
 )
@@ -451,7 +452,19 @@ def write_reports(result: EvalResult, json_path: Path, markdown_path: Path) -> N
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Compare a baseline and a student model.")
-    parser.add_argument("--test-data", required=True, type=Path, help="held-out JSONL file")
+    parser.add_argument("--test-data", type=Path, help="held-out JSONL file (single-task mode)")
+    parser.add_argument(
+        "--suite",
+        action="store_true",
+        help="evaluate several tasks and aggregate their results",
+    )
+    parser.add_argument(
+        "--task",
+        action="append",
+        default=[],
+        metavar="CONFIG[=DATA]",
+        help="task config for --suite, optionally with its JSONL, repeatable",
+    )
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
     parser.add_argument("--baseline-model", default="baseline")
     parser.add_argument("--student-model", default="student")
@@ -480,6 +493,145 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+@dataclass
+class TaskScore:
+    """One task's contribution to a multi-task evaluation."""
+
+    task_id: str
+    task_type: str
+    total: int
+    verifier_pass: int
+    exact_match: int
+    structural_match: int
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        data.update(
+            {
+                "verifier_pass_rate": _rate(self.verifier_pass, self.total),
+                "exact_match_rate": _rate(self.exact_match, self.total),
+                "structural_match_rate": _rate(self.structural_match, self.total),
+            }
+        )
+        return data
+
+
+@dataclass
+class SuiteReport:
+    """Aggregated results across several tasks."""
+
+    tasks: list[TaskScore]
+
+    @property
+    def totals(self) -> TaskScore:
+        return TaskScore(
+            task_id="all",
+            task_type="mixed",
+            total=sum(task.total for task in self.tasks),
+            verifier_pass=sum(task.verifier_pass for task in self.tasks),
+            exact_match=sum(task.exact_match for task in self.tasks),
+            structural_match=sum(task.structural_match for task in self.tasks),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "tasks": [task.to_dict() for task in self.tasks],
+            "totals": self.totals.to_dict(),
+        }
+
+    def markdown(self) -> str:
+        lines = [
+            "# Weightless multi-task evaluation",
+            "",
+            "| Task | Type | Rows | Verifier | Exact | Structural |",
+            "| --- | --- | ---: | ---: | ---: | ---: |",
+        ]
+        for task in [*self.tasks, self.totals]:
+            lines.append(
+                f"| {task.task_id} | {task.task_type} | {task.total} | "
+                f"{_rate(task.verifier_pass, task.total):.1%} | "
+                f"{_rate(task.exact_match, task.total):.1%} | "
+                f"{_rate(task.structural_match, task.total):.1%} |"
+            )
+        lines.append("")
+        return "\n".join(lines)
+
+
+def evaluate_task(config: TaskConfig, rows: list[dict], predictor: Predictor) -> TaskScore:
+    """Score one task's rows with a single predictor."""
+    verifier = RowValidator(config, dedupe=False)
+    verifier_pass = exact = structural = 0
+    for row in rows:
+        try:
+            prediction = predictor(row["prompt"])
+        except Exception as exc:  # noqa: BLE001 - a broken predictor must not abort the suite
+            print(f"warning: predictor failed: {exc}", file=sys.stderr)
+            prediction = ""
+        if verifier.validate({**row, "response": prediction}) is None:
+            verifier_pass += 1
+        if normalize_command(prediction) == normalize_command(row["response"]):
+            exact += 1
+        if structural_match(prediction, row["response"]):
+            structural += 1
+    return TaskScore(
+        task_id=config.task_id,
+        task_type=config.task_type,
+        total=len(rows),
+        verifier_pass=verifier_pass,
+        exact_match=exact,
+        structural_match=structural,
+    )
+
+
+def evaluate_suite(entries: list[tuple[TaskConfig, list[dict], Predictor]]) -> SuiteReport:
+    """Aggregate (config, rows, predictor) entries into one report."""
+    return SuiteReport(
+        [evaluate_task(config, rows, predictor) for config, rows, predictor in entries]
+    )
+
+
+MOCK_SUITE_RESPONSES = {
+    "shell": "find . -maxdepth 1 -type f",
+    "json": (
+        '{"event": "login", "user": "alice", "ip": "10.0.0.5", '
+        '"timestamp": "2026-12-05T14:32:00Z"}'
+    ),
+    "regex": r"[a-z]+@[a-z]+\.[a-z]+",
+}
+
+
+def mock_suite_rows(config: TaskConfig, count: int = 3) -> list[dict]:
+    response = MOCK_SUITE_RESPONSES[config.task_type]
+    return [
+        {
+            "prompt": config.seed_prompts[index % len(config.seed_prompts)],
+            "response": response,
+            "task_id": config.task_id,
+            "teacher_model": "mock-teacher",
+        }
+        for index in range(count)
+    ]
+
+
+def mock_suite_predictor(config: TaskConfig) -> Predictor:
+    response = MOCK_SUITE_RESPONSES[config.task_type]
+    return lambda prompt: response
+
+
+def load_eval_rows(path: Path, config: TaskConfig) -> list[dict]:
+    rows, rejected = filter_rows(
+        [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8-sig").splitlines()
+            if line.strip()
+        ],
+        RowValidator(config, dedupe=False),
+    )
+    for row in rejected:
+        print(f"warning: skipped test row: {row.get('reject_reason')}", file=sys.stderr)
+    return rows
+
+
 def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[Candidate]:
     if args.mock:
         return make_mock_candidates()
@@ -502,23 +654,52 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
     return candidates
 
 
+def write_suite_reports(report: SuiteReport, json_path: Path, markdown_path: Path) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    markdown_path.write_text(report.markdown(), encoding="utf-8")
+
+
+def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if not args.task:
+        parser.error("--suite needs at least one --task")
+    entries: list[tuple[TaskConfig, list[dict], Predictor]] = []
+    for spec in args.task:
+        config_part, separator, data_part = spec.partition("=")
+        config = load_task_config(Path(config_part.strip()))
+        if args.mock:
+            rows = mock_suite_rows(config)
+            predictor = mock_suite_predictor(config)
+        else:
+            if not separator or not data_part.strip():
+                parser.error(f"--task needs CONFIG=DATA without --mock: {spec!r}")
+            data_path = Path(data_part.strip())
+            if not data_path.is_file():
+                parser.error(f"test data not found: {data_path}")
+            rows = load_eval_rows(data_path, config)
+            if not rows:
+                parser.error(f"no valid test rows in {data_path}")
+            predictor = make_http_predictor(args.student_model, args.endpoint, args.seed)
+        entries.append((config, rows, predictor))
+
+    report = evaluate_suite(entries)
+    write_suite_reports(report, args.out_json, args.out_md)
+    print(report.markdown())
+    print(f"reports: {args.out_json}, {args.out_md}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if not args.test_data.is_file():
+    if args.suite:
+        return run_suite(args, parser)
+    if args.test_data is None or not args.test_data.is_file():
         parser.error(f"test data not found: {args.test_data}")
 
     config = load_task_config(args.task_config)
-    rows, rejected = filter_rows(
-        [
-            json.loads(line)
-            for line in args.test_data.read_text(encoding="utf-8-sig").splitlines()
-            if line.strip()
-        ],
-        RowValidator(config, dedupe=False),
-    )
-    for row in rejected:
-        print(f"warning: skipped test row: {row.get('reject_reason')}", file=sys.stderr)
+    rows = load_eval_rows(args.test_data, config)
     if not rows:
         print("error: no valid test rows", file=sys.stderr)
         return 1
