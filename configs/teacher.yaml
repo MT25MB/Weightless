@@ -1,10 +1,12 @@
 # Local teacher defaults for scripts/generate_data.py.
 # All paths/values can be overridden by CLI flags; no paid API keys are used.
 
-# Ollama's OpenAI-compatible endpoint. Native Ollama also works, e.g.
-# "http://localhost:11434" (the generator uses /api/chat; /api/generate is
-# still accepted when given explicitly).
-endpoint: "http://localhost:11434/v1"
+# Native Ollama endpoint. The generator posts to /api/chat (an explicit
+# /api/generate is also accepted) and sends num_ctx inside options, which
+# Ollama honors. The OpenAI-compatible /v1 endpoint still works with
+# --endpoint, but Ollama does not apply num_ctx there, so a long default
+# context can be loaded instead of the requested 2048.
+endpoint: "http://localhost:11434"
 
 # Primary teacher: qwen3.8:27b is a dense 27B parameter model released under
 # Apache 2.0. It fits more comfortably than 32B+ models when CPU-offloaded

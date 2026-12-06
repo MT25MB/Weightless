@@ -94,7 +94,7 @@ def test_teacher_config_defaults_and_cli_overrides():
     teacher = load_teacher_config()
     args = argparse.Namespace(endpoint=None, model=None, seed=None)
     defaults = gd.resolve_settings(args, teacher)
-    assert defaults.endpoint == "http://localhost:11434/v1"
+    assert defaults.endpoint == "http://localhost:11434"
     assert defaults.model == "qwen3.8:27b"
     assert defaults.seed == 42
 
@@ -971,12 +971,12 @@ def test_teacher_request_is_bounded_and_non_thinking():
         enable_thinking=teacher.enable_thinking,
     )
 
-    assert url == "http://localhost:11434/v1/chat/completions"
-    assert payload["num_ctx"] == 2048
-    assert payload["max_tokens"] == 128
-    assert payload["top_p"] == pytest.approx(0.8)
-    assert payload["presence_penalty"] == pytest.approx(1.5)
-    assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+    assert url == "http://localhost:11434/api/chat"
+    assert payload["options"]["num_ctx"] == 2048
+    assert payload["options"]["num_predict"] == 128
+    assert payload["options"]["top_p"] == pytest.approx(0.8)
+    assert payload["options"]["presence_penalty"] == pytest.approx(1.5)
+    assert payload["think"] is False
 
 
 def test_dataset_requests_carry_instruct_and_sampling_settings(tmp_path, config):

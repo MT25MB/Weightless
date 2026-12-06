@@ -53,7 +53,7 @@ def test_constrained_tier_memory_ceilings(targets):
 
 def test_teacher_config_defaults_are_local_and_conservative():
     teacher = load_teacher_config()
-    assert teacher.endpoint == "http://localhost:11434/v1"
+    assert teacher.endpoint == "http://localhost:11434"
     assert teacher.model == "qwen3.8:27b"
     assert teacher.num_ctx == 2048
     assert teacher.max_tokens == 128

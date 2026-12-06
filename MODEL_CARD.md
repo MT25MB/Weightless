@@ -46,7 +46,7 @@ All three verifiers check form and a short list of dangerous patterns. None prov
 
 ## Training and distillation setup
 
-- **Teacher:** `qwen3.8:27b` by default, a dense 27B model (Apache 2.0 upstream) served locally by Ollama at `http://localhost:11434/v1`. Any local OpenAI-compatible endpoint or Ollama model can be substituted with `--endpoint` and `--model`.
+- **Teacher:** `qwen3.8:27b` by default, a dense 27B model (Apache 2.0 upstream) served locally by Ollama at `http://localhost:11434`. Any local OpenAI-compatible endpoint or Ollama model can be substituted with `--endpoint` and `--model`.
 - **Teacher sampling:** `num_ctx: 2048`, `temperature: 0.7`, fixed seed, and think-block stripping before validation. Conservative settings keep 32 GB of system RAM usable alongside an 8 GB GPU.
 - **Data generation:** seed prompts from the task config are expanded with variant paraphrases and hard edge cases, sent to the teacher, and saved as JSONL with `task_id`, `teacher_model`, `prompt` and `response`. All three task configs can run in one seeded batch (`--all-tasks`). Rows are flushed and checkpointed as they arrive, so interrupted runs resume.
 - **Filtering:** every row passes the deterministic verifier above. Rejected rows are kept with a reason rather than silently dropped.

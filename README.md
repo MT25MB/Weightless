@@ -81,7 +81,7 @@ ollama pull qwen3.8:27b
 python scripts/run_pipeline.py --work-dir D:\weightless\runs\full --count 500
 ```
 
-`configs/teacher.yaml` defaults to `qwen3.8:27b` at `http://localhost:11434/v1`, with `num_ctx: 2048`, `temperature: 0.7`, a checkpoint sidecar every 25 rows, think-block stripping, and storage directories you can point at a fast SSD. Flags (`--endpoint`, `--model`, `--seed`, `--num-ctx`, `--max-attempts`, `--out`, `--teacher-config`) override it. Add `--dry-run` to print the resolved settings without writing anything. Without `--out`, rows go to `<datasets_dir>/raw/<task_id>.jsonl` with the checkpoint beside them.
+`configs/teacher.yaml` defaults to `qwen3.8:27b` at `http://localhost:11434` (native Ollama, so `num_ctx` is honored), with `num_ctx: 2048`, `temperature: 0.7`, a checkpoint sidecar every 25 rows, think-block stripping, and storage directories you can point at a fast SSD. Flags (`--endpoint`, `--model`, `--seed`, `--num-ctx`, `--max-attempts`, `--out`, `--teacher-config`) override it. Add `--dry-run` to print the resolved settings without writing anything. Without `--out`, rows go to `<datasets_dir>/raw/<task_id>.jsonl` with the checkpoint beside them.
 
 On PowerShell (Windows or `pwsh` on Linux/WSL), `scripts/run_ollama.ps1` wraps the local teacher checks and each workflow stage:
 

@@ -225,7 +225,7 @@ switch ($Action) {
             $pythonArgs += '--mock'
         }
         else {
-            $pythonArgs += @('--endpoint', "$Endpoint/v1", '--model', $Model)
+            $pythonArgs += @('--endpoint', "$Endpoint", '--model', $Model)
         }
         if ($ExtraArgs) {
             $pythonArgs += $ExtraArgs
