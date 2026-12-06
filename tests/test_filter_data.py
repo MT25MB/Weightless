@@ -426,6 +426,31 @@ def test_output_dedupe_is_optional():
     )
 
 
+def test_rejected_row_does_not_poison_output_dedupe():
+    validator = fd.RowValidator(load_task_config(), dedupe_outputs=True)
+
+    assert (
+        validator.validate(
+            make_shell_row(
+                "Find all .log files larger than 100MB modified in the last 7 days",
+                "find . -type f",
+            )
+        )
+        is None
+    )
+    assert (
+        validator.validate(
+            make_shell_row(
+                "Find all .log files larger than 100MB changed in the last 7 days",
+                "grep x .",
+            )
+        )
+        == "near_duplicate_prompt"
+    )
+    # The rejected row must not have reserved its response.
+    assert validator.validate(make_shell_row("Show listening TCP ports", "grep x .")) is None
+
+
 def test_filter_summary_reports_zero_dedup_counts():
     summary = fd.FilterSummary(
         total=2,

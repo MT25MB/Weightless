@@ -147,6 +147,13 @@ def _llama_cli_generate(model_path: Path, prompt: str, max_tokens: int) -> str:
     output = completed.stdout
     if full_prompt in output:
         output = output.split(full_prompt, 1)[1]
+    else:
+        # llama-cli may trim the trailing space or wrap the echoed prompt;
+        # drop those lines so only the answer remains.
+        lines = output.splitlines()
+        while lines and lines[0].strip() and lines[0].strip() in full_prompt:
+            lines.pop(0)
+        output = "\n".join(lines)
     return output
 
 

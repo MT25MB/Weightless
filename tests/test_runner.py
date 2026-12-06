@@ -95,6 +95,21 @@ def test_llama_cli_missing_reports_error(monkeypatch, tmp_path):
         runner.infer("hi", gguf, 8, False, backend="llama_cli")
 
 
+def test_llama_cli_prompt_echo_is_not_returned(monkeypatch, tmp_path):
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"x")
+    monkeypatch.setattr(runner, "find_llama_cli", lambda: "llama-cli")
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command, 0, "Request: hi\nCommand:\nfind . -type f\n", ""
+        )
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+
+    assert runner.infer("hi", gguf, 8, False, backend="llama_cli") == "find . -type f"
+
+
 def test_llama_server_backend_posts_completion(monkeypatch, tmp_path):
     gguf = tmp_path / "model.gguf"
     gguf.write_bytes(b"x")

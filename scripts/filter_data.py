@@ -342,16 +342,16 @@ class RowValidator:
             normalized = normalize_prompt(prompt)
             if normalized in self.seen_normalized:
                 return "duplicate_prompt_normalized"
-            if self.dedupe_outputs:
-                response_key = normalize_prompt(response)
-                if response_key in self.seen_responses:
-                    return "duplicate_response"
-                self.seen_responses.add(response_key)
+            response_key = normalize_prompt(response)
+            if self.dedupe_outputs and response_key in self.seen_responses:
+                return "duplicate_response"
             if self._near_duplicate(normalized):
                 return "near_duplicate_prompt"
 
             self.seen_exact.add(prompt)
             self.seen_normalized.add(normalized)
+            if self.dedupe_outputs:
+                self.seen_responses.add(response_key)
         return None
 
 
