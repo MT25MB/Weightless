@@ -62,3 +62,24 @@ def test_powershell_helper_mock_check_is_offline():
 
     assert completed.returncode == 0, completed.stderr
     assert "mock mode" in completed.stdout.lower()
+
+
+def test_powershell_helper_pipeline_mock(tmp_path):
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    work = tmp_path / "work"
+    reports = tmp_path / "reports"
+    arguments = [
+        "-File", str(PS_SCRIPT), "-Action", "pipeline", "-Mock",
+        "-WorkDir", str(work), "-ReportDir", str(reports), "-Count", "10",
+    ]
+    if os.name == "nt":
+        arguments = ["-ExecutionPolicy", "Bypass", *arguments]
+
+    completed = run_powershell(shell, arguments)
+
+    assert completed.returncode == 0, completed.stderr
+    assert (work / "pipeline_summary.json").is_file()
+    assert list(reports.glob("eval-*.json"))
+    assert list(reports.glob("benchmark-*.json"))

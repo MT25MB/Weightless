@@ -285,6 +285,29 @@ def test_main_latest_requires_reports(tmp_path):
         )
 
 
+def test_latest_smoke_summary_keeps_measured_flags(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "site-summary.json",
+        {
+            "kind": "pipeline-smoke",
+            "status": "smoke",
+            "tiers": [
+                {"tier": "mock-tier", "verifier_pass_rate": 1.0, "measured": False}
+            ],
+        },
+    )
+    assert (
+        ss.classify_report(json.loads(path.read_text(encoding="utf-8"))) == "summary"
+    )
+
+    data = ss.build_site_data(targets=targets, latest_path=path)
+
+    assert data["status"] == "smoke"
+    assert data["tiers"][0]["tier"] == "mock-tier"
+    assert data["tiers"][0]["measured"] is False
+
+
 def test_gitignore_keeps_site_data_but_not_weights():
     ignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
 

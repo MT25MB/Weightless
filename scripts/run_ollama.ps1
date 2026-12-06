@@ -1,12 +1,14 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Check or start local Ollama, then run Weightless generation or evaluation.
+  Run the Weightless local workflow from PowerShell, checking Ollama first.
 
 .DESCRIPTION
-  Works in Windows PowerShell and PowerShell 7 on Linux/WSL. The endpoint
-  check uses Invoke-RestMethod rather than curl, so no bash assumptions are
-  needed. -Mock never contacts the Ollama daemon.
+  Actions: check, serve, generate, filter, train, export, eval, bench and
+  pipeline. Works in Windows PowerShell and PowerShell 7 on Linux/WSL.
+  Endpoint checks use Invoke-RestMethod, not curl, so no bash assumptions are
+  needed. -Mock never contacts the Ollama daemon and maps to each script's
+  offline path (--mock, or --dry-run for train/export).
 
 .EXAMPLE
   ./scripts/run_ollama.ps1 -Action check
@@ -18,14 +20,16 @@
   ./scripts/run_ollama.ps1 -Action generate -Count 50 -Out data/raw/cli_helper.jsonl
 
 .EXAMPLE
-  ./scripts/run_ollama.ps1 -Action eval -TestData runs/full/test.jsonl
+  ./scripts/run_ollama.ps1 -Action filter -Raw data/raw/cli_helper.jsonl
 
 .EXAMPLE
-  ./scripts/run_ollama.ps1 -Action generate -Mock -Out data/raw/mock.jsonl
+  ./scripts/run_ollama.ps1 -Action pipeline -Mock -WorkDir runs/smoke -ReportDir artifacts/benchmarks
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('check', 'serve', 'generate', 'eval')]
+    [ValidateSet(
+        'check', 'serve', 'generate', 'filter', 'train', 'export', 'eval', 'bench', 'pipeline'
+    )]
     [string]$Action = 'check',
     [string]$Model = 'qwen3.8:27b',
     [string]$Endpoint = 'http://localhost:11434',
@@ -33,7 +37,21 @@ param(
     [int]$Count = 20,
     [string]$TaskConfig = 'configs/tasks/cli_helper.yaml',
     [string]$Out = 'data/raw/cli_helper.jsonl',
+    [string]$Raw = 'data/raw/cli_helper.jsonl',
+    [string]$Clean = 'data/clean/cli_helper.jsonl',
+    [string]$Rejected = 'data/rejected/cli_helper.jsonl',
+    [string]$TrainData = 'data/dataset/train.jsonl',
+    [string]$ValData = 'data/dataset/val.jsonl',
+    [string]$OutputDir = 'runs/student',
+    [string]$ArtifactDir = 'artifacts/student-q4_k_m',
+    [string]$ModelPath = '',
     [string]$TestData = '',
+    [string]$QuantType = 'q4_k_m',
+    [string]$BaseModel = '',
+    [string]$WorkDir = '',
+    [string]$ReportDir = '',
+    [switch]$Execute,
+    [switch]$Smoke,
     [switch]$Mock,
     [switch]$StartService,
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -148,6 +166,62 @@ switch ($Action) {
         Invoke-Python $pythonArgs
         exit 0
     }
+    'filter' {
+        $pythonArgs = @(
+            'scripts/filter_data.py',
+            '--in', $Raw,
+            '--out', $Clean,
+            '--rejected', $Rejected,
+            '--task-config', $TaskConfig
+        )
+        if ($ExtraArgs) {
+            $pythonArgs += $ExtraArgs
+        }
+        Invoke-Python $pythonArgs
+        exit 0
+    }
+    'train' {
+        $pythonArgs = @(
+            'scripts/train_student.py',
+            '--train-data', $TrainData,
+            '--val-data', $ValData,
+            '--output-dir', $OutputDir,
+            '--task-config', $TaskConfig
+        )
+        if ($BaseModel) {
+            $pythonArgs += @('--base-model', $BaseModel)
+        }
+        if ($Mock) {
+            $pythonArgs += '--dry-run'
+        }
+        if ($ExtraArgs) {
+            $pythonArgs += $ExtraArgs
+        }
+        Invoke-Python $pythonArgs
+        exit 0
+    }
+    'export' {
+        $pythonArgs = @(
+            'scripts/export_quant.py',
+            '--checkpoint', $OutputDir,
+            '--out-dir', $ArtifactDir,
+            '--quant-type', $QuantType
+        )
+        if ($BaseModel) {
+            $pythonArgs += @('--base-model', $BaseModel)
+        }
+        if ($Mock) {
+            $pythonArgs += '--dry-run'
+        }
+        elseif ($Execute) {
+            $pythonArgs += '--execute'
+        }
+        if ($ExtraArgs) {
+            $pythonArgs += $ExtraArgs
+        }
+        Invoke-Python $pythonArgs
+        exit 0
+    }
     'eval' {
         if (-not $Mock) {
             Start-OllamaIfNeeded
@@ -164,6 +238,59 @@ switch ($Action) {
         }
         else {
             $pythonArgs += @('--endpoint', $Endpoint, '--student-model', $Model)
+        }
+        if ($ExtraArgs) {
+            $pythonArgs += $ExtraArgs
+        }
+        Invoke-Python $pythonArgs
+        exit 0
+    }
+    'bench' {
+        if (-not $ModelPath) {
+            throw '-ModelPath is required for bench'
+        }
+        if (-not $TestData) {
+            throw '-TestData is required for bench'
+        }
+        $pythonArgs = @(
+            'scripts/bench_targets.py',
+            '--model-path', $ModelPath,
+            '--test-data', $TestData,
+            '--task-config', $TaskConfig
+        )
+        if ($Mock) {
+            $pythonArgs += '--mock'
+        }
+        else {
+            $pythonArgs += @('--endpoint', $Endpoint)
+        }
+        if ($ExtraArgs) {
+            $pythonArgs += $ExtraArgs
+        }
+        Invoke-Python $pythonArgs
+        exit 0
+    }
+    'pipeline' {
+        if (-not $Mock -and -not $Smoke) {
+            Start-OllamaIfNeeded
+        }
+        $pythonArgs = @(
+            'scripts/run_pipeline.py',
+            '--count', "$Count",
+            '--task-config', $TaskConfig,
+            '--quant-type', $QuantType
+        )
+        if ($WorkDir) {
+            $pythonArgs += @('--work-dir', $WorkDir)
+        }
+        if ($Mock) {
+            $pythonArgs += '--mock'
+        }
+        if ($Smoke) {
+            $pythonArgs += '--smoke'
+        }
+        if ($ReportDir) {
+            $pythonArgs += @('--report-dir', $ReportDir)
         }
         if ($ExtraArgs) {
             $pythonArgs += $ExtraArgs

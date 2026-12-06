@@ -231,6 +231,8 @@ def sample_sections(targets: TargetsConfig | None = None) -> dict:
 
 def classify_report(payload: dict) -> str:
     """Name the report family from its top-level keys."""
+    if payload.get("kind") == "pipeline-smoke" or payload.get("status") == "smoke":
+        return "summary"
     if "tiers" in payload or "artifacts" in payload:
         return "benchmark"
     if "candidates" in payload or "baseline" in payload or "tasks" in payload:
@@ -269,6 +271,8 @@ def build_site_data(
     summary_path: Path | None = None,
     latest_path: Path | None = None,
 ) -> dict:
+    sections = sample_sections(targets)
+    smoke = False
     if latest_path is not None:
         payload = load_json(latest_path)
         kind = classify_report(payload)
@@ -276,17 +280,20 @@ def build_site_data(
             benchmark_path = latest_path
         elif kind == "eval" and eval_path is None:
             eval_path = latest_path
-    sources = [
-        str(path)
-        for path in (benchmark_path, eval_path, summary_path)
-        if path is not None
-    ]
-    sections = sample_sections(targets)
-    smoke = False
+        elif kind == "summary":
+            merge_pipeline_summary(sections, payload)
+            smoke = payload.get("status") == "smoke"
+    sources = list(
+        dict.fromkeys(
+            str(path)
+            for path in (benchmark_path, eval_path, summary_path, latest_path)
+            if path is not None
+        )
+    )
     if summary_path is not None:
         summary_payload = load_json(summary_path)
         merge_pipeline_summary(sections, summary_payload)
-        smoke = summary_payload.get("status") == "smoke"
+        smoke = summary_payload.get("status") == "smoke" or smoke
     if benchmark_path is not None:
         benchmark = normalize_benchmark(load_json(benchmark_path))
         if benchmark["tiers"]:

@@ -126,3 +126,21 @@ def test_smoke_refuses_a_dirty_work_dir(tmp_path, capsys):
 
     assert code == 1
     assert "needs a clean work dir" in capsys.readouterr().err
+
+
+def test_report_dir_receives_timestamped_reports(tmp_path):
+    work = tmp_path / "pipeline"
+    reports = tmp_path / "benchmarks"
+
+    code = rp.main(
+        ["--work-dir", str(work), "--count", "10", "--mock",
+         "--report-dir", str(reports)]
+    )
+
+    assert code == 0
+    assert list(reports.glob("eval-*.json"))
+    assert list(reports.glob("eval-*.md"))
+    assert list(reports.glob("benchmark-*.json"))
+    assert list(reports.glob("benchmark-*.md"))
+    summary = json.loads((work / "pipeline_summary.json").read_text(encoding="utf-8"))
+    assert summary["report_dir"] == str(reports)

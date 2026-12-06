@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,6 +97,17 @@ def write_jsonl(path: Path, rows: list[dict]) -> int:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     return len(rows)
+
+
+def copy_report_pair(
+    json_source: Path, md_source: Path, directory: Path, prefix: str
+) -> tuple[Path, Path]:
+    """Copy a JSON/Markdown report pair under timestamped names."""
+    json_target, md_target = em.timestamped_report_paths(directory, prefix)
+    directory.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(json_source, json_target)
+    shutil.copy2(md_source, md_target)
+    return json_target, md_target
 
 
 def split_rows(rows: list[dict], seed: int) -> tuple[list[dict], list[dict], list[dict]]:
@@ -324,6 +336,8 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         student_model=str(paths.checkpoint),
     )
     em.write_reports(evaluation, paths.eval_json, paths.eval_md)
+    if args.report_dir is not None:
+        copy_report_pair(paths.eval_json, paths.eval_md, args.report_dir, "eval")
     baseline_metrics = evaluation.baseline.to_dict()
     student_metrics = evaluation.student.to_dict()
     log_stage(
@@ -378,6 +392,8 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         for name, tier in targets.tiers.items()
     ]
     bt.write_reports(results, paths.artifact_dir, paths.bench_json, paths.bench_md)
+    if args.report_dir is not None:
+        copy_report_pair(paths.bench_json, paths.bench_md, args.report_dir, "benchmark")
     log_stage(
         7,
         "benchmark",
@@ -396,7 +412,12 @@ def run_pipeline(args: argparse.Namespace) -> dict:
             json.dumps(site_summary, indent=2) + "\n", encoding="utf-8"
         )
         summary["site_summary"] = str(paths.site_summary)
+        if args.report_dir is not None:
+            json_target, _ = em.timestamped_report_paths(args.report_dir, "site-summary")
+            args.report_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(paths.site_summary, json_target)
 
+    summary["report_dir"] = str(args.report_dir) if args.report_dir else None
     paths.summary.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"pipeline complete: {paths.summary}")
     if args.smoke:
@@ -412,6 +433,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-model", default="local-base", help="base/baseline model name")
     parser.add_argument("--quant-type", default="q4_k_m", choices=sorted(eq.QUANT_COMMANDS))
     parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
+    parser.add_argument(
+        "--report-dir",
+        type=Path,
+        help="also copy eval/benchmark reports here with timestamped names",
+    )
     parser.add_argument("--mock", action="store_true", help="all stages offline and deterministic")
     parser.add_argument(
         "--smoke",
