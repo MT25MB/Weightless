@@ -26,17 +26,17 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts import bench_targets as bt  # noqa: E402
-from scripts import eval_model as em  # noqa: E402
-from scripts import export_quant as eq  # noqa: E402
-from scripts import generate_data as gd  # noqa: E402
-from scripts import train_student as ts  # noqa: E402
-from scripts.filter_data import RowValidator, filter_jsonl  # noqa: E402
-from weightless.task_schema import (  # noqa: E402
+from scripts import bench_targets as bt
+from scripts import eval_model as em
+from scripts import export_quant as eq
+from scripts import generate_data as gd
+from scripts import train_student as ts
+from scripts.filter_data import RowValidator, filter_jsonl
+from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
-    load_task_config,
     load_targets_config,
+    load_task_config,
     load_teacher_config,
 )
 

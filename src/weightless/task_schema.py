@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -20,6 +21,18 @@ DEFAULT_STUDENT_CONFIG_PATH = REPO_ROOT / "configs" / "student.yaml"
 
 class ConfigError(ValueError):
     """Raised when a config file is missing, malformed, or fails validation."""
+
+
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def is_local_endpoint(endpoint: str) -> bool:
+    """True only for loopback hosts, checked by parsed hostname (not substring)."""
+    try:
+        hostname = urlparse(endpoint).hostname
+    except ValueError:
+        return False
+    return hostname is not None and hostname.casefold() in LOOPBACK_HOSTS
 
 
 def _read_mapping(path: str | Path) -> dict:
@@ -181,7 +194,7 @@ class TargetsDefaults(StrictModel):
     @classmethod
     def _local_only(cls, value: list[str]) -> list[str]:
         for endpoint in value:
-            if "localhost" not in endpoint and "127.0.0.1" not in endpoint:
+            if not is_local_endpoint(endpoint):
                 raise ValueError(f"non-local endpoint violates local-first policy: {endpoint}")
         return value
 
@@ -222,7 +235,7 @@ class TeacherConfig(StrictModel):
     @field_validator("endpoint")
     @classmethod
     def _local_only(cls, value: str) -> str:
-        if "localhost" not in value and "127.0.0.1" not in value:
+        if not is_local_endpoint(value):
             raise ValueError("non-local teacher endpoint violates local-first policy")
         return value
 

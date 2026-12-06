@@ -20,9 +20,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "src"
@@ -30,8 +30,8 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import normalize_prompt  # noqa: E402
-from weightless.task_schema import (  # noqa: E402
+from scripts.filter_data import normalize_prompt
+from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
     TaskConfig,
@@ -184,7 +184,7 @@ def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT
         raw_retry = exc.headers.get("Retry-After") if exc.headers else None
         if raw_retry:
             try:
-                retry_after = float(raw_retry)
+                retry_after = max(0.0, float(raw_retry))
             except ValueError:
                 pass
         if exc.code in RETRYABLE_STATUS:
@@ -278,7 +278,7 @@ def generate_response(
             if not response:
                 raise GenerationError("empty completion")
             return response
-        except Exception as exc:  # transient network/parse/format failures
+        except Exception as exc:  # noqa: BLE001 - retry any transient failure
             last_error = exc
             if attempt < max_attempts:
                 if isinstance(exc, RateLimitError) and exc.retry_after is not None:

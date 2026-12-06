@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "weightless"
 version = "0.0.1"
 description = "Zero-cost local-first distillation pipeline and portable inference harness"
-readme = "AGENTS.md"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "PyYAML>=6.0",

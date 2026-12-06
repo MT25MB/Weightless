@@ -10,10 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from runtime import runner
 from scripts import export_quant as eq
 from scripts import generate_data as gd
 from scripts import train_student as ts
-from runtime import runner
 from weightless.task_schema import load_task_config
 
 
@@ -239,3 +239,16 @@ def test_runner_hf_adapter_inference_with_stubs(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(runner, "resolve_device", lambda _: "cpu")
     assert runner.infer("show processes", adapter, 16, False, "base-model") == "ps aux"
+
+def test_negative_retry_after_is_clamped(monkeypatch):
+    headers = {"Retry-After": "-5"}
+
+    def failing_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 429, "too many requests", headers, io.BytesIO()
+        )
+
+    monkeypatch.setattr(gd.urllib.request, "urlopen", failing_urlopen)
+    with pytest.raises(gd.RateLimitError) as excinfo:
+        gd.request_completion("http://localhost:11434/v1/chat/completions", {}, timeout=1)
+    assert excinfo.value.retry_after == 0.0

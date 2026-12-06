@@ -382,3 +382,44 @@ def test_write_reports_json_includes_system_and_budgets(tmp_path, config, target
     tier = payload["tiers"][0]
     assert "cold_latency_ms" in tier and "mean_latency_ms" in tier
     assert tier["budgets"]["ram_gb"] == 2
+
+def test_benchmark_tier_handles_empty_rows(config, targets):
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        [],
+        lambda prompt: "find .",
+        artifact_bytes=0,
+        peak_rss_bytes=0,
+        measurements=([], []),
+    )
+    assert result.test_rows == 0
+    assert result.verifier_pass_rate == 0.0
+    assert result.exact_match_rate == 0.0
+    assert result.passed is False
+
+
+def test_measure_latency_survives_predictor_failure():
+    def broken(prompt):
+        raise RuntimeError("model server down")
+
+    predictions, latencies = bt.measure_latency(broken, ["a"], clock=lambda: 0.0)
+
+    assert predictions == [""]
+    assert len(latencies) == 1
+
+
+def test_compare_artifacts_rejects_empty_rows(tmp_path, config, targets):
+    artifact = tmp_path / "student"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x")
+
+    with pytest.raises(ValueError, match="no test rows"):
+        bt.compare_artifacts(
+            [("student", artifact)],
+            targets.tiers,
+            config,
+            [],
+            lambda name, path: (lambda prompt: gd.deterministic_mock_response(prompt)),
+        )

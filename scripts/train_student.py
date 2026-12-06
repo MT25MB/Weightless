@@ -18,9 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "src"
@@ -28,8 +28,8 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import RowValidator  # noqa: E402
-from weightless.task_schema import (  # noqa: E402
+from scripts.filter_data import RowValidator
+from weightless.task_schema import (
     DEFAULT_STUDENT_CONFIG_PATH,
     DEFAULT_TASK_CONFIG_PATH,
     StudentEntry,
@@ -131,6 +131,25 @@ def resolve_student(
     return entry.model_id, entry
 
 
+def build_example(
+    prompt_ids: list[int], target_ids: list[int], eos_id: int | None, max_seq_len: int
+) -> dict:
+    """Prompt-masked training example.
+
+    Truncation keeps the target tokens: a long prompt loses its head, never the
+    answer, so labels are never all -100 (which would give a NaN loss).
+    """
+    tail = target_ids + ([eos_id] if eos_id is not None else [])
+    if len(tail) >= max_seq_len:
+        ids = tail[:max_seq_len]
+        return {"input_ids": ids, "labels": list(ids)}
+    keep_prompt = prompt_ids[-(max_seq_len - len(tail)):]
+    return {
+        "input_ids": keep_prompt + tail,
+        "labels": [-100] * len(keep_prompt) + tail,
+    }
+
+
 def load_splits(
     train_path: Path, val_path: Path, validator: RowValidator
 ) -> tuple[list[dict], list[dict], list[str]]:
@@ -211,7 +230,12 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
     try:
         import torch
         from peft import LoraConfig, get_peft_model
-        from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
+        from transformers import (
+            AutoModelForCausalLM,
+            AutoTokenizer,
+            Trainer,
+            TrainingArguments,
+        )
     except ImportError as exc:
         raise TrainingBackendError(
             "real training needs: pip install torch transformers peft accelerate "
@@ -226,13 +250,10 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
                 prompt = f"Request: {row['prompt']}\nCommand: "
                 prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
                 target_ids = tokenizer(row["response"], add_special_tokens=False)["input_ids"]
-                eos = tokenizer.eos_token_id
-                tail = target_ids + ([eos] if eos is not None else [])
                 self.examples.append(
-                    {
-                        "input_ids": (prompt_ids + tail)[: plan.max_seq_len],
-                        "labels": ([-100] * len(prompt_ids) + tail)[: plan.max_seq_len],
-                    }
+                    build_example(
+                        prompt_ids, target_ids, tokenizer.eos_token_id, plan.max_seq_len
+                    )
                 )
 
         def __len__(self) -> int:
@@ -279,7 +300,8 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
         tokenizer.pad_token = tokenizer.eos_token
     model = AutoModelForCausalLM.from_pretrained(plan.base_model)
     if device == "cuda":
-        model.to("cuda")
+        # transformers types from_pretrained as an opaque wrapper; .to is nn.Module.to.
+        model.to("cuda")  # type: ignore[arg-type]
     model = get_peft_model(
         model,
         LoraConfig(

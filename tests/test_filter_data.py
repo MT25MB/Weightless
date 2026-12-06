@@ -11,8 +11,8 @@ from pydantic import ValidationError
 from scripts import filter_data as fd
 from weightless.task_schema import (
     ValidationRules,
-    load_task_config,
     load_targets_config,
+    load_task_config,
 )
 
 
@@ -300,3 +300,19 @@ def test_json_task_schema_requires_keys_and_matching_types():
     base["validation"]["key_types"] = {"event": "tuple"}
     with pytest.raises(ValidationError, match="unsupported key types"):
         TaskConfig.model_validate(base)
+
+def test_json_formatter_rejects_non_standard_constants(json_validator):
+    for response in (
+        '{"event": NaN, "user": "a", "ip": "1", "timestamp": "t"}',
+        '{"event": Infinity, "user": "a", "ip": "1", "timestamp": "t"}',
+        '{"event": -Infinity, "user": "a", "ip": "1", "timestamp": "t"}',
+    ):
+        assert json_validator.validate(make_json_row(response)) == "invalid_json"
+
+
+def test_json_formatter_rejects_duplicate_keys(json_validator):
+    response = (
+        '{"event": "login", "event": "logout", "user": "a", "ip": "1",'
+        ' "timestamp": "t"}'
+    )
+    assert json_validator.validate(make_json_row(response)) == "duplicate_key:event"

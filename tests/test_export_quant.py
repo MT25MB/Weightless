@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -76,3 +77,22 @@ def test_main_reports_export_error_cleanly(tmp_path, capsys):
     assert code == 1
     assert "checkpoint has no files" in captured.err
     assert "Traceback" not in captured.err
+
+def test_merged_export_falls_back_to_packaged_file(tmp_path, monkeypatch):
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text("{}", encoding="utf-8")
+
+    def fake_merge(checkpoint, base, merged):
+        merged.mkdir(parents=True, exist_ok=True)
+        (merged / "tokenizer.json").write_text("{}", encoding="utf-8")
+        return merged
+
+    monkeypatch.setattr(eq, "merge_adapter", fake_merge)
+
+    manifest = eq.export_artifact(
+        adapter, tmp_path / "out", "none", base_model="base", merge=True
+    )
+
+    assert Path(manifest["artifact"]).is_file()
+    assert manifest["artifact"].endswith("tokenizer.json")

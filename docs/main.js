@@ -55,12 +55,17 @@
     button.className = 'copy-button';
     button.textContent = 'Copy';
     button.addEventListener('click', function () {
-      navigator.clipboard.writeText(code.textContent.trim()).then(function () {
-        button.textContent = 'Copied';
-        window.setTimeout(function () {
-          button.textContent = 'Copy';
-        }, 1500);
-      });
+      navigator.clipboard
+        .writeText(code.textContent.trim())
+        .then(function () {
+          button.textContent = 'Copied';
+          window.setTimeout(function () {
+            button.textContent = 'Copy';
+          }, 1500);
+        })
+        .catch(function () {
+          button.textContent = 'Copy failed';
+        });
     });
     block.appendChild(button);
   });

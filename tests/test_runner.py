@@ -54,3 +54,10 @@ def test_local_generate_error_is_actionable(monkeypatch, tmp_path):
     monkeypatch.setattr(builtins, "__import__", broken_import)
     with pytest.raises(runner.RunnerError, match="--mock"):
         runner.local_generate("prompt", tmp_path, 8)
+
+def test_non_gguf_model_file_is_rejected_clearly(tmp_path):
+    weights = tmp_path / "model.safetensors"
+    weights.write_bytes(b"x")
+    with pytest.raises(runner.RunnerError, match="unsupported model file") as excinfo:
+        runner.infer("anything", weights, 8, mock=False, device="cpu")
+    assert ".gguf" in str(excinfo.value)

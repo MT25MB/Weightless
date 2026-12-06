@@ -69,7 +69,7 @@ def test_evaluate_rows_with_stub_predictors(config, rows, stub_predictors):
 
 
 def test_unverifiable_prediction_is_counted_as_failure(config, rows):
-    unsafe = lambda prompt: "rm -rf /tmp"  # noqa: E731
+    unsafe = lambda prompt: "rm -rf /tmp"
     result = em.evaluate_rows(rows, config, unsafe, unsafe, "bad", "bad")
     assert result.student.verifier_pass == 0
     assert result.student.exact_match == 0
@@ -184,8 +184,8 @@ def test_infer_model_traits():
 
 
 def test_evaluate_candidates_table(config, rows):
-    good = lambda prompt: dict(zip([r["prompt"] for r in rows], [r["response"] for r in rows]))[prompt]  # noqa: E731
-    unsafe = lambda prompt: "rm -rf /tmp/build"  # noqa: E731
+    good = lambda prompt: dict(zip([r["prompt"] for r in rows], [r["response"] for r in rows]))[prompt]
+    unsafe = lambda prompt: "rm -rf /tmp/build"
     candidates = [
         em.Candidate("student-0.5B-f16", good, "0.5B-1.5B", "f16"),
         em.Candidate("student-0.5B-q4_k_m", lambda prompt: "find .", "0.5B-1.5B", "q4_k_m"),

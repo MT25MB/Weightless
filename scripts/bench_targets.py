@@ -18,9 +18,9 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "src"
@@ -28,11 +28,11 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts import eval_model as em  # noqa: E402
-from scripts.export_quant import artifact_size, human_size  # noqa: E402
-from scripts.filter_data import RowValidator, filter_rows  # noqa: E402
-from weightless.perf import current_peak_rss_bytes, percentile  # noqa: E402
-from weightless.task_schema import (  # noqa: E402
+from scripts import eval_model as em
+from scripts.export_quant import artifact_size, human_size
+from scripts.filter_data import RowValidator, filter_rows
+from weightless.perf import current_peak_rss_bytes, percentile
+from weightless.task_schema import (
     DEFAULT_TARGETS_CONFIG_PATH,
     DEFAULT_TASK_CONFIG_PATH,
     HardwareTier,
@@ -150,13 +150,22 @@ def detect_system_info(
 
 
 def measure_latency(predict: Predictor, prompts: list[str], clock: Clock) -> tuple[list[str], list[float]]:
-    """Run each prompt once, returning predictions and latencies in milliseconds."""
+    """Run each prompt once, returning predictions and latencies in milliseconds.
+
+    A failing predictor scores as an empty output instead of aborting the run,
+    matching how eval_model treats a broken candidate.
+    """
     predictions: list[str] = []
     latencies: list[float] = []
     for prompt in prompts:
         start = clock()
-        predictions.append(predict(prompt))
+        try:
+            output = predict(prompt)
+        except Exception as exc:  # noqa: BLE001 - one bad call must not kill the benchmark
+            print(f"warning: predictor failed: {exc}", file=sys.stderr)
+            output = ""
         latencies.append(max(0.0, (clock() - start) * 1000))
+        predictions.append(output)
     return predictions, latencies
 
 
@@ -175,6 +184,10 @@ def measure_cold_and_warm(
     cold_ms = max(0.0, (clock() - start) * 1000)
     predictions, latencies = measure_latency(predict, prompts, clock)
     return cold_ms, predictions, latencies
+
+
+def _rate(count: int, total: int) -> float:
+    return count / total if total else 0.0
 
 
 def _tokens_per_second(predictions: list[str], latencies_ms: list[float]) -> float:
@@ -259,8 +272,8 @@ def benchmark_tier(
 
     thresholds = tier.benchmark_thresholds
     envelope = tier.memory_envelope
-    verifier_rate = passed_verifier / total
-    exact_rate = exact / total
+    verifier_rate = _rate(passed_verifier, total)
+    exact_rate = _rate(exact, total)
     gates = {
         "artifact_within_storage": artifact_bytes <= envelope.storage_gb * 1024**3,
         "peak_rss_within_ram": peak_rss_bytes <= envelope.ram_gb * 1024**3,
@@ -444,6 +457,8 @@ def compare_artifacts(
     clock: Clock = time.perf_counter,
 ) -> list[ArtifactComparison]:
     """Benchmark each artifact across every tier and summarize it in one row."""
+    if not rows:
+        raise ValueError("no test rows to benchmark")
     rss_fn = rss_fn or current_peak_rss_bytes
     comparisons: list[ArtifactComparison] = []
     for name, path in artifacts:
@@ -503,9 +518,11 @@ def render_comparison_markdown(
         )
         lines.extend(
             [
-                f"- System: {cores} logical cores, "
-                f"{system.available_ram_human or 'unknown RAM'}, "
-                f"backend {system.runtime_backend}",
+                (
+                    f"- System: {cores} logical cores, "
+                    f"{system.available_ram_human or 'unknown RAM'}, "
+                    f"backend {system.runtime_backend}"
+                ),
             ]
         )
     lines.extend(
@@ -619,9 +636,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"tiers: {', '.join(targets.tiers)}")
             return 0
         if args.mock:
-            predictor_factory = lambda name, path: make_mock_artifact_predictor(name)  # noqa: E731
+            predictor_factory = lambda name, path: make_mock_artifact_predictor(name)
         else:
-            predictor_factory = lambda name, path: em.make_http_predictor(  # noqa: E731
+            predictor_factory = lambda name, path: em.make_http_predictor(
                 str(path), args.endpoint
             )
         comparisons = compare_artifacts(

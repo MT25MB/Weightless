@@ -165,7 +165,12 @@ def export_artifact(
             shutil.copy2(item, target)
             packaged.append(target)
         weights = [p for p in packaged if p.suffix in {".safetensors", ".bin"}]
-        primary = weights[0] if weights else out_dir / "config.json"
+        if weights:
+            primary = weights[0]
+        elif packaged:
+            primary = packaged[0]
+        else:
+            raise ExportError(f"merged model produced no files in {merged_dir}")
     else:
         for item in files:
             relative = item.relative_to(checkpoint) if checkpoint.is_dir() else item.name
@@ -294,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         "quant_type": args.quant_type,
         "quantization_command": command,
         "out_dir": str(args.out_dir),
-        "would_write": False if args.dry_run else True,
+        "would_write": not args.dry_run,
     }
     if args.dry_run:
         print("[dry-run] no files written")

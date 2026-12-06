@@ -33,7 +33,7 @@ class SiteParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
-        if "id" in values and values["id"]:
+        if values.get("id"):
             self.ids.add(values["id"])
         if tag == "html":
             self.lang = values.get("lang")
@@ -101,7 +101,7 @@ def test_local_asset_links_exist(parser):
         ref for ref in parser.anchor_hrefs + parser.asset_refs if not ref.startswith("#")
     ]
     for ref in local_refs:
-        if ref.startswith("http://") or ref.startswith("https://"):
+        if ref.startswith(("http://", "https://")):
             assert ref.startswith(REPO_URL), f"unexpected external link: {ref}"
             continue
         assert (SITE_DIR / ref).is_file(), f"missing local asset: {ref}"
@@ -191,3 +191,9 @@ def test_inline_diagrams_are_accessible_and_self_contained(parser):
         label = svg.get("aria-labelledby")
         assert label and label in parser.ids, "each SVG needs a resolvable title"
     assert parser.image_refs == [], "diagrams must not reference external images"
+
+def test_clipboard_failure_is_handled_in_main_js():
+    """Static check: there is no JS test runner, so assert the handler exists."""
+    source = (SITE_DIR / "main.js").read_text(encoding="utf-8")
+    assert "writeText" in source
+    assert ".catch(" in source

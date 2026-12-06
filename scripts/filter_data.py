@@ -15,16 +15,17 @@ import json
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import TypeVar
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from weightless.task_schema import (  # noqa: E402
+from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     TaskConfig,
     ValidationRules,
@@ -33,6 +34,7 @@ from weightless.task_schema import (  # noqa: E402
 
 REQUIRED_FIELDS = ("prompt", "response", "task_id", "teacher_model")
 FENCE_MARKERS = ("```", "~~~")
+RowT = TypeVar("RowT")
 
 
 def normalize_prompt(prompt: str) -> str:
@@ -96,6 +98,27 @@ class ShellCommandChecker:
         return None
 
 
+class _DuplicateKey(ValueError):
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+def _reject_constant(value: str) -> None:
+    """Strict JSON has no NaN or Infinity."""
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    """Reject duplicate object keys instead of silently keeping the last one."""
+    result: dict = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateKey(key)
+        result[key] = value
+    return result
+
+
 class JsonOutputChecker:
     """One-line JSON object with required keys, value types, and a strict schema."""
 
@@ -109,8 +132,14 @@ class JsonOutputChecker:
         if reason is not None:
             return reason
         try:
-            payload = json.loads(response)
-        except json.JSONDecodeError:
+            payload = json.loads(
+                response,
+                parse_constant=_reject_constant,
+                object_pairs_hook=_unique_object,
+            )
+        except _DuplicateKey as exc:
+            return f"duplicate_key:{exc.key}"
+        except (json.JSONDecodeError, ValueError):
             return "invalid_json"
         if not isinstance(payload, dict):
             return "json_not_object"
@@ -129,7 +158,11 @@ class JsonOutputChecker:
         return None
 
 
-CHECKERS = {"shell": ShellCommandChecker, "json": JsonOutputChecker}
+ResponseChecker = ShellCommandChecker | JsonOutputChecker
+CHECKERS: dict[str, type[ShellCommandChecker | JsonOutputChecker]] = {
+    "shell": ShellCommandChecker,
+    "json": JsonOutputChecker,
+}
 
 
 class RowValidator:
@@ -144,7 +177,7 @@ class RowValidator:
         self.task_id = config.task_id
         self.task_type = config.task_type
         self.dedupe = dedupe
-        self.checker = CHECKERS[self.task_type](self.rules)
+        self.checker: ResponseChecker = CHECKERS[self.task_type](self.rules)
         self.seen_exact: set[str] = set()
         self.seen_normalized: set[str] = set()
 
@@ -195,8 +228,10 @@ class FilterSummary:
 
     def summary_text(self) -> str:
         lines = [
-            f"rows={self.total} passed={self.passed} rejected={self.rejected} "
-            f"pass_rate={self.pass_rate:.1%}",
+            (
+                f"rows={self.total} passed={self.passed} rejected={self.rejected} "
+                f"pass_rate={self.pass_rate:.1%}"
+            ),
             f"status: {'PASS' if self.rejected == 0 else 'FAIL'}",
         ]
         if self.reasons:
@@ -206,10 +241,10 @@ class FilterSummary:
 
 
 def filter_rows(
-    rows: Iterable[object], validator: RowValidator
-) -> tuple[list[object], list[dict]]:
+    rows: Iterable[RowT], validator: RowValidator
+) -> tuple[list[RowT], list[dict]]:
     """Filter in-memory rows; returns (accepted, rejected-with-reason)."""
-    accepted: list[object] = []
+    accepted: list[RowT] = []
     rejected: list[dict] = []
     for row in rows:
         reason = validator.validate(row)
@@ -253,9 +288,11 @@ def filter_jsonl(
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
-            reason = "invalid_json"
-            rejected.append({"line": line_number, "raw": line, "reject_reason": reason})
-            reasons[reason] += 1
+            invalid_reason = "invalid_json"
+            rejected.append(
+                {"line": line_number, "raw": line, "reject_reason": invalid_reason}
+            )
+            reasons[invalid_reason] += 1
             continue
 
         reason = validator.validate(row)

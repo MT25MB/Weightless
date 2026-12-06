@@ -21,9 +21,9 @@ import shlex
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "src"
@@ -31,11 +31,11 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts import generate_data as gd  # noqa: E402
-from scripts.export_quant import human_size  # noqa: E402
-from scripts.filter_data import RowValidator, filter_rows  # noqa: E402
-from weightless.perf import current_peak_rss_bytes, percentile  # noqa: E402
-from weightless.task_schema import (  # noqa: E402
+from scripts import generate_data as gd
+from scripts.export_quant import human_size
+from scripts.filter_data import RowValidator, filter_rows
+from weightless.perf import current_peak_rss_bytes, percentile
+from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     ValidationRules,
     load_task_config,
@@ -180,7 +180,7 @@ def timed_call(predict: Predictor, prompt: str) -> tuple[str, float]:
     start = time.perf_counter()
     try:
         output = predict(prompt)
-    except Exception as exc:  # a broken candidate scores as an invalid output
+    except Exception as exc:  # noqa: BLE001 - a broken candidate must not abort the report
         print(f"warning: candidate predictor failed: {exc}", file=sys.stderr)
         output = ""
     return output, (time.perf_counter() - start) * 1000
@@ -361,8 +361,10 @@ class EvalResult:
             f"- Task: `{self.task_id}`",
             f"- Held-out test rows: {self.test_rows}",
             "",
-            f"| Metric | Baseline (`{self.baseline.model}`) | "
-            f"Student (`{self.student.model}`) | Delta (pp) |",
+            (
+                f"| Metric | Baseline (`{self.baseline.model}`) | "
+                f"Student (`{self.student.model}`) | Delta (pp) |"
+            ),
             "| --- | ---: | ---: | ---: |",
         ]
         for label, key in (
@@ -379,8 +381,10 @@ class EvalResult:
         lines.extend(
             [
                 "",
-                "Structural match ignores flag/argument order but requires the same "
-                "pipeline stages and command token.",
+                (
+                    "Structural match ignores flag/argument order but requires the same "
+                    "pipeline stages and command token."
+                ),
                 "",
             ]
         )
@@ -412,7 +416,7 @@ def evaluate_rows(
         ):
             try:
                 prediction = predictor(row["prompt"])
-            except Exception as exc:  # a broken predictor scores as an invalid output
+            except Exception as exc:  # noqa: BLE001 - a broken predictor must not abort the report
                 print(f"warning: {name} predictor failed: {exc}", file=sys.stderr)
                 prediction = ""
             example[name] = prediction

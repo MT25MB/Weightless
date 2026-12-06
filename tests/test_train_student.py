@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -71,7 +72,7 @@ def test_duplicate_prompt_across_splits_is_reported(tmp_path):
 def test_run_training_uses_injected_backend(tmp_path):
     plan = ts.TrainingPlan("base", tmp_path / "out", 1, 42, 2, 1, "cli_helper_v1")
     calls = []
-    backend = lambda p, tr, va: calls.append((p, len(tr), len(va)))  # noqa: E731
+    backend = lambda p, tr, va: calls.append((p, len(tr), len(va)))
 
     ts.run_training(plan, [{"prompt": "a"}], [{"prompt": "b"}], backend)
 
@@ -141,10 +142,10 @@ def test_dry_run_uses_registry_student(tmp_path, capsys):
 
 def test_training_arguments_choose_supported_eval_key():
     class OldArgs:
-        __dataclass_fields__ = {"evaluation_strategy": object()}
+        __dataclass_fields__: ClassVar = {"evaluation_strategy": object()}
 
     class NewArgs:
-        __dataclass_fields__ = {"eval_strategy": object()}
+        __dataclass_fields__: ClassVar = {"eval_strategy": object()}
 
     assert ts.detect_eval_strategy_field(OldArgs) == "evaluation_strategy"
     assert ts.detect_eval_strategy_field(NewArgs) == "eval_strategy"
@@ -209,3 +210,15 @@ def test_main_reports_backend_error_cleanly(tmp_path, capsys, monkeypatch):
     assert code == 1
     assert "pip install peft" in captured.err
     assert "Traceback" not in captured.err
+
+def test_build_example_keeps_target_tokens_when_prompt_is_long():
+    example = ts.build_example(list(range(20)), [100, 101, 102], eos_id=2, max_seq_len=6)
+    assert len(example["input_ids"]) == 6
+    assert example["labels"][-4:] == [100, 101, 102, 2]
+    assert any(label != -100 for label in example["labels"])
+
+
+def test_build_example_truncates_target_when_it_exceeds_max():
+    example = ts.build_example([1], list(range(10)), eos_id=2, max_seq_len=4)
+    assert example["input_ids"] == [0, 1, 2, 3]
+    assert example["labels"] == [0, 1, 2, 3]

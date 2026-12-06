@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from weightless.task_schema import load_teacher_config, load_targets_config
+from weightless.task_schema import load_teacher_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = REPO_ROOT / "configs"
@@ -131,3 +131,66 @@ def test_student_registry_rejects_unknown_default(tmp_path):
     )
     with pytest.raises(ValueError, match="not defined in students"):
         load_student_registry(path)
+
+def test_local_endpoint_validation_rejects_lookalike_hosts():
+    from weightless.task_schema import TargetsDefaults, TeacherConfig
+
+    bad_endpoints = [
+        "http://localhost.evil.example/v1",
+        "http://127.0.0.1.evil.example/v1",
+        "http://notlocalhost:11434",
+    ]
+    for endpoint in bad_endpoints:
+        with pytest.raises(ValueError, match="local-first"):
+            TargetsDefaults(
+                local_endpoints=[endpoint], seed=1, benchmark_splits=["smoke"]
+            )
+        with pytest.raises(ValueError, match="local-first"):
+            TeacherConfig(
+                endpoint=endpoint,
+                model="m",
+                num_ctx=2048,
+                temperature=0.2,
+                checkpoint_every=25,
+                seed=42,
+                storage={
+                    "datasets_dir": "data",
+                    "checkpoints_dir": "runs",
+                    "artifacts_dir": "artifacts",
+                },
+            )
+
+
+def test_local_endpoint_validation_accepts_loopback_hosts():
+    from weightless.task_schema import TargetsDefaults, TeacherConfig
+
+    for endpoint in (
+        "http://localhost:11434",
+        "http://127.0.0.1:8000/v1",
+        "http://[::1]:11434/v1",
+    ):
+        defaults = TargetsDefaults(
+            local_endpoints=[endpoint], seed=1, benchmark_splits=["smoke"]
+        )
+        assert defaults.local_endpoints == [endpoint]
+        teacher = TeacherConfig(
+            endpoint=endpoint,
+            model="m",
+            num_ctx=2048,
+            temperature=0.2,
+            checkpoint_every=25,
+            seed=42,
+            storage={
+                "datasets_dir": "data",
+                "checkpoints_dir": "runs",
+                "artifacts_dir": "artifacts",
+            },
+        )
+        assert teacher.endpoint == endpoint
+
+def test_pyproject_readme_is_the_public_readme():
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert metadata["readme"] == "README.md"

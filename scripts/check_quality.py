@@ -32,7 +32,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import yaml  # noqa: E402
+import yaml
 
 DOC_FILES = ("README.md", "MODEL_CARD.md")
 SITE_GLOBS = ("docs/**/*.html",)
@@ -63,11 +63,11 @@ class _SiteLinks(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
-        if values.get("id"):
-            self.ids.add(values["id"])
+        if identifier := values.get("id"):
+            self.ids.add(identifier)
         for attribute in ("href", "src"):
-            if values.get(attribute):
-                self.refs.append(values[attribute])
+            if reference := values.get(attribute):
+                self.refs.append(reference)
 
 
 def is_external(target: str) -> bool:

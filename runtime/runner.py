@@ -24,8 +24,8 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.generate_data import clean_response, deterministic_mock_response  # noqa: E402
-from scripts.train_student import detect_device  # noqa: E402
+from scripts.generate_data import clean_response, deterministic_mock_response
+from scripts.train_student import detect_device
 
 DEFAULT_MAX_TOKENS = 64
 DEFAULT_CTX = 2048
@@ -139,7 +139,12 @@ def local_generate(
 ) -> str:
     """Generate with a local GGUF or Transformers model; imports libs lazily."""
     resolved = resolve_device(device)
-    if model_path.is_file() and model_path.suffix.lower() == ".gguf":
+    if model_path.is_file():
+        if model_path.suffix.lower() != ".gguf":
+            raise RunnerError(
+                f"unsupported model file: {model_path.name} (expected .gguf); "
+                "pass a Hugging Face checkpoint directory instead"
+            )
         return _gguf_generate(model_path, prompt, max_tokens, resolved)
     return _transformers_generate(model_path, prompt, max_tokens, resolved, base_model)
 
