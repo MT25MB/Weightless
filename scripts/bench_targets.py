@@ -671,15 +671,9 @@ def write_comparison_reports(
 
 
 def load_test_rows(path: Path, config: TaskConfig) -> list[dict]:
-    rows, rejected = filter_rows(
-        [
-            json.loads(line)
-            for line in path.read_text(encoding="utf-8-sig").splitlines()
-            if line.strip()
-        ],
-        RowValidator(config, dedupe=False),
-    )
-    for row in rejected:
+    parsed, invalid = em.read_jsonl_rows(path)
+    rows, rejected = filter_rows(parsed, RowValidator(config, dedupe=False))
+    for row in invalid + rejected:
         print(f"warning: skipped test row: {row.get('reject_reason')}", file=sys.stderr)
     return rows
 
@@ -760,6 +754,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             print(f"tiers: {', '.join(targets.tiers)}")
             return 0
+        for name, path in artifacts:
+            if not path.exists():
+                parser.error(f"artifact not found: {path}")
         if args.mock:
             predictor_factory = lambda name, path: make_mock_artifact_predictor(name)
         else:

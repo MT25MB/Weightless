@@ -147,6 +147,13 @@ def build_example(
     answer, so labels are never all -100 (which would give a NaN loss).
     """
     tail = target_ids + ([eos_id] if eos_id is not None else [])
+    if not tail:
+        # No target and no EOS: keep the final prompt token as the label so
+        # the example never has an all -100 (NaN-loss) label row.
+        if not prompt_ids:
+            raise ValueError("example needs at least one token")
+        tail = prompt_ids[-1:]
+        prompt_ids = prompt_ids[:-1]
     if len(tail) >= max_seq_len:
         ids = tail[:max_seq_len]
         return {"input_ids": ids, "labels": list(ids)}

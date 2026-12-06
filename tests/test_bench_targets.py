@@ -597,6 +597,32 @@ def test_artifact_comparison_records_gguf_sizes(tmp_path, config, targets, rows)
     assert comparison.to_dict()["gguf_files"][0]["human"] == "1.0 KiB"
 
 
+def test_load_test_rows_skips_malformed_lines(tmp_path, config, capsys):
+    path = tmp_path / "test.jsonl"
+    path.write_text(
+        json.dumps(make_row("find log files")) + "\nnot json\n",
+        encoding="utf-8",
+    )
+
+    rows = bt.load_test_rows(path, config)
+
+    assert len(rows) == 1
+    assert "invalid_json" in capsys.readouterr().err
+
+
+def test_main_rejects_missing_artifact_path(tmp_path, rows):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        bt.main(
+            ["--test-data", str(test_data), "--mock",
+             "--artifact", f"missing={tmp_path / 'missing'}",
+             "--out-json", str(tmp_path / "bench.json"),
+             "--out-md", str(tmp_path / "bench.md")]
+        )
+
+
 def test_main_variants_manifest_comparison_mock(tmp_path, rows):
     variants = []
     for quant in ("q4_k_m", "q8_0"):

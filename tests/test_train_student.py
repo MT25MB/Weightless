@@ -295,3 +295,10 @@ def test_build_example_truncates_target_when_it_exceeds_max():
     example = ts.build_example([1], list(range(10)), eos_id=2, max_seq_len=4)
     assert example["input_ids"] == [0, 1, 2, 3]
     assert example["labels"] == [0, 1, 2, 3]
+
+
+def test_build_example_without_targets_keeps_a_label():
+    example = ts.build_example([1, 2, 3], [], None, max_seq_len=4)
+
+    assert len(example["input_ids"]) <= 4
+    assert any(label != -100 for label in example["labels"])

@@ -1409,16 +1409,26 @@ def mock_suite_predictor(config: TaskConfig) -> Predictor:
     return lambda prompt: response
 
 
+def read_jsonl_rows(path: Path) -> tuple[list[dict], list[dict]]:
+    """Parse JSONL, returning rows and records for malformed lines."""
+    rows: list[dict] = []
+    rejected: list[dict] = []
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8-sig").splitlines(), 1
+    ):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            rejected.append({"line": line_number, "reject_reason": "invalid_json"})
+    return rows, rejected
+
+
 def load_eval_rows(path: Path, config: TaskConfig) -> list[dict]:
-    rows, rejected = filter_rows(
-        [
-            json.loads(line)
-            for line in path.read_text(encoding="utf-8-sig").splitlines()
-            if line.strip()
-        ],
-        RowValidator(config, dedupe=False),
-    )
-    for row in rejected:
+    parsed, invalid = read_jsonl_rows(path)
+    rows, rejected = filter_rows(parsed, RowValidator(config, dedupe=False))
+    for row in invalid + rejected:
         print(f"warning: skipped test row: {row.get('reject_reason')}", file=sys.stderr)
     return rows
 

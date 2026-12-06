@@ -630,6 +630,20 @@ def test_load_variant_specs_rejects_bad_manifest(tmp_path):
         em.load_variant_specs(manifest)
 
 
+def test_load_eval_rows_skips_malformed_lines(tmp_path, capsys):
+    path = tmp_path / "test.jsonl"
+    path.write_text(
+        json.dumps(make_row("find log files", "find . -name '*.log'")) + "\n"
+        + "not json\n",
+        encoding="utf-8",
+    )
+
+    rows = em.load_eval_rows(path, load_task_config())
+
+    assert len(rows) == 1
+    assert "invalid_json" in capsys.readouterr().err
+
+
 def test_candidate_metrics_record_gguf_sizes(tmp_path, config, rows):
     artifact = tmp_path / "student-q4"
     artifact.mkdir()
