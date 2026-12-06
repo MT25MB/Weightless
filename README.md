@@ -122,6 +122,12 @@ python scripts/build_dataset.py --raw-dir data/raw --out-dir data/dataset
 
 It expects `data/raw/<task>.jsonl` for each task and writes per-task clean and rejected files, plus `train.jsonl`, `val.jsonl` and `dataset_summary.json`.
 
+Generation can run all three task configs in one seeded batch, with a separate resumable checkpoint per task:
+
+```powershell
+python scripts/generate_data.py --all-tasks --out data/raw --count 200
+```
+
 ## Hardware tiers
 
 The tiers describe where Weightless is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.

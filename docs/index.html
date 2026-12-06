@@ -257,7 +257,7 @@
             <div>
             <h3>generate</h3>
             <p class="script">scripts/generate_data.py</p>
-            <p>Expands the task’s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped.</p>
+            <p>Expands the task’s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped. <code>--all-tasks</code> runs all three task configs in one seeded batch, each with its own checkpoint.</p>
             <p class="output">Output: <code>raw.jsonl</code> and a checkpoint sidecar</p>
             </div>
             <aside class="io-card">
