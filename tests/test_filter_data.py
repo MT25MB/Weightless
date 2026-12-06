@@ -92,6 +92,15 @@ def test_exact_and_normalized_duplicate_prompts_rejected(validator):
     )
 
 
+def test_safe_mkdir_command_accepted(validator):
+    row = make_shell_row(
+        "Extract archive.tar.gz into the ./restored directory",
+        "mkdir -p restored && tar -xzf archive.tar.gz -C restored",
+    )
+
+    assert validator.validate(row) is None
+
+
 def test_rejected_row_does_not_reserve_its_prompt(validator):
     prompt = "show processes"
     assert validator.validate(make_row(prompt, "echo nope")) == "disallowed_first_token"
