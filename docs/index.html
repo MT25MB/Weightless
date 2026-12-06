@@ -52,6 +52,7 @@
             <text x="44" y="80" class="glyph-note">27B dense, 4-bit</text>
             <text x="44" y="98" class="glyph-note">local Ollama endpoint</text>
             <path class="glyph-arrow" d="M129 128 V160" marker-end="url(#glyph-arrow-head)"></path>
+            <rect class="pulse-halo" x="94" y="164" width="70" height="36" rx="6"></rect>
             <rect class="glyph-box-accent" x="94" y="164" width="70" height="36" rx="6"></rect>
             <text x="111" y="187" class="glyph-note">verifier</text>
             <path class="glyph-arrow" d="M164 182 H206 V206" marker-end="url(#glyph-arrow-head)"></path>
@@ -159,24 +160,28 @@
           <text x="56" y="62" class="step-detail">qwen3.8:27b via Ollama (localhost)</text>
 
           <path class="arrow" d="M220 84 V104" marker-end="url(#pipe-arrow)"></path>
+          <circle class="flow-dot" cx="220" cy="84" r="2.5"></circle>
 
           <rect class="box box-accent" x="40" y="112" width="360" height="64" rx="6"></rect>
           <text x="56" y="136" class="step-title">Deterministic filter</text>
           <text x="56" y="154" class="step-detail">filter_data.py (one line, schema, safety)</text>
 
           <path class="arrow" d="M220 176 V196" marker-end="url(#pipe-arrow)"></path>
+          <circle class="flow-dot" cx="220" cy="176" r="2.5"></circle>
 
           <rect class="box" x="40" y="204" width="360" height="64" rx="6"></rect>
           <text x="56" y="228" class="step-title">Student fine-tuning</text>
           <text x="56" y="246" class="step-detail">train_student.py (LoRA SFT, 360M to 800M)</text>
 
           <path class="arrow" d="M220 268 V288" marker-end="url(#pipe-arrow)"></path>
+          <circle class="flow-dot" cx="220" cy="268" r="2.5"></circle>
 
           <rect class="box" x="40" y="296" width="360" height="64" rx="6"></rect>
           <text x="56" y="320" class="step-title">Quantize and export</text>
           <text x="56" y="338" class="step-detail">export_quant.py (q4_k_m, q4_k_s, int8)</text>
 
           <path class="arrow" d="M220 360 V380" marker-end="url(#pipe-arrow)"></path>
+          <circle class="flow-dot" cx="220" cy="360" r="2.5"></circle>
 
           <rect class="box" x="40" y="388" width="360" height="64" rx="6"></rect>
           <text x="56" y="412" class="step-title">Hardware-tiered execution</text>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -203,3 +204,10 @@ def test_clipboard_failure_is_handled_in_main_js():
     source = (SITE_DIR / "main.js").read_text(encoding="utf-8")
     assert "writeText" in source
     assert ".catch(" in source
+
+def test_keyframes_only_animate_transform_and_opacity(css):
+    blocks = re.findall(r"@keyframes[^{]+\{(.*?)\n\}", css, re.DOTALL)
+    assert blocks, "expected at least one keyframes block"
+    for block in blocks:
+        properties = set(re.findall(r"([a-z-]+)\s*:", block))
+        assert properties <= {"opacity", "transform"}, properties
