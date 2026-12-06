@@ -17,6 +17,8 @@ htmlcov/
 
 # Local pipeline outputs (datasets, checkpoints, reports, exports)
 data/
+# The site's generated results payload is committed, unlike local datasets.
+!docs/data/
 runs/
 artifacts/
 reports/
