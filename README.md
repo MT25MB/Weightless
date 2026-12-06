@@ -1,6 +1,6 @@
 # Weightless
 
-Weightless is a compact, open-source large language model distilled from a stronger local teacher model and built to run on constrained hardware. Rather than forcing a massive general-purpose model onto limited memory or pretending a tiny model can answer everything, Weightless focuses on narrow, high-precision tasks (single-line CLI commands, structured outputs, targeted helpers) where small models stay fast and predictable.
+Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It does not try to be a general-purpose assistant. It handles narrow, checkable tasks, such as one-line CLI commands, structured output and small helpers, where a sub-1B model can stay fast and predictable.
 
 Three tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, and `regex_builder_v1` turns a pattern request into one Python regular expression. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
@@ -8,9 +8,9 @@ Three tasks ship today. `cli_helper_v1` turns a plain-English request into one P
 
 ## What it does
 
-The repository includes both the distilled model workflow and the end-to-end build pipeline: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering out bad or unsafe outputs deterministically, fine-tuning a compact student model, exporting quantized artifacts, and measuring real memory, speed, and accuracy across hardware tiers.
+The repository ships the pipeline that builds and checks Weightless: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering out bad or unsafe outputs deterministically, fine-tuning the student model, exporting quantized artifacts, and measuring memory, speed and accuracy across hardware tiers.
 
-Concretely, you point Weightless at a teacher model running locally. It asks that teacher for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+Concretely, the pipeline talks to a teacher model running locally. It asks for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes the sub-1B student with LoRA. It then scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
 
 Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, and mock mode is how most of it runs.
 
@@ -96,7 +96,7 @@ python scripts/filter_data.py --in data/regex_raw.jsonl --out data/regex_clean.j
 
 ## Hardware tiers
 
-The tiers describe where the distilled student is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while the student is the thing being squeezed.
+The tiers describe where Weightless is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
 
 | Tier | RAM ceiling | Runtime / quantization | Accuracy gate | p95 gate |
 | --- | ---: | --- | ---: | ---: |
@@ -125,7 +125,7 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 - Shell tasks (`cli_helper.yaml`) require a single line, at most 240 characters, no backticks or fences, no blocked substrings, an allow-listed first token, and no duplicate prompts.
 - JSON tasks (`json_formatter.yaml`) require a single line, at most 400 characters, no fences or backticks, a parseable JSON object, all required keys (`event`, `user`, `ip`, `timestamp`), the declared value type for each, and no extra keys.
 - Regex tasks (`regex_builder.yaml`) require a single line, at most 240 characters, no fences or backticks, a pattern that compiles with `re.compile`, and example cases (task-level plus any per-row `test_cases`) that match or reject as declared.
-- Evaluation reports verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 checkpoints.
+- Evaluation reports the verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 checkpoints.
 - Benchmarking records the machine summary (logical cores, available RAM, runtime backend), cold and warm latency, peak process RSS, approximate tokens per second, and task pass rate per tier against that tier's budget. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
 
 ## Project layout
@@ -133,6 +133,7 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 ```
 AGENTS.md                      agent workflow and conventions
 .github/workflows/pages.yml    deploys docs/ to GitHub Pages
+.github/workflows/ci.yml       runs pytest plus the site and config checks
 configs/                       teacher, student, targets and task definitions
 src/weightless/                typed pydantic config loader
 scripts/                       generate, filter, train, evaluate, export, benchmark

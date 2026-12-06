@@ -1,6 +1,6 @@
 # Weightless model card
 
-Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It is meant for narrow, high-precision tasks, not open-ended conversation.
+Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It is meant for narrow, checkable tasks, not open-ended conversation.
 
 This card describes the model the pipeline produces. The repository currently ships the pipeline, configs and tests, not trained weights, and no real benchmark numbers have been measured yet. Claims about accuracy or speed would be premature until a non-mock run exists.
 
@@ -62,14 +62,17 @@ The export stage merges the LoRA adapter into its base model and prepares one of
 | Format | Tool | Rough trade-off |
 | --- | --- | --- |
 | `f16` GGUF | llama.cpp | Largest and most faithful; rarely fits the smallest tiers. |
+| `q8_0` | llama.cpp | Close to f16 quality at roughly half the size. |
 | `q4_k_m` | llama.cpp | Default for the workstation tier; good size/quality balance. |
 | `q4_k_s` | llama.cpp | Smaller than `q4_k_m` with slightly more quality loss; aimed at the 2 GB tier. |
+| `iq4_xs` | llama.cpp | Smaller than `q4_k_m`; an importance matrix improves the result. |
+| `iq2_m` | llama.cpp | Very small, for the tightest memory; expect the most quality loss. |
 | `int8` | ct2 or ONNX | Compact and fast on CPU runtimes; quality depends on the runtime. |
 | safetensors fallback | none | Full precision source weights when no conversion tool is installed. |
 
-Lower precision means a smaller artifact and lower memory use, but also more risk of malformed flags, dropped arguments, invalid JSON, or subtly wrong values. Because both tasks produce short single-line output, small models are sensitive to that loss. Measure before trusting a tier: `scripts/bench_targets.py` records the machine summary, cold and warm latency, artifact size, peak RSS, approximate tokens per second (a word-count proxy), and task pass rate against each budget in `configs/targets.yaml`.
+Lower precision means a smaller artifact and lower memory use, but also more risk of malformed flags, dropped arguments, invalid JSON, or a regex that stops matching. Because every task produces short single-line output, small models are sensitive to that loss. Measure before trusting a tier: `scripts/bench_targets.py` records the machine summary, cold and warm latency, artifact size, peak RSS, approximate tokens per second (a word-count proxy), and task pass rate against each budget in `configs/targets.yaml`.
 
-Hardware envelopes the student is meant to fit:
+Hardware envelopes Weightless is meant to fit:
 
 | Tier | RAM ceiling | Runtime / quantization | Accuracy gate | p95 gate |
 | --- | ---: | --- | ---: | ---: |
@@ -78,16 +81,16 @@ Hardware envelopes the student is meant to fit:
 | `tier1_constrained_cpu` | 2 GB | llama.cpp / q4_k_s | 0.90 | 4000 ms |
 | `tier2_extreme_edge` | 512 MB | tflite / int8 | 0.80 | 10000 ms |
 
-These are envelopes, not achievements. The teacher does not fit in the lower tiers; it runs on the workstation while the student is the thing being squeezed.
+These are envelopes, not achievements. The teacher does not fit in the lower tiers; it runs on the workstation while Weightless is the thing being squeezed.
 
 ## Known limitations
 
-- **Narrow by design.** It handles short single-purpose outputs: shell commands and small JSON objects. It has little general knowledge or reasoning outside the trained tasks, and it will not ask clarifying questions.
+- **Narrow by design.** It handles short single-purpose outputs: shell commands, small JSON objects and regex patterns. It has little general knowledge or reasoning outside the trained tasks, and it will not ask clarifying questions.
 - **No semantic safety.** The verifier blocks known destructive patterns and enforces form. It cannot tell that `find . -delete` is destructive or that a path is wrong.
 - **JSON checks are structural.** The JSON verifier confirms parsing, required keys, value types and a closed schema. It does not check that an IP looks like an IP or that a timestamp is real.
 - **Regex checks are examples, not proofs.** A pattern that passes the test cases can still be wrong, over-greedy, or slow on other input. Only a few catastrophic-backtracking shapes are blocked by substring.
 - **Teacher errors propagate.** The student imitates the teacher, including hallucinated flags and bad defaults. Filtering removes rule-breaking outputs, not subtly incorrect ones.
-- **Mock generation emits shell-style stubs.** The offline generator is built around the shell task, so a mock JSON run produces rows the JSON verifier rejects. Use a real teacher for the JSON task.
+- **Mock generation emits shell-style stubs.** The offline generator is built around the shell task, so a mock JSON or regex run produces rows those verifiers reject. Use a real teacher for those tasks.
 - **Mock numbers are meaningless for performance.** The offline pipeline uses stub predictors that answer in microseconds. Only a non-mock run on real hardware produces usable latency or throughput figures.
 - **Proxy metrics.** Tokens per second is estimated from word counts, not a tokenizer. Reported RAM is available memory at run time, not the machine's total, and VRAM is not measured, only compared against the tier's configured budget.
 - **English and Linux only.** Prompts are English and commands target POSIX/Linux. Windows and macOS specifics are out of scope.
