@@ -70,7 +70,7 @@ The export stage merges the LoRA adapter into its base model and prepares one of
 | `int8` | ct2 or ONNX | Compact and fast on CPU runtimes; quality depends on the runtime. |
 | safetensors fallback | none | Full precision source weights when no conversion tool is installed. |
 
-Lower precision means a smaller artifact and lower memory use, but also more risk of malformed flags, dropped arguments, invalid JSON, or a regex that stops matching. Because every task produces short single-line output, small models are sensitive to that loss. Measure before trusting a tier: `scripts/bench_targets.py` records the machine summary, cold and warm latency, artifact size, peak RSS, approximate tokens per second (a word-count proxy), and task pass rate against each budget in `configs/targets.yaml`.
+Lower precision means a smaller artifact and lower memory use, but also more risk of malformed flags, dropped arguments, invalid JSON, or a regex that stops matching. Because every task produces short single-line output, small models are sensitive to that loss. Before trusting a quantized artifact, compare it with the unquantized student: `python scripts/eval_model.py --compare --parity` reports output agreement plus verifier, schema or regex regressions per candidate. Measure before trusting a tier: `scripts/bench_targets.py` records the machine summary, cold and warm latency, artifact size, peak RSS, approximate tokens per second (a word-count proxy), and task pass rate against each budget in `configs/targets.yaml`.
 
 Hardware envelopes Weightless is meant to fit:
 
