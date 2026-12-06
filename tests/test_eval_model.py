@@ -471,6 +471,22 @@ def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
     assert "[dry-run]" in capsys.readouterr().out
 
 
+def test_main_writes_timestamped_reports_by_default(tmp_path, rows):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    reports = tmp_path / "reports"
+
+    code = em.main(
+        ["--test-data", str(test_data), "--mock", "--report-dir", str(reports)]
+    )
+
+    assert code == 0
+    assert list(reports.glob("eval-*.json"))
+    assert list(reports.glob("eval-*.md"))
+    payload = json.loads(next(reports.glob("eval-*.json")).read_text(encoding="utf-8"))
+    assert payload["generated_at"].endswith("Z")
+
+
 def test_timestamped_report_paths():
     now = datetime(2026, 12, 6, 5, 30, tzinfo=UTC)
 

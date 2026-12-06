@@ -398,6 +398,26 @@ def write_site_data(data: dict, out_dir: Path = SITE_DATA_DIR) -> tuple[Path, Pa
     return json_path, js_path
 
 
+def verify_site_data(out_dir: Path = SITE_DATA_DIR) -> list[str]:
+    """Check the payloads exist, parse, and are referenced by the page."""
+    problems: list[str] = []
+    json_path = out_dir / JSON_NAME
+    js_path = out_dir / JS_NAME
+    for path in (json_path, js_path):
+        if not path.is_file():
+            problems.append(f"missing {path}")
+    index = out_dir.parent / "index.html"
+    if index.is_file() and f"data/{JS_NAME}" not in index.read_text(encoding="utf-8-sig"):
+        problems.append(f"index.html does not reference data/{JS_NAME}")
+    try:
+        json.loads(json_path.read_text(encoding="utf-8"))
+        js_text = js_path.read_text(encoding="utf-8")
+        json.loads(js_text[js_text.index("{") : js_text.rindex("}") + 1])
+    except (ValueError, OSError):
+        problems.append("site payload is not valid JSON")
+    return problems
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Sync benchmark/eval JSON reports into the static site data."
@@ -442,6 +462,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit 1 when the site data is missing or out of date",
     )
     parser.add_argument(
+        "--verify",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="after writing, check the payloads parse and the page references them",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print the payload without writing files",
@@ -483,6 +509,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     json_path, js_path = write_site_data(data, args.out_dir)
+    if args.verify:
+        problems = verify_site_data(args.out_dir)
+        if problems:
+            for problem in problems:
+                print(f"error: {problem}", file=sys.stderr)
+            return 1
     print(
         f"status: {data['status']} "
         f"({len(data['tiers'])} tiers, {len(data['artifacts'])} artifacts, "

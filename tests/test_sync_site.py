@@ -431,6 +431,36 @@ def test_gitignore_keeps_site_data_but_not_weights():
     assert (REPO_ROOT / "docs" / "data" / "benchmarks.json").is_file()
 
 
+def test_verify_site_data_checks_references_and_parse(tmp_path, targets):
+    site = tmp_path / "docs"
+    site.mkdir()
+    (site / "index.html").write_text(
+        '<script src="data/benchmarks.js"></script>', encoding="utf-8"
+    )
+    out = site / "data"
+    ss.write_site_data(ss.build_site_data(targets=targets), out)
+
+    assert ss.verify_site_data(out) == []
+
+    (site / "index.html").write_text("<p>no scripts</p>", encoding="utf-8")
+    assert any("does not reference" in item for item in ss.verify_site_data(out))
+
+    (out / ss.JSON_NAME).write_text("not json", encoding="utf-8")
+    assert any("not valid JSON" in item for item in ss.verify_site_data(out))
+
+
+def test_main_verifies_written_payload(tmp_path):
+    site = tmp_path / "docs"
+    site.mkdir()
+    (site / "index.html").write_text(
+        '<script src="data/benchmarks.js"></script>', encoding="utf-8"
+    )
+    out = site / "data"
+
+    assert ss.main(["--out-dir", str(out)]) == 0
+    assert (out / ss.JSON_NAME).is_file()
+
+
 def test_pipeline_summary_merges_as_smoke(tmp_path, targets):
     path = write_report(
         tmp_path,

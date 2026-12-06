@@ -527,6 +527,28 @@ def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
     assert "[dry-run]" in capsys.readouterr().out
 
 
+def test_main_writes_timestamped_reports_by_default(tmp_path, rows):
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x")
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    reports = tmp_path / "reports"
+
+    code = bt.main(
+        ["--model-path", str(artifact), "--test-data", str(test_data), "--mock",
+         "--report-dir", str(reports)]
+    )
+
+    assert code == 0
+    assert list(reports.glob("benchmark-*.json"))
+    assert list(reports.glob("benchmark-*.md"))
+    payload = json.loads(
+        next(reports.glob("benchmark-*.json")).read_text(encoding="utf-8")
+    )
+    assert payload["generated_at"].endswith("Z")
+
+
 def test_artifact_comparison_records_gguf_sizes(tmp_path, config, targets, rows):
     artifact = tmp_path / "student-q4_k_m"
     artifact.mkdir()
