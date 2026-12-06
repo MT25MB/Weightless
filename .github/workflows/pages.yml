@@ -7,19 +7,14 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -29,6 +24,7 @@ jobs:
           test -f docs/index.html
           test -f docs/styles.css
           test -f docs/main.js
+          test -f docs/.nojekyll
 
       # Browsers cache styles.css and main.js aggressively. Stamping the commit
       # into the URLs prevents an old stylesheet from mixing with new HTML and
@@ -47,6 +43,16 @@ jobs:
         with:
           path: docs
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
+    steps:
       # GitHub sometimes answers "Deployment failed, try again later." on the
       # first attempt. Keep going so the retry below can recover the run.
       - name: Deploy to GitHub Pages

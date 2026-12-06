@@ -158,22 +158,40 @@ def test_readme_links_site_and_repo():
     assert REPO_URL in readme
     assert "docs/index.html" in readme
 
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pages.yml"
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+PAGES_WORKFLOW = WORKFLOWS / "pages.yml"
+CI_WORKFLOW = WORKFLOWS / "ci.yml"
+
+
+def load_workflow(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def workflow_triggers(workflow: dict) -> dict:
+    # PyYAML follows YAML 1.1, where a bare `on:` key parses as boolean True.
+    return workflow.get("on") or workflow.get(True)
+
+
+def workflow_uses(job: dict) -> list[str]:
+    return [step["uses"] for step in job["steps"] if "uses" in step]
 
 
 def test_pages_workflow_is_valid():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    # PyYAML follows YAML 1.1, where a bare `on:` key parses as boolean True.
-    triggers = workflow.get("on") or workflow.get(True)
+    workflow = load_workflow(PAGES_WORKFLOW)
+    triggers = workflow_triggers(workflow)
     assert "workflow_dispatch" in triggers
     assert triggers["push"]["branches"] == ["main"]
 
-    assert workflow["permissions"]["pages"] == "write"
-    assert workflow["permissions"]["id-token"] == "write"
+    # The build only reads the repo; the deploy job gets the Pages permissions.
+    assert workflow["permissions"] == {"contents": "read"}
 
-    job = workflow["jobs"]["deploy"]
-    assert job["environment"]["name"] == "github-pages"
-    uses = [step["uses"] for step in job["steps"] if "uses" in step]
+    build = workflow["jobs"]["build"]
+    deploy = workflow["jobs"]["deploy"]
+    assert deploy["needs"] == "build"
+    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    assert deploy["environment"]["name"] == "github-pages"
+
+    uses = workflow_uses(build) + workflow_uses(deploy)
     for action in (
         "actions/checkout@",
         "actions/configure-pages@",
@@ -184,7 +202,7 @@ def test_pages_workflow_is_valid():
 
     upload = next(
         step
-        for step in job["steps"]
+        for step in build["steps"]
         if step.get("uses", "").startswith("actions/upload-pages-artifact")
     )
     assert upload["with"]["path"] == "docs"
@@ -192,9 +210,26 @@ def test_pages_workflow_is_valid():
 
     # Asset URLs are stamped per deploy so a cached stylesheet or script can
     # never mix with newer HTML.
-    stamp = next(step for step in job["steps"] if step.get("name") == "Stamp asset versions")
+    stamp = next(
+        step for step in build["steps"] if step.get("name") == "Stamp asset versions"
+    )
     assert "styles.css?v=" in stamp["run"]
     assert "main.js?v=" in stamp["run"]
+
+
+def test_ci_workflow_runs_checks_with_least_privilege():
+    workflow = load_workflow(CI_WORKFLOW)
+    triggers = workflow_triggers(workflow)
+    assert "push" in triggers
+    assert "pull_request" in triggers
+    assert workflow["permissions"] == {"contents": "read"}
+
+    job = workflow["jobs"]["checks"]
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "python -m pytest" in runs
+    assert "scripts/check_quality.py" in runs
+    assert "docs/index.html" in runs
+    assert ".github/workflows" in runs
 
 def test_inline_diagrams_are_accessible_and_self_contained(parser):
     assert len(parser.svgs) >= 2
