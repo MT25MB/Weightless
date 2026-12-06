@@ -358,8 +358,8 @@ def render_markdown(
     lines.extend(
         [
             "",
-            "| Tier | Artifact | Peak RSS | p95 (ms) | cold (ms) | mean (ms) | tok/s | Verifier pass | Exact | Status |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+            "| Tier | Artifact | Peak RSS | p95 (ms) | cold (ms) | mean (ms) | tok/s | Verifier pass | Exact | Format | Safety | Status |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
         ]
     )
     for result in results:
@@ -374,6 +374,7 @@ def render_markdown(
             f"{result.p95_latency_ms:.2f} | {cold} | {result.mean_latency_ms:.2f} | "
             f"{result.tokens_per_second:.1f} | "
             f"{result.verifier_pass_rate:.1%} | {result.exact_match_rate:.1%} | "
+            f"{result.format_valid_rate:.1%} | {result.safety_compliance_rate:.1%} | "
             f"{'PASS' if result.passed else 'FAIL'} |"
         )
     if results and results[0].budgets:

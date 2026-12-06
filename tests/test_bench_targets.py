@@ -140,6 +140,7 @@ def test_reports_contain_json_summary_and_markdown_table(tmp_path, targets, rows
     assert payload["tiers"][0]["tier"] == "tier0_local_rig"
     markdown = md_path.read_text(encoding="utf-8")
     assert "| Tier | Artifact | Peak RSS | p95 (ms) | cold (ms) |" in markdown
+    assert "| Format | Safety |" in markdown
     assert "## Tier budgets" in markdown
     assert "tier0_local_rig" in markdown
 
