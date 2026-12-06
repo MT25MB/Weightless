@@ -130,8 +130,14 @@ def build_request(
     *,
     num_ctx: int | None = None,
     temperature: float | None = None,
+    enable_thinking: bool | None = None,
 ) -> tuple[str, dict]:
-    """Build either an OpenAI-compatible or an Ollama native completion request."""
+    """Build either an OpenAI-compatible or an Ollama native completion request.
+
+    enable_thinking=False asks for instruct-style output: native Ollama gets
+    "think": false, OpenAI-compatible servers get
+    chat_template_kwargs.enable_thinking=false. Servers may ignore either key.
+    """
     base = endpoint.rstrip("/")
     temp = 0.0 if temperature is None else temperature
     if "/v1" in base or base.endswith("/chat/completions"):
@@ -144,6 +150,8 @@ def build_request(
         }
         if num_ctx is not None:
             payload["num_ctx"] = num_ctx
+        if enable_thinking is False:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
     else:
         url = base if base.endswith("/api/generate") else f"{base}/api/generate"
         options: dict = {"seed": seed, "temperature": temp}
@@ -155,6 +163,8 @@ def build_request(
             "stream": False,
             "options": options,
         }
+        if enable_thinking is False:
+            payload["think"] = False
     return url, payload
 
 
@@ -239,6 +249,7 @@ def generate_response(
     temperature: float | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
+    enable_thinking: bool | None = None,
 ) -> str:
     """Return one completion, retrying transient failures with exponential backoff."""
     if mock:
@@ -250,7 +261,13 @@ def generate_response(
     request_fn = request_fn or (lambda url, payload: request_completion(url, payload, timeout))
     sleep_fn = sleep_fn or time.sleep
     url, payload = build_request(
-        endpoint, model, teacher_prompt, seed, num_ctx=num_ctx, temperature=temperature
+        endpoint,
+        model,
+        teacher_prompt,
+        seed,
+        num_ctx=num_ctx,
+        temperature=temperature,
+        enable_thinking=enable_thinking,
     )
     last_error: Exception | None = None
     for attempt in range(1, max_attempts + 1):
@@ -319,6 +336,7 @@ def generate_dataset(
     temperature: float | None = None,
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
+    enable_thinking: bool | None = None,
     progress_fn: Callable[[str], None] | None = None,
 ) -> GenerationSummary:
     """Append new rows to out_path, skipping prompts already present there."""
@@ -375,6 +393,7 @@ def generate_dataset(
                     temperature=temperature,
                     timeout=timeout,
                     think_strip=think_strip,
+                    enable_thinking=enable_thinking,
                 )
             except GenerationError as exc:
                 summary.failed += 1
@@ -463,9 +482,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--think-strip",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=None,
-        help="strip Qwen3 ... blocks before validation (default: teacher.yaml think_strip)",
+        help="strip reasoning blocks before validation (default: teacher.yaml think_strip)",
+    )
+    parser.add_argument(
+        "--enable-thinking",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="ask the teacher for reasoning blocks (default: teacher.yaml enable_thinking)",
     )
     return parser
 
@@ -499,6 +524,11 @@ def main(argv: list[str] | None = None) -> int:
         temperature=teacher.temperature,
         timeout=args.timeout if args.timeout is not None else teacher.timeout_sec,
         think_strip=teacher.think_strip if args.think_strip is None else args.think_strip,
+        enable_thinking=(
+            teacher.enable_thinking
+            if args.enable_thinking is None
+            else args.enable_thinking
+        ),
     )
     if args.dry_run:
         print("[dry-run] no rows written")
@@ -506,7 +536,8 @@ def main(argv: list[str] | None = None) -> int:
         f"teacher: endpoint={settings.endpoint} model={settings.model} "
         f"seed={settings.seed} num_ctx={teacher.num_ctx} "
         f"temperature={teacher.temperature} checkpoint_every={teacher.checkpoint_every} "
-        f"think_strip={teacher.think_strip} out={out_path}"
+        f"enable_thinking={teacher.enable_thinking} think_strip={teacher.think_strip} "
+        f"out={out_path}"
     )
     print(summary.summary_text())
     return 0 if summary.failed == 0 else 1

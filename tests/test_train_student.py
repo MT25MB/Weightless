@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from scripts import train_student as ts
 from weightless.task_schema import load_task_config
 
@@ -84,3 +86,126 @@ def test_run_training_rejects_empty_splits(tmp_path):
         pass
     else:
         raise AssertionError("empty splits should be rejected")
+
+def test_resolve_student_precedence():
+    import argparse
+
+    from weightless.task_schema import load_student_registry
+
+    registry = load_student_registry()
+
+    args = argparse.Namespace(base_model=None, student_model=None)
+    model_id, entry = ts.resolve_student(args, registry)
+    assert model_id == registry.students[registry.default].model_id
+    assert entry is registry.students[registry.default]
+
+    args = argparse.Namespace(base_model=None, student_model="smollm2-360m-instruct")
+    model_id, entry = ts.resolve_student(args, registry)
+    assert model_id == "HuggingFaceTB/SmolLM2-360M-Instruct"
+    assert entry.params_b == pytest.approx(0.36)
+
+    args = argparse.Namespace(base_model="local/base", student_model="smollm2-360m-instruct")
+    assert ts.resolve_student(args, registry) == ("local/base", None)
+
+
+def test_resolve_student_rejects_unknown_name():
+    import argparse
+
+    from weightless.task_schema import load_student_registry
+
+    args = argparse.Namespace(base_model=None, student_model="does-not-exist")
+    with pytest.raises(KeyError, match="unknown student model"):
+        ts.resolve_student(args, load_student_registry())
+
+
+def test_dry_run_uses_registry_student(tmp_path, capsys):
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    write_split(train_path, ["prompt one", "prompt two"])
+    write_split(val_path, ["prompt three"])
+
+    code = ts.main(
+        [
+            "--train-data", str(train_path),
+            "--val-data", str(val_path),
+            "--student-model", "smollm2-360m-instruct",
+            "--output-dir", str(tmp_path / "student"),
+            "--dry-run",
+        ]
+    )
+    printed = capsys.readouterr().out
+    plan = json.loads(printed[printed.index("{"):])
+
+    assert code == 0
+    assert plan["base_model"] == "HuggingFaceTB/SmolLM2-360M-Instruct"
+    assert plan["max_seq_len"] == 256
+
+def test_training_arguments_choose_supported_eval_key():
+    class OldArgs:
+        __dataclass_fields__ = {"evaluation_strategy": object()}
+
+    class NewArgs:
+        __dataclass_fields__ = {"eval_strategy": object()}
+
+    assert ts.detect_eval_strategy_field(OldArgs) == "evaluation_strategy"
+    assert ts.detect_eval_strategy_field(NewArgs) == "eval_strategy"
+
+
+def test_build_training_kwargs_sets_eval_and_checkpointing(tmp_path):
+    plan = ts.TrainingPlan("base", tmp_path / "out", 2, 42, 2, 1, "cli_helper_v1")
+
+    kwargs = ts.build_training_kwargs(plan, use_cpu=True, eval_key="eval_strategy")
+
+    assert kwargs["eval_strategy"] == "epoch"
+    assert kwargs["save_strategy"] == "epoch"
+    assert kwargs["save_total_limit"] == 1
+    assert kwargs["load_best_model_at_end"] is True
+    assert kwargs["metric_for_best_model"] == "eval_loss"
+    assert kwargs["greater_is_better"] is False
+    assert kwargs["use_cpu"] is True
+    assert kwargs["seed"] == 42
+
+
+def test_collect_metrics_summarizes_history():
+    history = [
+        {"loss": 1.5, "epoch": 1},
+        {"eval_loss": 1.2, "epoch": 1},
+        {"loss": 0.9, "epoch": 2},
+        {"eval_loss": 0.8, "epoch": 2},
+    ]
+
+    metrics = ts.collect_metrics(history, {"eval_loss": 0.75})
+
+    assert metrics["train_loss_last"] == 0.9
+    assert metrics["train_steps_logged"] == 2
+    assert metrics["eval_loss_history"] == [1.2, 0.8]
+    assert metrics["eval_loss_final"] == 0.75
+    assert metrics["epochs_completed"] == 2
+
+
+def test_collect_metrics_handles_empty_history():
+    metrics = ts.collect_metrics([], {})
+    assert metrics["train_loss_last"] is None
+    assert metrics["eval_loss_final"] is None
+    assert metrics["epochs_completed"] == 0
+
+def test_main_reports_backend_error_cleanly(tmp_path, capsys, monkeypatch):
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    write_split(train_path, ["prompt one"])
+    write_split(val_path, ["prompt two"])
+
+    def broken(plan, train_rows, val_rows):
+        raise ts.TrainingBackendError("pip install peft")
+
+    monkeypatch.setattr(ts, "run_training", broken)
+    code = ts.main(
+        [
+            "--train-data", str(train_path),
+            "--val-data", str(val_path),
+            "--output-dir", str(tmp_path / "student"),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "pip install peft" in captured.err
+    assert "Traceback" not in captured.err

@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TASK_CONFIG_PATH = REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml"
 DEFAULT_TARGETS_CONFIG_PATH = REPO_ROOT / "configs" / "targets.yaml"
 DEFAULT_TEACHER_CONFIG_PATH = REPO_ROOT / "configs" / "teacher.yaml"
+DEFAULT_STUDENT_CONFIG_PATH = REPO_ROOT / "configs" / "student.yaml"
 
 
 class ConfigError(ValueError):
@@ -211,6 +212,8 @@ class TeacherConfig(StrictModel):
     num_ctx: int = Field(gt=0)
     temperature: float = Field(ge=0, le=2)
     checkpoint_every: int = Field(gt=0)
+    # False asks thinking models for a direct answer; None keeps the default.
+    enable_thinking: bool = True
     think_strip: bool = False
     timeout_sec: float = Field(default=120.0, gt=0)
     seed: int
@@ -222,6 +225,31 @@ class TeacherConfig(StrictModel):
         if "localhost" not in value and "127.0.0.1" not in value:
             raise ValueError("non-local teacher endpoint violates local-first policy")
         return value
+
+
+class StudentEntry(StrictModel):
+    """One selectable student model in configs/student.yaml."""
+
+    model_id: str = Field(min_length=1)
+    params_b: float = Field(gt=0)
+    family: str | None = None
+    max_seq_len: int = Field(default=256, gt=0)
+    notes: str | None = None
+
+
+class StudentRegistry(StrictModel):
+    """Named student models, with one default for training."""
+
+    default: str = Field(min_length=1)
+    students: dict[str, StudentEntry] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _default_exists(self) -> StudentRegistry:
+        if self.default not in self.students:
+            raise ValueError(
+                f"default student {self.default!r} is not defined in students"
+            )
+        return self
 
 
 def load_task_config(path: str | Path = DEFAULT_TASK_CONFIG_PATH) -> TaskConfig:
@@ -249,3 +277,14 @@ def load_teacher_config(path: str | Path = DEFAULT_TEACHER_CONFIG_PATH) -> Teach
         return TeacherConfig.model_validate(data)
     except ValueError as exc:
         raise ConfigError(f"invalid teacher config {path}: {exc}") from exc
+
+
+def load_student_registry(
+    path: str | Path = DEFAULT_STUDENT_CONFIG_PATH,
+) -> StudentRegistry:
+    """Load and validate the selectable student models."""
+    data = _read_mapping(path)
+    try:
+        return StudentRegistry.model_validate(data)
+    except ValueError as exc:
+        raise ConfigError(f"invalid student registry {path}: {exc}") from exc

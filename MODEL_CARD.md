@@ -9,7 +9,7 @@ This card describes the model the pipeline produces. The repository currently sh
 - Turning a plain-English request into a single POSIX/Linux shell command (`cli_helper_v1`).
 - Turning a log line or key-value note into one strict JSON object (`json_formatter_v1`).
 - Structured outputs and other narrow, verifiable helpers.
-- Local, privacy-preserving inference on a workstation, a CPU-only machine, or an edge device.
+- Local inference on a workstation, a CPU-only machine, or an edge device, with prompts staying on the machine.
 - As a student model in a distillation workflow you run yourself.
 
 It is not intended for general chat, factual question answering, code review, or any decision where a wrong shell command could destroy data. Treat every generated command as a draft: read it before running it.
@@ -43,7 +43,7 @@ Both verifiers check form and a short list of dangerous patterns. Neither proves
 - **Data generation:** seed prompts from the task config are rephrased with variation templates, sent to the teacher, and saved as JSONL with `task_id`, `teacher_model`, `prompt` and `response`. Rows are flushed and checkpointed as they arrive, so interrupted runs resume.
 - **Filtering:** every row passes the deterministic verifier above. Rejected rows are kept with a reason.
 - **Splits:** a seeded 80/10/10 split into train, validation and test.
-- **Student:** a sub-1B causal LM, `Qwen/Qwen2.5-0.5B-Instruct` by default. LoRA SFT (r=8, alpha=16, dropout 0.05, learning rate 2e-4, max sequence length 256) trains only the adapter. Training uses CUDA when a GPU with enough free memory is available, and falls back to CPU otherwise. DirectML is used for inference on Windows AMD hardware, not for training.
+- **Student:** a sub-1B causal LM, `Qwen/Qwen2.5-0.5B-Instruct` by default, chosen from the registry in `configs/student.yaml` (`--student-model`) or overridden with `--base-model`. LoRA SFT (r=8, alpha=16, dropout 0.05, learning rate 2e-4, max sequence length 256) trains only the adapter. Training uses CUDA when a GPU with enough free memory is available, and falls back to CPU otherwise. DirectML is used for inference on Windows AMD hardware, not for training.
 - **Distillation method:** this is sequence-level distillation by supervised fine-tuning on teacher outputs. It is not logit matching, hidden-state matching, or reinforcement learning from teacher feedback.
 - **Evaluation:** baseline versus student on held-out rows, scored by verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. Several candidates can be compared in one table (for example sub-0.5B against 0.5B-1.5B, or f16 against q4 variants) with per-candidate latency and peak memory.
 

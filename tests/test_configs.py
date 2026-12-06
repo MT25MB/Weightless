@@ -102,3 +102,32 @@ def test_cli_helper_validation_rules_are_deterministic(cli_helper):
     assert rules["blocked_substrings"]
     assert rules["allowed_first_tokens"]
     assert len(set(rules["allowed_first_tokens"])) == len(rules["allowed_first_tokens"])
+
+def test_student_registry_loads_compact_models():
+    from weightless.task_schema import load_student_registry
+
+    registry = load_student_registry()
+    assert registry.default in registry.students
+    assert {"qwen2.5-0.5b-instruct", "smollm2-360m-instruct", "qwen3.5-0.8b"} <= set(
+        registry.students
+    )
+    for entry in registry.students.values():
+        assert entry.params_b < 1.0
+        assert entry.model_id
+        assert entry.max_seq_len > 0
+
+
+def test_student_registry_rejects_unknown_default(tmp_path):
+    from weightless.task_schema import load_student_registry
+
+    path = tmp_path / "student.yaml"
+    path.write_text(
+        "default: missing\n"
+        "students:\n"
+        "  tiny:\n"
+        "    model_id: org/tiny\n"
+        "    params_b: 0.1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="not defined in students"):
+        load_student_registry(path)

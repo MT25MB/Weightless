@@ -301,15 +301,27 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(preview, indent=2))
         return 0
 
-    manifest = export_artifact(
-        args.checkpoint,
-        args.out_dir,
-        args.quant_type,
-        execute=args.execute,
-        base_model=args.base_model,
-        merge=args.merge,
-        llama_cpp_dir=args.llama_cpp_dir,
+    try:
+        manifest = export_artifact(
+            args.checkpoint,
+            args.out_dir,
+            args.quant_type,
+            execute=args.execute,
+            base_model=args.base_model,
+            merge=args.merge,
+            llama_cpp_dir=args.llama_cpp_dir,
+        )
+    except ExportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"export: format={manifest['export_format']} quant={manifest['quant_type']} "
+        f"status={manifest['quantization_status']} artifact={manifest['artifact']}"
     )
+    if manifest["export_format"] == "safetensors_fallback":
+        print("note: llama.cpp tools not found; wrote safetensors and a quantization plan")
+    elif manifest["export_format"] == "gguf_source_required":
+        print("note: GGUF export needs a merged HF model; pass --base-model with --merge")
     print(json.dumps(manifest, indent=2))
     return 0
 

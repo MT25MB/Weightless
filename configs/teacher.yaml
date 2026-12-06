@@ -5,27 +5,43 @@
 # "http://localhost:11434" (the generator detects /api/generate automatically).
 endpoint: "http://localhost:11434/v1"
 
-# Default teacher: qwen3.8:27b is a dense 27B parameter model released under
+# Primary teacher: qwen3.8:27b is a dense 27B parameter model released under
 # Apache 2.0. It fits more comfortably than 32B+ models when CPU-offloaded
 # alongside 32 GB system RAM + an 8 GB GPU. Store model weights and datasets
 # on a fast SSD (not a mechanical HDD) for generation throughput.
 # Override with --model, e.g. --model qwen2.5-coder:32b
 model: "qwen3.8:27b"
 
+# Conservative context window. Small prompts, a 2048-token window and a 27B
+# teacher at 4 bits leave headroom on 32 GB of RAM while 8 GB of VRAM holds
+# what it can.
 num_ctx: 2048
 temperature: 0.2
 checkpoint_every: 25
-# Strip Qwen3 <think>...</think> reasoning blocks from teacher responses before
-# they reach filter_data.py, so training rows contain only the final command.
+
+# Instruct-style generation. Qwen3 models can emit chain-of-thought blocks;
+# setting enable_thinking to false asks for a direct answer instead.
+# Native Ollama receives "think: false"; OpenAI-compatible servers receive
+# chat_template_kwargs.enable_thinking=false. A server that ignores these keys
+# keeps its own default, so think_strip is the second line of defense.
+enable_thinking: false
+
+# Strip reasoning blocks (the model's chain of thought) from teacher responses
+# before they reach filter_data.py, so training rows contain only the answer.
 think_strip: true
+
 # Per-request timeout; a 27B dense teacher with CPU offload can be slow.
 timeout_sec: 180
 seed: 42
 
 storage:
-  # Point these at a fast SSD (for example "D:/weightless/datasets") when
-  # generating large datasets or storing checkpoints. Relative paths are
-  # resolved from the repository root. Do not store weights/data on a slow HDD.
+  # Absolute paths win over relative ones. Point these at a fast SSD, for
+  # example:
+  #   datasets_dir: "D:/weightless/data"
+  #   checkpoints_dir: "D:/weightless/runs"
+  #   artifacts_dir: "D:/weightless/artifacts"
+  # Relative paths are resolved from the repository root. Do not store
+  # weights or datasets on a slow HDD.
   datasets_dir: "data"
   checkpoints_dir: "runs"
   artifacts_dir: "artifacts"

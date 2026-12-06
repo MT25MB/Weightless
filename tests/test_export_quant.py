@@ -65,3 +65,14 @@ def test_dry_run_writes_nothing(tmp_path, capsys):
     assert code == 0
     assert "no files written" in printed
     assert not out_dir.exists()
+
+def test_main_reports_export_error_cleanly(tmp_path, capsys):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    code = eq.main(["--checkpoint", str(empty), "--out-dir", str(tmp_path / "out")])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "checkpoint has no files" in captured.err
+    assert "Traceback" not in captured.err

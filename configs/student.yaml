@@ -1,0 +1,28 @@
+# Student model registry for scripts/train_student.py.
+# Choose an entry with --student-model NAME, or point --base-model at a path
+# or id directly (that always wins). All entries are small open-weights causal
+# LMs that fit CPU training or a modest GPU.
+
+default: qwen2.5-0.5b-instruct
+
+students:
+  qwen2.5-0.5b-instruct:
+    model_id: "Qwen/Qwen2.5-0.5B-Instruct"
+    params_b: 0.5
+    family: Qwen2.5
+    max_seq_len: 256
+    notes: "Default. Half a billion parameters, comfortable on CPU."
+
+  smollm2-360m-instruct:
+    model_id: "HuggingFaceTB/SmolLM2-360M-Instruct"
+    params_b: 0.36
+    family: SmolLM2
+    max_seq_len: 256
+    notes: "The smallest option, for tight memory."
+
+  qwen3.5-0.8b:
+    model_id: "Qwen/Qwen3.5-0.8B"
+    params_b: 0.8
+    family: Qwen3.5
+    max_seq_len: 256
+    notes: "Largest of the three. Confirm the exact Hugging Face id before pulling; availability changes."

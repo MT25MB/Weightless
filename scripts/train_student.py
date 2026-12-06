@@ -6,8 +6,11 @@ offline: it validates both splits and prints the exact training plan.
 
 Usage:
     python scripts/train_student.py --train-data data/train.jsonl \
-        --val-data data/val.jsonl --base-model /models/tiny-base \
+        --val-data data/val.jsonl --student-model smollm2-360m-instruct \
         --output-dir runs/student-v1 --epochs 2 --seed 42 --dry-run
+    python scripts/train_student.py --train-data data/train.jsonl \
+        --val-data data/val.jsonl --base-model Qwen/Qwen2.5-0.5B-Instruct \
+        --output-dir runs/student-v1
 """
 
 from __future__ import annotations
@@ -26,11 +29,18 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
         sys.path.insert(0, _path)
 
 from scripts.filter_data import RowValidator  # noqa: E402
-from weightless.task_schema import DEFAULT_TASK_CONFIG_PATH, load_task_config  # noqa: E402
+from weightless.task_schema import (  # noqa: E402
+    DEFAULT_STUDENT_CONFIG_PATH,
+    DEFAULT_TASK_CONFIG_PATH,
+    StudentEntry,
+    StudentRegistry,
+    load_student_registry,
+    load_task_config,
+)
 
-DEFAULT_BASE_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 DEFAULT_EPOCHS = 2
 DEFAULT_SEED = 42
+DEFAULT_MAX_SEQ_LEN = 256
 MIN_CUDA_VRAM_GB = 2.0
 
 Trainer = Callable[["TrainingPlan", list[dict], list[dict]], None]
@@ -88,7 +98,7 @@ class TrainingPlan:
     learning_rate: float = 2e-4
     batch_size: int = 1
     gradient_accumulation_steps: int = 4
-    max_seq_len: int = 256
+    max_seq_len: int = DEFAULT_MAX_SEQ_LEN
     device: str = "auto"
     resolved_device: str | None = None
 
@@ -104,6 +114,21 @@ class TrainingPlan:
             f"lora_r={self.lora_r} max_seq_len={self.max_seq_len} "
             f"device={self.resolved_device or self.device} output_dir={self.output_dir}"
         )
+
+
+def resolve_student(
+    args: argparse.Namespace, registry: StudentRegistry
+) -> tuple[str, StudentEntry | None]:
+    """Pick the student model: --base-model wins, then --student-model, then the default."""
+    if args.base_model:
+        return args.base_model, None
+    name = args.student_model or registry.default
+    entry = registry.students.get(name)
+    if entry is None:
+        raise KeyError(
+            f"unknown student model {name!r}; choose from {sorted(registry.students)}"
+        )
+    return entry.model_id, entry
 
 
 def load_splits(
@@ -135,8 +160,54 @@ def load_splits(
     return splits[0], splits[1], problems
 
 
+def detect_eval_strategy_field(training_arguments_cls) -> str:
+    """transformers renamed evaluation_strategy to eval_strategy; support both."""
+    fields = getattr(training_arguments_cls, "__dataclass_fields__", {})
+    return "eval_strategy" if "eval_strategy" in fields else "evaluation_strategy"
+
+
+def build_training_kwargs(plan: TrainingPlan, use_cpu: bool, eval_key: str) -> dict:
+    """TrainingArguments values: evaluate and checkpoint every epoch."""
+    return {
+        "output_dir": str(plan.output_dir),
+        "num_train_epochs": plan.epochs,
+        "per_device_train_batch_size": plan.batch_size,
+        "gradient_accumulation_steps": plan.gradient_accumulation_steps,
+        "learning_rate": plan.learning_rate,
+        "seed": plan.seed,
+        "logging_steps": 10,
+        eval_key: "epoch",
+        "save_strategy": "epoch",
+        "save_total_limit": 1,
+        "load_best_model_at_end": True,
+        "metric_for_best_model": "eval_loss",
+        "greater_is_better": False,
+        "report_to": [],
+        "remove_unused_columns": False,
+        "use_cpu": use_cpu,
+    }
+
+
+def collect_metrics(log_history: list[dict], eval_metrics: dict) -> dict:
+    """Summarize Trainer history into train and validation metrics."""
+    train_losses = [
+        entry["loss"] for entry in log_history if "loss" in entry and "eval_loss" not in entry
+    ]
+    eval_losses = [entry["eval_loss"] for entry in log_history if "eval_loss" in entry]
+    epochs = [entry["epoch"] for entry in log_history if "epoch" in entry]
+    return {
+        "train_loss_last": train_losses[-1] if train_losses else None,
+        "train_steps_logged": len(train_losses),
+        "eval_loss_history": eval_losses,
+        "eval_loss_final": eval_metrics.get(
+            "eval_loss", eval_losses[-1] if eval_losses else None
+        ),
+        "epochs_completed": int(epochs[-1]) if epochs else 0,
+    }
+
+
 def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[dict]) -> None:
-    """Minimal causal-LM SFT with LoRA; dependencies are imported lazily."""
+    """Causal-LM SFT with LoRA; dependencies are imported lazily."""
     try:
         import torch
         from peft import LoraConfig, get_peft_model
@@ -220,17 +291,9 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
         ),
     )
     args = TrainingArguments(
-        output_dir=str(plan.output_dir),
-        num_train_epochs=plan.epochs,
-        per_device_train_batch_size=plan.batch_size,
-        gradient_accumulation_steps=plan.gradient_accumulation_steps,
-        learning_rate=plan.learning_rate,
-        seed=plan.seed,
-        logging_steps=10,
-        save_strategy="no",
-        report_to=[],
-        remove_unused_columns=False,
-        use_cpu=use_cpu,
+        **build_training_kwargs(
+            plan, use_cpu, detect_eval_strategy_field(TrainingArguments)
+        )
     )
     trainer = Trainer(
         model=model,
@@ -240,11 +303,23 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
         data_collator=collate,
     )
     trainer.train()
+    eval_metrics = trainer.evaluate()
+
     plan.output_dir.mkdir(parents=True, exist_ok=True)
+    # save_strategy="epoch" leaves checkpoint-* folders beside the final adapter.
     model.save_pretrained(plan.output_dir)
     tokenizer.save_pretrained(plan.output_dir)
     (plan.output_dir / "training_manifest.json").write_text(
         json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8"
+    )
+    metrics = collect_metrics(list(trainer.state.log_history), eval_metrics)
+    metrics["device"] = plan.resolved_device
+    (plan.output_dir / "training_metrics.json").write_text(
+        json.dumps(metrics, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        f"training done: train_loss={metrics['train_loss_last']} "
+        f"eval_loss={metrics['eval_loss_final']} device={plan.resolved_device}"
     )
 
 
@@ -265,7 +340,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--train-data", required=True, type=Path, help="filtered train JSONL")
     parser.add_argument("--val-data", required=True, type=Path, help="filtered val JSONL")
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
-    parser.add_argument("--base-model", default=DEFAULT_BASE_MODEL, help="local path or small base model id")
+    parser.add_argument(
+        "--student-config",
+        type=Path,
+        default=DEFAULT_STUDENT_CONFIG_PATH,
+        help="student registry YAML",
+    )
+    parser.add_argument(
+        "--student-model",
+        help="registry entry to train (default: the registry's default)",
+    )
+    parser.add_argument(
+        "--base-model",
+        default=None,
+        help="direct model id or local path; overrides --student-model",
+    )
     parser.add_argument("--output-dir", required=True, type=Path, help="adapter output directory")
     parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
@@ -286,6 +375,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--epochs must be >= 1")
 
     config = load_task_config(args.task_config)
+    registry = load_student_registry(args.student_config)
+    try:
+        model_id, student = resolve_student(args, registry)
+    except KeyError as exc:
+        parser.error(str(exc))
     train_rows, val_rows, problems = load_splits(
         args.train_data, args.val_data, RowValidator(config)
     )
@@ -296,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     plan = TrainingPlan(
-        base_model=args.base_model,
+        base_model=model_id,
         output_dir=args.output_dir,
         epochs=args.epochs,
         seed=args.seed,
@@ -304,13 +398,18 @@ def main(argv: list[str] | None = None) -> int:
         val_rows=len(val_rows),
         task_id=config.task_id,
         device=args.device,
+        max_seq_len=student.max_seq_len if student else DEFAULT_MAX_SEQ_LEN,
     )
     if args.dry_run:
         print("[dry-run] no model files written")
         print(json.dumps(plan.to_dict(), indent=2))
         return 0
 
-    run_training(plan, train_rows, val_rows)
+    try:
+        run_training(plan, train_rows, val_rows)
+    except TrainingBackendError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(plan.summary_text())
     return 0
 

@@ -1,6 +1,6 @@
 # Weightless
 
-Weightless is a compact, open-source large language model distilled from a stronger local teacher model and engineered to run on constrained hardware. Rather than forcing a massive general-purpose model onto limited memory or pretending a tiny model can answer everything, Weightless focuses on narrow, high-precision tasks (such as single-line CLI commands, structured outputs, or targeted helpers) where small models deliver fast responses and predictable resource use.
+Weightless is a compact, open-source large language model distilled from a stronger local teacher model and built to run on constrained hardware. Rather than forcing a massive general-purpose model onto limited memory or pretending a tiny model can answer everything, Weightless focuses on narrow, high-precision tasks (single-line CLI commands, structured outputs, targeted helpers) where small models stay fast and predictable.
 
 Two tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, and `json_formatter_v1` turns a log line or key-value note into one strict JSON object. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
@@ -45,11 +45,12 @@ The scripts read declarative YAML:
 | Config | What it holds |
 | --- | --- |
 | `configs/teacher.yaml` | Teacher endpoint, model, context size, sampling, checkpoint cadence, storage paths |
+| `configs/student.yaml` | Registry of compact student models (360M to 800M) and the default |
 | `configs/targets.yaml` | Hardware tiers, memory envelopes and benchmark thresholds |
 | `configs/tasks/cli_helper.yaml` | Shell-command task: prompt template, 50+ seed prompts, variation templates, command validation |
 | `configs/tasks/json_formatter.yaml` | JSON task: required keys, value types, a closed schema |
 
-Each task declares a `task_type` (`shell` or `json`), and the filter picks the matching checker: command shape and an allow-listed first token for shell tasks, parse and schema checks for JSON tasks. `cli_helper.yaml` predates the field and defaults to `shell`, so it needs no changes.
+Each task declares a `task_type` (`shell` or `json`), and the filter picks the matching checker: command shape and an allow-listed first token for shell tasks, parse and schema checks for JSON tasks. `cli_helper.yaml` predates the field and defaults to `shell`, so it needs no changes. The student registry works the same way: `train_student.py --student-model NAME` picks an entry, and `--base-model` still overrides it with any id or path.
 
 ## Quickstart
 
@@ -127,7 +128,8 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 
 ```
 AGENTS.md                      agent workflow and conventions
-configs/                       teacher, targets and task definitions
+.github/workflows/pages.yml    deploys docs/ to GitHub Pages
+configs/                       teacher, student, targets and task definitions
 src/weightless/                typed pydantic config loader
 scripts/                       generate, filter, train, evaluate, export, benchmark
 scripts/run_pipeline.py        one-command orchestrator

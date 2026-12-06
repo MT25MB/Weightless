@@ -264,3 +264,29 @@ def test_existing_prompt_loader_ignores_malformed_lines_and_normalizes(tmp_path)
         encoding="utf-8",
     )
     assert gd.load_existing_prompts(out) == {filter_data.normalize_prompt("abc")}
+
+def test_build_request_instruct_parameters():
+    _, payload = gd.build_request(
+        "http://localhost:11434/v1", "teacher", "hello", 42, enable_thinking=False
+    )
+    assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+
+    _, native = gd.build_request(
+        "http://localhost:11434", "teacher", "hello", 42, enable_thinking=False
+    )
+    assert native["think"] is False
+    assert "chat_template_kwargs" not in native
+
+    _, default = gd.build_request("http://localhost:11434/v1", "teacher", "hello", 42)
+    assert "chat_template_kwargs" not in default
+
+    _, enabled = gd.build_request(
+        "http://localhost:11434", "teacher", "hello", 42, enable_thinking=True
+    )
+    assert "think" not in enabled
+
+
+def test_teacher_config_enables_instruct_mode_by_default():
+    teacher = load_teacher_config()
+    assert teacher.enable_thinking is False
+    assert teacher.num_ctx == 2048

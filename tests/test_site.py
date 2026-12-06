@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SITE_DIR = REPO_ROOT / "docs"
@@ -141,3 +142,35 @@ def test_readme_links_site_and_repo():
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert REPO_URL in readme
     assert "docs/index.html" in readme
+
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pages.yml"
+
+
+def test_pages_workflow_is_valid():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    # PyYAML follows YAML 1.1, where a bare `on:` key parses as boolean True.
+    triggers = workflow.get("on") or workflow.get(True)
+    assert "workflow_dispatch" in triggers
+    assert triggers["push"]["branches"] == ["main"]
+
+    assert workflow["permissions"]["pages"] == "write"
+    assert workflow["permissions"]["id-token"] == "write"
+
+    job = workflow["jobs"]["deploy"]
+    assert job["environment"]["name"] == "github-pages"
+    uses = [step["uses"] for step in job["steps"] if "uses" in step]
+    for action in (
+        "actions/checkout@",
+        "actions/configure-pages@",
+        "actions/upload-pages-artifact@",
+        "actions/deploy-pages@",
+    ):
+        assert any(entry.startswith(action) for entry in uses), action
+
+    upload = next(
+        step
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/upload-pages-artifact")
+    )
+    assert upload["with"]["path"] == "docs"
+    assert (REPO_ROOT / upload["with"]["path"] / "index.html").is_file()

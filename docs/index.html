@@ -63,11 +63,12 @@
       </div>
       <div class="prose">
         <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command or one strict JSON object, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
-        <p>The teacher produces candidate commands, the verifier decides which ones survive, and the student learns from what is left. That split matters. A 27B model can be wrong in ways a small model cannot afford, so its output is filtered before it ever becomes a training label.</p>
+        <p>The teacher produces candidate outputs, the verifier decides which ones survive, and the student learns from what is left. That split matters. A 27B model can be wrong in ways a small model cannot afford, so its output is filtered before it ever becomes a training label.</p>
       </div>
       <dl class="hero-facts model-facts">
         <div><dt>Default student</dt><dd>Qwen2.5 0.5B Instruct</dd></div>
-        <div><dt>Default teacher</dt><dd>qwen3.8:27b via Ollama</dd></div>
+        <div><dt>Student options</dt><dd>360M to 800M via the registry</dd></div>
+        <div><dt>Default teacher</dt><dd>Qwen3.8-27B via Ollama</dd></div>
         <div><dt>Method</dt><dd>Sequence-level distillation with LoRA SFT</dd></div>
       </dl>
       <p class="code-note">Intended use, limitations and license notes live in the <a href="https://github.com/MT25MB/Weightless/blob/main/MODEL_CARD.md">model card</a>.</p>
@@ -239,6 +240,7 @@
             <h3>What is measured</h3>
             <p>Each benchmark pass records the machine it ran on (logical cores, available RAM, runtime backend), the size of the exported artifact, cold and warm inference latency, the peak resident memory of the process, an approximate tokens-per-second figure, and the share of test rows that pass the verifier and match the reference exactly.</p>
             <p>The report also lists each tier’s budget, meaning its RAM, VRAM, storage, accuracy and p95 latency ceilings, so a result can be read against the envelope it was judged on.</p>
+            <p>Several artifacts can be compared in one pass, for example a sub-0.5B student against a 0.5B-1.5B one, or f16 against q4 and int8 exports, with size, memory, latency and pass rate side by side.</p>
             <p>Latency and throughput use a word-count token proxy, so they need no tokenizer at runtime. That makes them cheap and reproducible, and also makes them an estimate rather than a claim about a specific inference stack.</p>
           </div>
 

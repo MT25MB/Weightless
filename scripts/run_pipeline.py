@@ -159,6 +159,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         temperature=teacher.temperature,
         timeout=teacher.timeout_sec,
         think_strip=teacher.think_strip,
+        enable_thinking=teacher.enable_thinking,
     )
     log_stage(1, "generate", f"{paths.raw} ({generation.generated} rows)")
     summary["generate"] = generation.__dict__
