@@ -233,3 +233,56 @@ def test_main_check_and_dry_run(tmp_path, capsys):
     assert ss.main(["--out-dir", str(tmp_path)]) == 0
     assert ss.main(["--out-dir", str(tmp_path), "--check"]) == 0
     assert "up to date" in capsys.readouterr().out
+
+
+def test_pipeline_summary_merges_as_smoke(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "site_summary.json",
+        {
+            "status": "smoke",
+            "measured": False,
+            "tiers": [
+                {
+                    "tier": "tier1_constrained_cpu",
+                    "verifier_pass_rate": 1.0,
+                    "mock": True,
+                }
+            ],
+            "candidates": [
+                {"name": "student", "role": "student", "verifier_pass_rate": 1.0}
+            ],
+        },
+    )
+
+    data = ss.build_site_data(summary_path=path, targets=targets)
+
+    assert data["status"] == "smoke"
+    assert "not model measurements" in data["note"]
+    assert data["tiers"][0]["tier"] == "tier1_constrained_cpu"
+    assert data["tiers"][0]["measured"] is False
+    assert data["candidates"][0]["measured"] is False
+
+
+def test_real_report_overrides_the_smoke_summary(tmp_path, targets):
+    summary = write_report(
+        tmp_path,
+        "site_summary.json",
+        {
+            "status": "smoke",
+            "tiers": [{"tier": "smoke-tier", "p95_latency_ms": 1.0}],
+        },
+    )
+    benchmark = write_report(
+        tmp_path,
+        "benchmark.json",
+        {"tiers": [{"tier": "real-tier", "p95_latency_ms": 99.0}]},
+    )
+
+    data = ss.build_site_data(
+        benchmark_path=benchmark, summary_path=summary, targets=targets
+    )
+
+    assert data["status"] == "synced"
+    assert data["tiers"][0]["tier"] == "real-tier"
+    assert data["tiers"][0]["p95_latency_ms"] == 99.0

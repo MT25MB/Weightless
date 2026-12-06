@@ -90,3 +90,39 @@ def test_skip_train_still_produces_downstream_reports(tmp_path, capsys):
     summary = json.loads(paths.summary.read_text(encoding="utf-8"))
     assert summary["skip_train"] is True
     assert "SKIPPED" in capsys.readouterr().out
+
+
+def test_smoke_run_writes_clearly_labelled_site_summary(tmp_path, capsys):
+    work = tmp_path / "smoke"
+
+    code = rp.main(["--work-dir", str(work), "--count", "20", "--smoke"])
+
+    assert code == 0
+    paths = rp.make_paths(work, "q4_k_m")
+    site = json.loads(paths.site_summary.read_text(encoding="utf-8"))
+    assert site["status"] == "smoke"
+    assert site["measured"] is False
+    assert "not model measurements" in site["note"]
+    assert len(site["tiers"]) == len(rp.load_targets_config().tiers)
+    assert all(tier["measured"] is False for tier in site["tiers"])
+    assert all(tier["mock"] is True for tier in site["tiers"])
+    assert [candidate["role"] for candidate in site["candidates"]] == [
+        "baseline",
+        "student",
+    ]
+    assert site["stages"]["export"]["quantization_status"] == "prepared"
+    summary = json.loads(paths.summary.read_text(encoding="utf-8"))
+    assert summary["smoke"] is True
+    assert summary["mock"] is True
+    assert "site summary" in capsys.readouterr().out
+
+
+def test_smoke_refuses_a_dirty_work_dir(tmp_path, capsys):
+    work = tmp_path / "dirty"
+    work.mkdir()
+    (work / "leftover.txt").write_text("x", encoding="utf-8")
+
+    code = rp.main(["--work-dir", str(work), "--count", "10", "--smoke"])
+
+    assert code == 1
+    assert "needs a clean work dir" in capsys.readouterr().err

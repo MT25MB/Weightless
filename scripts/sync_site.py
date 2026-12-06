@@ -229,15 +229,35 @@ def sample_sections(targets: TargetsConfig | None = None) -> dict:
     }
 
 
+def merge_pipeline_summary(sections: dict, payload: dict) -> None:
+    """Merge a run_pipeline summary without ever promoting it to measured."""
+    for key in ("tiers", "artifacts", "candidates", "tasks"):
+        items = [
+            {**item, "measured": bool(item.get("measured", False))}
+            for item in payload.get(key) or []
+            if isinstance(item, dict)
+        ]
+        if items:
+            sections[key] = items
+
+
 def build_site_data(
     benchmark_path: Path | None = None,
     eval_path: Path | None = None,
     targets: TargetsConfig | None = None,
+    summary_path: Path | None = None,
 ) -> dict:
     sources = [
-        str(path) for path in (benchmark_path, eval_path) if path is not None
+        str(path)
+        for path in (benchmark_path, eval_path, summary_path)
+        if path is not None
     ]
     sections = sample_sections(targets)
+    smoke = False
+    if summary_path is not None:
+        summary_payload = load_json(summary_path)
+        merge_pipeline_summary(sections, summary_payload)
+        smoke = summary_payload.get("status") == "smoke"
     if benchmark_path is not None:
         benchmark = normalize_benchmark(load_json(benchmark_path))
         if benchmark["tiers"]:
@@ -251,13 +271,24 @@ def build_site_data(
         if evaluation["tasks"]:
             sections["tasks"] = evaluation["tasks"]
 
-    status = "sample" if not sources else "synced"
-    note = (
-        "No benchmark or evaluation run has been recorded yet. "
-        "Every figure is pending."
-        if status == "sample"
-        else "Synced from report files. Sections without a report keep pending values."
-    )
+    if not sources:
+        status = "sample"
+    elif smoke and benchmark_path is None and eval_path is None:
+        status = "smoke"
+    else:
+        status = "synced"
+    if status == "sample":
+        note = (
+            "No benchmark or evaluation run has been recorded yet. "
+            "Every figure is pending."
+        )
+    elif status == "smoke":
+        note = (
+            "Smoke run from the pipeline (mock): the wiring is exercised, but "
+            "the figures are not model measurements."
+        )
+    else:
+        note = "Synced from report files. Sections without a report keep pending values."
     return {
         "schema_version": SCHEMA_VERSION,
         "status": status,
@@ -305,6 +336,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--eval", type=Path, help="evaluation JSON written by eval_model.py"
     )
     parser.add_argument(
+        "--summary",
+        type=Path,
+        help="pipeline summary JSON written by run_pipeline.py --smoke",
+    )
+    parser.add_argument(
         "--targets-config",
         type=Path,
         default=DEFAULT_TARGETS_CONFIG_PATH,
@@ -327,12 +363,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    for path in (args.benchmark, args.eval):
+    for path in (args.benchmark, args.eval, args.summary):
         if path is not None and not path.is_file():
             parser.error(f"report not found: {path}")
 
     targets = load_targets_config(args.targets_config)
-    data = build_site_data(args.benchmark, args.eval, targets)
+    data = build_site_data(args.benchmark, args.eval, targets, args.summary)
 
     if args.dry_run:
         print(json.dumps(data, indent=2))

@@ -916,6 +916,15 @@ td.num {
   opacity: 0.7;
 }
 
+.bar-fill.mock {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--accent) 0 4px,
+    transparent 4px 8px
+  );
+  opacity: 0.55;
+}
+
 .bar-gate {
   position: absolute;
   top: -0.3rem;

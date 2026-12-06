@@ -172,6 +172,13 @@
       return value ? 'PASS' : 'FAIL';
     }
 
+    function tierStatus(tier) {
+      if (tier.measured === false && !isPending(tier.verifier_pass_rate)) {
+        return 'mock';
+      }
+      return status(tier.passed);
+    }
+
     function row(cells) {
       var tr = document.createElement('tr');
       cells.forEach(function (value) {
@@ -204,7 +211,11 @@
         candidateBody.appendChild(
           row([
             candidate.name || 'unnamed',
-            candidate.role || 'candidate',
+            (candidate.role || 'candidate') +
+              (candidate.measured === false &&
+              !isPending(candidate.verifier_pass_rate)
+                ? ' (mock)'
+                : ''),
             rate(candidate.format_valid_rate),
             rate(candidate.safety_compliance_rate),
             rate(candidate.verifier_pass_rate),
@@ -250,7 +261,7 @@
             duration(tier.p95_latency_ms),
             rate(tier.verifier_pass_rate),
             speed(tier.tokens_per_second),
-            status(tier.passed),
+            tierStatus(tier),
           ])
         );
       });
@@ -281,6 +292,7 @@
           fill.className += ' pending';
           fill.style.width = '100%';
         } else {
+          if (tier.measured === false) fill.className += ' mock';
           fill.style.width =
             Math.max(2, Math.min(100, tier.verifier_pass_rate * 100)) + '%';
         }

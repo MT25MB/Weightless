@@ -41,6 +41,8 @@ from weightless.task_schema import (
 )
 
 STAGES = 7
+DEFAULT_WORK_DIR = Path("runs/pipeline")
+SMOKE_WORK_DIR = Path("runs/smoke")
 
 
 @dataclass
@@ -59,6 +61,7 @@ class PipelinePaths:
     bench_json: Path
     bench_md: Path
     summary: Path
+    site_summary: Path
 
 
 def make_paths(work_dir: Path, quant_type: str) -> PipelinePaths:
@@ -79,6 +82,7 @@ def make_paths(work_dir: Path, quant_type: str) -> PipelinePaths:
         bench_json=reports / "benchmark.json",
         bench_md=reports / "benchmark.md",
         summary=work / "pipeline_summary.json",
+        site_summary=reports / "site_summary.json",
     )
 
 
@@ -129,9 +133,89 @@ def mock_train_backend(plan: ts.TrainingPlan, train_rows: list[dict], val_rows: 
     )
 
 
+def build_site_summary(
+    summary: dict,
+    config,
+    evaluation: em.EvalResult,
+    results: list[bt.TierResult],
+) -> dict:
+    """Compact payload the static site can render, explicitly marked mock.
+
+    Nothing here is a measured run: every entry carries measured=False so the
+    site labels the figures instead of presenting them as benchmarks.
+    """
+    candidate_defaults = {
+        "size_class": "unspecified",
+        "quant": "f16",
+        "artifact_bytes": None,
+        "artifact_human": None,
+        "format_valid_rate": None,
+        "safety_compliance_rate": None,
+        "p95_latency_ms": None,
+        "mean_latency_ms": None,
+        "tokens_per_second": None,
+        "peak_rss_bytes": None,
+        "peak_rss_human": None,
+        "peak_rss_measured": False,
+    }
+
+    def candidate(name: str, role: str, metrics: em.Metrics) -> dict:
+        return {
+            **candidate_defaults,
+            **metrics.to_dict(),
+            "name": name,
+            "role": role,
+            "measured": False,
+            "mock": True,
+        }
+
+    student = evaluation.student.to_dict()
+    return {
+        "schema_version": 1,
+        "generated_by": "scripts/run_pipeline.py",
+        "kind": "pipeline-smoke",
+        "status": "smoke",
+        "mock": True,
+        "measured": False,
+        "task_id": config.task_id,
+        "work_dir": summary["work_dir"],
+        "note": (
+            "Smoke run (mock): every stage ran with stub predictors. "
+            "These figures are not model measurements."
+        ),
+        "stages": {
+            key: summary.get(key)
+            for key in ("generate", "filter", "split", "export", "benchmark")
+        },
+        "tiers": [
+            {**result.to_dict(), "measured": False, "mock": True}
+            for result in results
+        ],
+        "artifacts": [],
+        "candidates": [
+            candidate("baseline", "baseline", evaluation.baseline),
+            candidate("student", "student", evaluation.student),
+        ],
+        "tasks": [
+            {
+                "task_id": config.task_id,
+                "task_type": config.task_type,
+                "total": evaluation.test_rows,
+                "verifier_pass_rate": student["verifier_pass_rate"],
+                "exact_match_rate": student["exact_match_rate"],
+                "structural_match_rate": student["structural_match_rate"],
+            }
+        ],
+    }
+
+
 def run_pipeline(args: argparse.Namespace) -> dict:
     """Execute every stage in order and return a JSON-serializable summary."""
     paths = make_paths(args.work_dir, args.quant_type)
+    if args.smoke and paths.work_dir.exists() and any(paths.work_dir.iterdir()):
+        raise ValueError(
+            f"smoke run needs a clean work dir; {paths.work_dir} is not empty"
+        )
     paths.work_dir.mkdir(parents=True, exist_ok=True)
     config = load_task_config(args.task_config)
     teacher = load_teacher_config(args.teacher_config)
@@ -142,6 +226,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         "seed": seed,
         "count_requested": args.count,
         "mock": args.mock,
+        "smoke": args.smoke,
         "skip_train": args.skip_train,
     }
 
@@ -303,8 +388,18 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         "tiers": {result.tier: result.passed for result in results},
     }
 
+    if args.smoke:
+        site_summary = build_site_summary(summary, config, evaluation, results)
+        paths.site_summary.parent.mkdir(parents=True, exist_ok=True)
+        paths.site_summary.write_text(
+            json.dumps(site_summary, indent=2) + "\n", encoding="utf-8"
+        )
+        summary["site_summary"] = str(paths.site_summary)
+
     paths.summary.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"pipeline complete: {paths.summary}")
+    if args.smoke:
+        print(f"site summary: {paths.site_summary}")
     return summary
 
 
@@ -315,8 +410,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--count", type=int, default=20, help="number of generated rows")
     parser.add_argument("--base-model", default="local-base", help="base/baseline model name")
     parser.add_argument("--quant-type", default="q4_k_m", choices=sorted(eq.QUANT_COMMANDS))
-    parser.add_argument("--work-dir", type=Path, default=Path("runs/pipeline"))
+    parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
     parser.add_argument("--mock", action="store_true", help="all stages offline and deterministic")
+    parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help=(
+            "quick mock end-to-end run into a clean dir, exporting a compact "
+            "site summary (implies --mock)"
+        ),
+    )
     parser.add_argument(
         "--skip-train",
         action="store_true",
@@ -328,6 +431,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.smoke:
+        args.mock = True
+        if args.work_dir == DEFAULT_WORK_DIR:
+            args.work_dir = SMOKE_WORK_DIR
     if args.count < 10:
         parser.error("--count must be >= 10 for an 80/10/10 split")
     try:
