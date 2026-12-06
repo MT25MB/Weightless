@@ -540,3 +540,123 @@ def test_main_dry_run_does_not_write_mined_rows(tmp_path, config, capsys):
     assert code == 0
     assert not out.exists()
     assert "would mine 1 failure row" in capsys.readouterr().out
+
+
+def test_strip_think_tags_handles_think_and_thinking():
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+    thinking_open = chr(60) + "thinking" + chr(62)
+    thinking_close = chr(60) + "/thinking" + chr(62)
+
+    assert (
+        gd.strip_think_tags(f"{think_open}\nhidden\n{think_close}\nfind . -type f")
+        == "find . -type f"
+    )
+    assert (
+        gd.strip_think_tags(f"{thinking_open}plan{thinking_close}\nps aux") == "ps aux"
+    )
+
+
+def test_clean_response_strips_think_tag():
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+
+    assert (
+        gd.clean_response(f"{think_open}why{think_close}\ndf -h", think_strip=True)
+        == "df -h"
+    )
+
+
+def test_batching_checkpoints_each_batch(tmp_path, config):
+    out = tmp_path / "raw.jsonl"
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=out,
+        count=5,
+        seed=42,
+        endpoint="http://localhost:11434/v1",
+        model="mock-teacher",
+        mock=True,
+        batch_size=2,
+    )
+
+    progress = json.loads(
+        (tmp_path / "raw.jsonl.checkpoint.json").read_text(encoding="utf-8")
+    )
+    assert summary.generated == 5
+    assert progress["batch_size"] == 2
+    assert progress["batches_completed"] == 3
+    assert progress["schema_version"] == gd.CHECKPOINT_SCHEMA_VERSION
+
+
+def test_resume_skips_precheck_rejected_prompts(tmp_path, config):
+    out = tmp_path / "raw.jsonl"
+    calls = []
+
+    def bad_teacher(url, payload):
+        calls.append(payload)
+        return {"response": "find .\nsecond line"}
+
+    kwargs = {
+        "out_path": out,
+        "count": 2,
+        "seed": 42,
+        "endpoint": "http://localhost:11434",
+        "model": "teacher",
+        "request_fn": bad_teacher,
+        "sleep_fn": lambda _: None,
+    }
+
+    first = gd.generate_dataset(config, **kwargs)
+    assert first.generated == 0
+    assert first.rejected == 2
+    assert len(calls) == 2
+
+    second = gd.generate_dataset(config, **kwargs)
+    assert second.generated == 0
+    assert second.rejected == 0
+    assert second.already_rejected == 2
+    assert len(calls) == 2
+
+    progress = json.loads(
+        (tmp_path / "raw.jsonl.checkpoint.json").read_text(encoding="utf-8")
+    )
+    assert len(progress["rejected"]) == 2
+
+    retried = gd.generate_dataset(config, retry_rejected=True, **kwargs)
+    assert retried.rejected == 2
+    assert len(calls) == 4
+
+
+def test_precheck_can_be_disabled(tmp_path, config):
+    out = tmp_path / "raw.jsonl"
+
+    def bad_teacher(url, payload):
+        return {"response": "find .\nsecond line"}
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=out,
+        count=2,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=bad_teacher,
+        sleep_fn=lambda _: None,
+        precheck=False,
+    )
+
+    assert summary.generated == 2
+    assert summary.rejected == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_checkpoint_loader_tolerates_corrupt_file(tmp_path):
+    out = tmp_path / "raw.jsonl"
+    (tmp_path / "raw.jsonl.checkpoint.json").write_text("not json", encoding="utf-8")
+
+    state = gd.load_generation_state(out)
+
+    assert state.rejected == {}
+    assert state.batches_completed == 0

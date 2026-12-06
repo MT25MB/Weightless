@@ -21,7 +21,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +30,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import normalize_prompt
+from scripts.filter_data import RowValidator, normalize_prompt
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
@@ -63,10 +63,11 @@ MOCK_FALLBACK = "find . -maxdepth 1 -type f"
 # filter_data.py validates the response, otherwise every row fails the
 # single-line / first-token rules.
 # Tags are built with chr() so angle brackets survive source editing.
-_THINK_OPEN = chr(60) + "thinking" + chr(62)
-_THINK_CLOSE = chr(60) + "/" + "thinking" + chr(62)
+_LT = chr(60)
+_GT = chr(62)
 THINK_TAG_RE = re.compile(
-    r"\s*" + re.escape(_THINK_OPEN) + r".*?" + re.escape(_THINK_CLOSE) + r"\s*",
+    r"\s*" + _LT + r"(think|thinking)" + _GT + r".*?"
+    + _LT + r"/\1" + _GT + r"\s*",
     re.DOTALL | re.IGNORECASE,
 )
 
@@ -625,17 +626,63 @@ def load_existing_prompts(path: Path) -> set[str]:
     return seen
 
 
+CHECKPOINT_SCHEMA_VERSION = 2
+
+
+def checkpoint_path(out_path: Path) -> Path:
+    return out_path.with_name(out_path.name + ".checkpoint.json")
+
+
+@dataclass
+class GenerationState:
+    """Rejected prompts and batch progress recovered from a checkpoint."""
+
+    rejected: dict[str, dict] = field(default_factory=dict)
+    batches_completed: int = 0
+
+
+def load_generation_state(out_path: Path | None) -> GenerationState:
+    """Read a checkpoint sidecar; a missing or corrupt file starts fresh."""
+    if out_path is None:
+        return GenerationState()
+    path = checkpoint_path(out_path)
+    if not path.is_file():
+        return GenerationState()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError:
+        return GenerationState()
+    if not isinstance(payload, dict):
+        return GenerationState()
+    rejected: dict[str, dict] = {}
+    for item in payload.get("rejected") or []:
+        if isinstance(item, dict) and isinstance(item.get("prompt"), str):
+            rejected[normalize_prompt(item["prompt"])] = {
+                "prompt": item["prompt"],
+                "reason": str(item.get("reason", "rejected")),
+            }
+    try:
+        batches_completed = int(payload.get("batches_completed", 0) or 0)
+    except (TypeError, ValueError):
+        batches_completed = 0
+    return GenerationState(rejected, batches_completed)
+
+
 @dataclass
 class GenerationSummary:
     requested: int
     already_present: int
     generated: int
     failed: int
+    already_rejected: int = 0
+    rejected: int = 0
 
     def summary_text(self) -> str:
         return (
             f"requested={self.requested} already_present={self.already_present} "
-            f"generated={self.generated} failed={self.failed}"
+            f"already_rejected={self.already_rejected} "
+            f"generated={self.generated} rejected={self.rejected} "
+            f"failed={self.failed}"
         )
 
 
@@ -658,9 +705,12 @@ def generate_dataset(
     enable_thinking: bool | None = None,
     paraphrases: int = 0,
     hard_prompts: int = 0,
+    batch_size: int = 0,
+    precheck: bool = True,
+    retry_rejected: bool = False,
     progress_fn: Callable[[str], None] | None = None,
 ) -> GenerationSummary:
-    """Append new rows to out_path, skipping prompts already present there."""
+    """Append new rows to out_path, skipping prompts already accepted or rejected."""
     base_prompts = expand_seed_prompts(config.seed_prompts, count, seed)
     prompts = list(base_prompts)
     if paraphrases:
@@ -684,97 +734,141 @@ def generate_dataset(
             prompts.extend(build_hard_prompts(config, prompt, hard_prompts, seed + index))
     prompts = dedupe_prompts(prompts)
     existing = load_existing_prompts(out_path) if out_path is not None else set()
-    pending = [prompt for prompt in prompts if normalize_prompt(prompt) not in existing]
+    state = load_generation_state(out_path)
+    rejected = dict(state.rejected)
+    pending_after_existing = [
+        prompt for prompt in prompts if normalize_prompt(prompt) not in existing
+    ]
+    if retry_rejected:
+        pending = pending_after_existing
+    else:
+        pending = [
+            prompt
+            for prompt in pending_after_existing
+            if normalize_prompt(prompt) not in rejected
+        ]
     summary = GenerationSummary(
         requested=len(prompts),
-        already_present=len(prompts) - len(pending),
+        already_present=len(prompts) - len(pending_after_existing),
         generated=0,
         failed=0,
+        already_rejected=len(pending_after_existing) - len(pending),
+        rejected=0,
     )
     if dry_run:
         return summary
 
+    validator = RowValidator(config, dedupe=False) if precheck else None
+    batches_completed = state.batches_completed
     handle = None
     last_prompt: str | None = None
+    processed = 0
     started = time.perf_counter()
     tokens = 0
     log_every = checkpoint_every or 10
     reporter = progress_fn or print
 
     def write_checkpoint() -> None:
-        if out_path is not None and summary.generated:
-            checkpoint = out_path.with_name(out_path.name + ".checkpoint.json")
-            checkpoint.parent.mkdir(parents=True, exist_ok=True)
-            checkpoint.write_text(
-                json.dumps(
-                    {
-                        "rows_written": summary.generated,
-                        "last_prompt": last_prompt,
-                        "model": model,
-                        "seed": seed,
-                    },
-                    indent=2,
-                )
-                + "\n",
-                encoding="utf-8",
-            )
+        if out_path is None:
+            return
+        checkpoint = checkpoint_path(out_path)
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "schema_version": CHECKPOINT_SCHEMA_VERSION,
+            "rows_written": summary.generated,
+            "last_prompt": last_prompt,
+            "model": model,
+            "seed": seed,
+            "batch_size": batch_size,
+            "batches_completed": batches_completed,
+            "rejected": list(rejected.values()),
+        }
+        temporary = checkpoint.with_name(checkpoint.name + ".tmp")
+        temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(checkpoint)  # atomic swap; a crash never leaves half a file
+
+    batches = (
+        [pending[index : index + batch_size] for index in range(0, len(pending), batch_size)]
+        if batch_size > 0
+        else ([pending] if pending else [])
+    )
 
     try:
-        for prompt in pending:
-            teacher_prompt = format_teacher_prompt(config, prompt)
-            try:
-                response = generate_response(
-                    teacher_prompt,
-                    mock=mock,
-                    endpoint=endpoint,
-                    model=model,
-                    seed=seed,
-                    request_fn=request_fn,
-                    sleep_fn=sleep_fn,
-                    num_ctx=num_ctx,
-                    temperature=temperature,
-                    timeout=timeout,
-                    think_strip=think_strip,
-                    enable_thinking=enable_thinking,
-                )
-            except GenerationError as exc:
-                summary.failed += 1
-                print(f"warning: skipped {prompt!r}: {exc}", file=sys.stderr)
-                continue
+        for batch in batches:
+            for prompt in batch:
+                processed += 1
+                teacher_prompt = format_teacher_prompt(config, prompt)
+                try:
+                    response = generate_response(
+                        teacher_prompt,
+                        mock=mock,
+                        endpoint=endpoint,
+                        model=model,
+                        seed=seed,
+                        request_fn=request_fn,
+                        sleep_fn=sleep_fn,
+                        num_ctx=num_ctx,
+                        temperature=temperature,
+                        timeout=timeout,
+                        think_strip=think_strip,
+                        enable_thinking=enable_thinking,
+                    )
+                except GenerationError as exc:
+                    summary.failed += 1
+                    print(f"warning: skipped {prompt!r}: {exc}", file=sys.stderr)
+                    continue
 
-            row = {
-                "task_id": config.task_id,
-                "teacher_model": model,
-                "prompt": prompt,
-                "response": response,
-            }
-            if handle is None:
-                assert out_path is not None
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                handle = out_path.open("a", encoding="utf-8", newline="\n")
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-            handle.flush()  # survive interruption; each row is a resume point
-            last_prompt = prompt
-            summary.generated += 1
-            tokens += max(1, len(response.split()))
-            if checkpoint_every and summary.generated % checkpoint_every == 0:
-                write_checkpoint()
-            if not mock and (
-                summary.generated % log_every == 0
-                or summary.generated == len(pending)
-            ):
-                elapsed = max(time.perf_counter() - started, 1e-9)
-                rate = tokens / elapsed
-                eta = (len(pending) - summary.generated) * elapsed / summary.generated
-                reporter(
-                    f"progress: {summary.generated}/{len(pending)} rows, "
-                    f"{rate:.1f} tok/s, eta {eta:.0f}s"
-                )
+                row = {
+                    "task_id": config.task_id,
+                    "teacher_model": model,
+                    "prompt": prompt,
+                    "response": response,
+                }
+                if validator is not None:
+                    reason = validator.validate(row)
+                    if reason is not None:
+                        summary.rejected += 1
+                        last_prompt = prompt
+                        rejected[normalize_prompt(prompt)] = {
+                            "prompt": prompt,
+                            "reason": reason,
+                        }
+                        print(
+                            f"warning: pre-check rejected {prompt!r}: {reason}",
+                            file=sys.stderr,
+                        )
+                        continue
+
+                rejected.pop(normalize_prompt(prompt), None)
+                if handle is None:
+                    assert out_path is not None
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    handle = out_path.open("a", encoding="utf-8", newline="\n")
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+                handle.flush()  # survive interruption; each row is a resume point
+                last_prompt = prompt
+                summary.generated += 1
+                tokens += max(1, len(response.split()))
+                if checkpoint_every and summary.generated % checkpoint_every == 0:
+                    write_checkpoint()
+                if not mock and (
+                    processed % log_every == 0 or processed == len(pending)
+                ):
+                    elapsed = max(time.perf_counter() - started, 1e-9)
+                    rate = tokens / elapsed
+                    eta = (len(pending) - processed) * elapsed / processed
+                    reporter(
+                        f"progress: {summary.generated}/{len(pending)} rows, "
+                        f"{rate:.1f} tok/s, eta {eta:.0f}s"
+                    )
+            batches_completed += 1
+            write_checkpoint()
     finally:
         if handle is not None:
             handle.close()
         # Already-written rows stay on disk even on timeout, interruption or failure.
-        write_checkpoint()
+        if summary.generated or rejected or last_prompt is not None:
+            write_checkpoint()
     return summary
 
 
@@ -822,6 +916,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         metavar="N",
         help="edge-case prompts per seed prompt, stressing the task's rules",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=0,
+        metavar="N",
+        help="checkpoint after every N prompts (default: one batch)",
+    )
+    parser.add_argument(
+        "--precheck",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="reject rows that fail the task verifier before writing (default: on)",
+    )
+    parser.add_argument(
+        "--retry-rejected",
+        action="store_true",
+        help="regenerate prompts that a previous run rejected",
     )
     parser.add_argument(
         "--mine-failures",
@@ -873,6 +985,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--paraphrases must be >= 0")
     if args.hard_prompts < 0:
         parser.error("--hard-prompts must be >= 0")
+    if args.batch_size < 0:
+        parser.error("--batch-size must be >= 0")
     for path in args.mine_failures:
         if not path.is_file():
             parser.error(f"failure file not found: {path}")
@@ -909,6 +1023,9 @@ def main(argv: list[str] | None = None) -> int:
         enable_thinking=enable_thinking,
         paraphrases=args.paraphrases,
         hard_prompts=args.hard_prompts,
+        batch_size=args.batch_size,
+        precheck=args.precheck,
+        retry_rejected=args.retry_rejected,
     )
     if args.dry_run:
         print("[dry-run] no rows written")
