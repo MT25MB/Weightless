@@ -151,7 +151,7 @@ scripts/sync_site.py           syncs report JSON into the site data
 scripts/build_release_manifest.py  records release identity and metadata checksums
 runtime/runner.py              single-prompt inference runner
 docs/                          static project site (GitHub Pages ready)
-docs/data/                     generated benchmark payload the site reads
+docs/data/                     site data (benchmark payload and task examples)
 tests/                         offline pytest suite
 ```
 

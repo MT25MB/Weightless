@@ -9,7 +9,7 @@ This card describes the model the pipeline produces. The repository currently sh
 - Turning a plain-English request into a single POSIX/Linux shell command (`cli_helper_v1`).
 - Turning a log line or key-value note into one strict JSON object (`json_formatter_v1`).
 - Turning a pattern request into one Python regular expression (`regex_builder_v1`).
-- Structured outputs and other narrow, verifiable helpers.
+- Structured outputs and other narrow, checkable helpers.
 - Local inference on a workstation, a CPU-only machine, or an edge device, with prompts staying on the machine.
 - As a student model in a distillation workflow you run yourself.
 
