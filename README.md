@@ -10,7 +10,7 @@ Three tasks ship today. `cli_helper_v1` turns a plain-English request into one P
 
 The repository ships the pipeline that builds and checks Weightless: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering bad or unsafe outputs with deterministic checks, fine-tuning the student model, exporting quantized artifacts, and measuring memory, speed and accuracy across hardware tiers.
 
-Concretely, the pipeline talks to a teacher model running locally. It asks for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes the sub-1B student with LoRA. It then scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+In practice, the pipeline talks to a teacher model running locally. It asks for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes the sub-1B student with LoRA. It then scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
 
 Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, and mock mode is how most of it runs.
 
@@ -65,6 +65,12 @@ The offline demo needs nothing else. Every stage runs with deterministic stubs:
 
 ```powershell
 python scripts/run_pipeline.py --work-dir runs/demo --count 500 --mock
+```
+
+For a shorter check, `--smoke` implies mock mode, refuses a non-empty work dir, and writes a labelled `reports/site_summary.json` for the site:
+
+```powershell
+python scripts/run_pipeline.py --work-dir runs/smoke --smoke
 ```
 
 To use your own teacher, start Ollama and pull a model first:

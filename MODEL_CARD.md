@@ -107,4 +107,4 @@ These are envelopes, not achievements. The teacher does not fit in the lower tie
 
 ## Status and reproducibility
 
-The pipeline is reproducible offline with `python scripts/run_pipeline.py --work-dir runs/demo --count 500 --mock`, and on real hardware once a teacher is pulled and the optional ML packages are installed. See [README.md](README.md) for setup, quickstart and the full pipeline commands.
+The pipeline is reproducible offline with `python scripts/run_pipeline.py --work-dir runs/demo --count 500 --mock`, and on real hardware once a teacher is pulled and the optional ML packages are installed. A `--smoke` run does the same in one pass and labels its output as mock. See [README.md](README.md) for setup, quickstart and the full pipeline commands.
