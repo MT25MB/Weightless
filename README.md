@@ -100,6 +100,14 @@ python scripts/filter_data.py --in data/regex_raw.jsonl --out data/regex_clean.j
   --rejected data/regex_rejected.jsonl --task-config configs/tasks/regex_builder.yaml
 ```
 
+To filter all three tasks into clean train/val splits in one pass:
+
+```powershell
+python scripts/build_dataset.py --raw-dir data/raw --out-dir data/dataset
+```
+
+It expects `data/raw/<task>.jsonl` for each task and writes per-task clean and rejected files, plus `train.jsonl`, `val.jsonl` and `dataset_summary.json`.
+
 ## Hardware tiers
 
 The tiers describe where Weightless is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
@@ -146,6 +154,7 @@ configs/                       teacher, student, targets and task definitions
 src/weightless/                typed pydantic config loader
 scripts/                       generate, filter, train, evaluate, export, benchmark
 scripts/run_pipeline.py        one-command orchestrator
+scripts/build_dataset.py       filters tasks and writes train/val splits
 scripts/check_quality.py       release gate: pytest, references, artifact hygiene
 scripts/sync_site.py           syncs report JSON into the site data
 scripts/build_release_manifest.py  records release identity and metadata checksums
@@ -163,7 +172,7 @@ python scripts/check_quality.py   # pytest plus link, YAML and artifact checks
 python scripts/sync_site.py --check   # site data matches the committed reports
 ```
 
-The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --benchmark reports/benchmark.json --eval reports/eval.json`; with no reports it writes labelled placeholders.
+The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --latest` (newest report in `artifacts/benchmarks/`) or `--benchmark reports/benchmark.json --eval reports/eval.json`; with no reports it writes labelled placeholders.
 
 Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 

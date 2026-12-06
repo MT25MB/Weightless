@@ -285,6 +285,14 @@ def test_main_latest_requires_reports(tmp_path):
         )
 
 
+def test_gitignore_keeps_site_data_but_not_weights():
+    ignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+
+    assert "data/" in ignore
+    assert "!docs/data/" in ignore
+    assert (REPO_ROOT / "docs" / "data" / "benchmarks.json").is_file()
+
+
 def test_pipeline_summary_merges_as_smoke(tmp_path, targets):
     path = write_report(
         tmp_path,
