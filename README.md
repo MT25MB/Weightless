@@ -144,7 +144,7 @@ python -m pip install llama-cpp-python      # GGUF inference in runtime/runner.p
 python -m pip install "optimum[onnxruntime]"  # optional ONNX export
 ```
 
-For GGUF conversion and quantization, install llama.cpp and put `convert_hf_to_gguf.py` and `llama-quantize` on `PATH`, or set `LLAMA_CPP_DIR` / pass `--llama-cpp-dir`. Without them, `export_quant.py` writes a `quantize_plan.json` and keeps a safetensors fallback. To export several profiles at once, pass `--variants q4_k_m q8_0` (or any supported set); each lands in its own subdirectory and `variants.json` records the sizes and statuses.
+For GGUF conversion and quantization, install llama.cpp and put `convert_hf_to_gguf.py` and `llama-quantize` on `PATH`, or set `LLAMA_CPP_DIR` / pass `--llama-cpp-dir`. Without them, `export_quant.py` writes a `quantize_plan.json` and keeps a safetensors fallback. To export several profiles at once, pass `--variants q4_k_m q8_0` (or any supported set); each lands in its own subdirectory and `variants.json` records the sizes and statuses. Feed that file to `eval_model.py --compare --variants-manifest` or `bench_targets.py --variants-manifest` to compare the profiles side by side.
 
 When an artifact is ready to release, `scripts/build_release_manifest.py --artifact-dir <dir>` records the model id, teacher, base student, quantization format, task configs and SHA-256 checksums of its metadata. Weights and GGUFs are listed as excluded, not hashed: they stay out of Git unless you release them separately.
 

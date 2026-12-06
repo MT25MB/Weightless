@@ -317,7 +317,7 @@
             <div>
             <h3>evaluate</h3>
             <p class="script">scripts/eval_model.py</p>
-            <p>Scores a baseline and the student on held-out rows: verifier pass, exact match, structural match, format validity and safety. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 variants, replay the golden rows under <code>tests/fixtures/golden/</code> with <code>--golden</code>, or check quantization parity with <code>--parity</code>. Writes both a JSON and a Markdown report.</p>
+            <p>Scores a baseline and the student on held-out rows: verifier pass, exact match, structural match, format validity and safety. It can also compare several candidates side by side, for example a smaller student against a larger one or the exported q4/q8 variants from <code>--variants-manifest</code>, replay the golden rows under <code>tests/fixtures/golden/</code> with <code>--golden</code>, or check quantization parity with <code>--parity</code>. Writes both a JSON and a Markdown report.</p>
             <p class="output">Output: <code>reports/eval.json</code>, <code>reports/eval.md</code></p>
             </div>
             <aside class="io-card">
