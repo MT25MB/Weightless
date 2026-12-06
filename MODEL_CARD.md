@@ -7,6 +7,7 @@ This card describes the model the pipeline produces. The repository currently sh
 ## Intended use
 
 - Turning a plain-English request into a single POSIX/Linux shell command (`cli_helper_v1`).
+- Turning a log line or key-value note into one strict JSON object (`json_formatter_v1`).
 - Structured outputs and other narrow, verifiable helpers.
 - Local, privacy-preserving inference on a workstation, a CPU-only machine, or an edge device.
 - As a student model in a distillation workflow you run yourself.
@@ -15,9 +16,9 @@ It is not intended for general chat, factual question answering, code review, or
 
 ## Narrow-task scope
 
-The current task is `cli_helper_v1`. Given a request, the model should return one command on one line, with no prose, markdown fences, or backticks.
+There are two tasks, dispatched by the `task_type` field in each config.
 
-Outputs are checked against a deterministic verifier defined in `configs/tasks/cli_helper.yaml`:
+**`cli_helper_v1` (shell).** Given a request, the model returns one command on one line, with no prose, markdown fences, or backticks. `configs/tasks/cli_helper.yaml` requires:
 
 - a single line, at most 240 characters;
 - no backticks or markdown fences;
@@ -25,7 +26,15 @@ Outputs are checked against a deterministic verifier defined in `configs/tasks/c
 - an allow-listed first command token (for example `find`, `grep`, `awk`, `tar`, `ss`, `git`);
 - no duplicate prompts in the dataset.
 
-The verifier checks form and a short list of dangerous patterns. It does not prove that a command is correct, safe, or idempotent. A command can pass every rule and still be wrong for the request.
+**`json_formatter_v1` (json).** Given a log line or key-value note, the model returns one JSON object on one line. `configs/tasks/json_formatter.yaml` requires:
+
+- a single line, at most 400 characters;
+- no backticks or markdown fences;
+- a response that parses as JSON and is an object, not an array or scalar;
+- all required keys (`event`, `user`, `ip`, `timestamp`) with the declared value types;
+- no keys outside the schema.
+
+Both verifiers check form and a short list of dangerous patterns. Neither proves that an output is correct. A shell command can be syntactically valid and still destructive, and a JSON object can satisfy the schema while carrying the wrong values. Treat outputs as drafts.
 
 ## Training and distillation setup
 
@@ -36,7 +45,7 @@ The verifier checks form and a short list of dangerous patterns. It does not pro
 - **Splits:** a seeded 80/10/10 split into train, validation and test.
 - **Student:** a sub-1B causal LM, `Qwen/Qwen2.5-0.5B-Instruct` by default. LoRA SFT (r=8, alpha=16, dropout 0.05, learning rate 2e-4, max sequence length 256) trains only the adapter. Training uses CUDA when a GPU with enough free memory is available, and falls back to CPU otherwise. DirectML is used for inference on Windows AMD hardware, not for training.
 - **Distillation method:** this is sequence-level distillation by supervised fine-tuning on teacher outputs. It is not logit matching, hidden-state matching, or reinforcement learning from teacher feedback.
-- **Evaluation:** baseline versus student on held-out rows, scored by verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance.
+- **Evaluation:** baseline versus student on held-out rows, scored by verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. Several candidates can be compared in one table (for example sub-0.5B against 0.5B-1.5B, or f16 against q4 variants) with per-candidate latency and peak memory.
 
 ## Quantization trade-offs
 
@@ -50,7 +59,7 @@ The export stage merges the LoRA adapter into its base model and prepares one of
 | `int8` | ct2 or ONNX | Compact and fast on CPU runtimes; quality depends on the runtime. |
 | safetensors fallback | none | Full precision source weights when no conversion tool is installed. |
 
-Lower precision means a smaller artifact and lower memory use, but also more risk of malformed flags, dropped arguments, or subtly wrong commands. Because the task is short single-line output, small models are sensitive to that loss. Measure before trusting a tier: `scripts/bench_targets.py` records artifact size, peak RSS, p95 latency, approximate tokens per second (a word-count proxy), and task pass rate against each envelope in `configs/targets.yaml`.
+Lower precision means a smaller artifact and lower memory use, but also more risk of malformed flags, dropped arguments, invalid JSON, or subtly wrong values. Because both tasks produce short single-line output, small models are sensitive to that loss. Measure before trusting a tier: `scripts/bench_targets.py` records the machine summary, cold and warm latency, artifact size, peak RSS, approximate tokens per second (a word-count proxy), and task pass rate against each budget in `configs/targets.yaml`.
 
 Hardware envelopes the student is meant to fit:
 
@@ -65,11 +74,13 @@ These are envelopes, not achievements. The teacher does not fit in the lower tie
 
 ## Known limitations
 
-- **Narrow by design.** It handles short command-generation tasks. It has little general knowledge or reasoning outside the trained task, and it will not ask clarifying questions.
+- **Narrow by design.** It handles short single-purpose outputs: shell commands and small JSON objects. It has little general knowledge or reasoning outside the trained tasks, and it will not ask clarifying questions.
 - **No semantic safety.** The verifier blocks known destructive patterns and enforces form. It cannot tell that `find . -delete` is destructive or that a path is wrong.
+- **JSON checks are structural.** The JSON verifier confirms parsing, required keys, value types and a closed schema. It does not check that an IP looks like an IP or that a timestamp is real.
 - **Teacher errors propagate.** The student imitates the teacher, including hallucinated flags and bad defaults. Filtering removes rule-breaking outputs, not subtly incorrect ones.
+- **Mock generation emits shell-style stubs.** The offline generator is built around the shell task, so a mock JSON run produces rows the JSON verifier rejects. Use a real teacher for the JSON task.
 - **Mock numbers are meaningless for performance.** The offline pipeline uses stub predictors that answer in microseconds. Only a non-mock run on real hardware produces usable latency or throughput figures.
-- **Proxy metrics.** Tokens per second is estimated from word counts, not a tokenizer.
+- **Proxy metrics.** Tokens per second is estimated from word counts, not a tokenizer. Reported RAM is available memory at run time, not the machine's total, and VRAM is not measured, only compared against the tier's configured budget.
 - **English and Linux only.** Prompts are English and commands target POSIX/Linux. Windows and macOS specifics are out of scope.
 - **Adapter versus merged artifact.** The trained output is a LoRA adapter; behavior changes depending on whether it is merged and how it is quantized.
 - **No published weights.** Nothing here is a validated release, and no external benchmark has been run against these tiers.

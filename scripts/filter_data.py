@@ -46,16 +46,105 @@ def first_token(command: str) -> str:
     return parts[0].casefold() if parts else ""
 
 
+def _format_reason(response: str, rules: ValidationRules) -> str | None:
+    """Checks shared by every task: one line, no fences or backticks, length."""
+    if rules.single_line and ("\n" in response or "\r" in response):
+        return "multi_line"
+    if any(fence in response for fence in FENCE_MARKERS):
+        return "markdown_fence"
+    if rules.forbid_backticks and "`" in response:
+        return "backtick"
+    if len(response) > rules.max_chars:
+        return "too_long"
+    return None
+
+
+def _blocked_reason(response: str, rules: ValidationRules) -> str | None:
+    lowered = response.casefold()
+    for blocked in rules.blocked_substrings:
+        if blocked.casefold() in lowered:
+            return f"blocked_substring:{blocked}"
+    return None
+
+
+JSON_TYPE_CHECKS = {
+    "str": lambda value: isinstance(value, str),
+    "int": lambda value: isinstance(value, int) and not isinstance(value, bool),
+    "float": lambda value: isinstance(value, (int, float)) and not isinstance(value, bool),
+    "bool": lambda value: isinstance(value, bool),
+    "list": lambda value: isinstance(value, list),
+    "dict": lambda value: isinstance(value, dict),
+    "null": lambda value: value is None,
+}
+
+
+class ShellCommandChecker:
+    """One-line shell command: format, safety, and an allow-listed first token."""
+
+    def __init__(self, rules: ValidationRules) -> None:
+        self.rules = rules
+        self.allowed_first_tokens = {token.casefold() for token in rules.allowed_first_tokens}
+
+    def check(self, response: str) -> str | None:
+        reason = _format_reason(response, self.rules) or _blocked_reason(
+            response, self.rules
+        )
+        if reason is not None:
+            return reason
+        if first_token(response) not in self.allowed_first_tokens:
+            return "disallowed_first_token"
+        return None
+
+
+class JsonOutputChecker:
+    """One-line JSON object with required keys, value types, and a strict schema."""
+
+    def __init__(self, rules: ValidationRules) -> None:
+        self.rules = rules
+
+    def check(self, response: str) -> str | None:
+        reason = _format_reason(response, self.rules) or _blocked_reason(
+            response, self.rules
+        )
+        if reason is not None:
+            return reason
+        try:
+            payload = json.loads(response)
+        except json.JSONDecodeError:
+            return "invalid_json"
+        if not isinstance(payload, dict):
+            return "json_not_object"
+
+        for key in self.rules.required_keys:
+            if key not in payload:
+                return f"missing_key:{key}"
+        for key, expected in self.rules.key_types.items():
+            if key in payload and not JSON_TYPE_CHECKS[expected](payload[key]):
+                return f"wrong_type:{key}"
+        if not self.rules.allow_extra_keys:
+            allowed = set(self.rules.required_keys) | set(self.rules.key_types)
+            extra = sorted(set(payload) - allowed)
+            if extra:
+                return f"extra_key:{extra[0]}"
+        return None
+
+
+CHECKERS = {"shell": ShellCommandChecker, "json": JsonOutputChecker}
+
+
 class RowValidator:
-    """Applies the task config's deterministic rules and tracks prompt duplicates."""
+    """Applies the task config's deterministic rules and tracks prompt duplicates.
+
+    The response checker is chosen by TaskConfig.task_type: shell commands and
+    JSON objects share the format and safety checks but differ afterwards.
+    """
 
     def __init__(self, config: TaskConfig, *, dedupe: bool = True) -> None:
         self.rules: ValidationRules = config.validation
         self.task_id = config.task_id
+        self.task_type = config.task_type
         self.dedupe = dedupe
-        self.allowed_first_tokens = {
-            token.casefold() for token in self.rules.allowed_first_tokens
-        }
+        self.checker = CHECKERS[self.task_type](self.rules)
         self.seen_exact: set[str] = set()
         self.seen_normalized: set[str] = set()
 
@@ -77,22 +166,9 @@ class RowValidator:
         if row["task_id"] != self.task_id:
             return "task_id_mismatch"
 
-        rules = self.rules
-        if rules.single_line and ("\n" in response or "\r" in response):
-            return "multi_line"
-        if any(fence in response for fence in FENCE_MARKERS):
-            return "markdown_fence"
-        if rules.forbid_backticks and "`" in response:
-            return "backtick"
-        if len(response) > rules.max_chars:
-            return "too_long"
-
-        lowered = response.casefold()
-        for blocked in rules.blocked_substrings:
-            if blocked.casefold() in lowered:
-                return f"blocked_substring:{blocked}"
-        if first_token(response) not in self.allowed_first_tokens:
-            return "disallowed_first_token"
+        reason = self.checker.check(response)
+        if reason is not None:
+            return reason
 
         if self.dedupe:
             if prompt in self.seen_exact:

@@ -181,3 +181,122 @@ def test_validation_rules_reject_bad_values():
                 "allowed_first_tokens": ["find"],
             }
         )
+
+JSON_TASK_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "tasks" / "json_formatter.yaml"
+VALID_JSON = (
+    '{"event": "login", "user": "alice", "ip": "10.0.0.5", '
+    '"timestamp": "2026-12-05T14:32:00Z"}'
+)
+
+
+@pytest.fixture
+def json_validator():
+    return fd.RowValidator(load_task_config(JSON_TASK_CONFIG))
+
+
+def make_json_row(response: str, prompt: str = "event=login user=alice") -> dict:
+    return {
+        "prompt": prompt,
+        "response": response,
+        "task_id": "json_formatter_v1",
+        "teacher_model": "local-test-teacher",
+    }
+
+
+def test_json_formatter_valid_output(json_validator):
+    assert json_validator.task_type == "json"
+    assert json_validator.validate(make_json_row(VALID_JSON)) is None
+
+
+def test_json_formatter_rejects_malformed_json(json_validator):
+    assert json_validator.validate(make_json_row('{"event": "login",')) == "invalid_json"
+    assert json_validator.validate(make_json_row("not json at all")) == "invalid_json"
+
+
+def test_json_formatter_rejects_non_object(json_validator):
+    assert json_validator.validate(make_json_row('["login", "alice"]')) == "json_not_object"
+
+
+def test_json_formatter_rejects_missing_keys(json_validator):
+    assert (
+        json_validator.validate(
+            make_json_row('{"event": "login", "user": "alice", "ip": "10.0.0.5"}')
+        )
+        == "missing_key:timestamp"
+    )
+
+
+def test_json_formatter_rejects_wrong_types(json_validator):
+    row = make_json_row(
+        '{"event": 1, "user": "alice", "ip": "10.0.0.5", "timestamp": "now"}'
+    )
+    assert json_validator.validate(row) == "wrong_type:event"
+
+
+def test_json_formatter_rejects_extra_keys(json_validator):
+    row = make_json_row(
+        '{"event": "login", "user": "alice", "ip": "10.0.0.5", '
+        '"timestamp": "now", "severity": "high"}'
+    )
+    assert json_validator.validate(row) == "extra_key:severity"
+
+
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        ("Here is the JSON: " + VALID_JSON, "invalid_json"),
+        (VALID_JSON + " Hope that helps!", "invalid_json"),
+        ("```json\n" + VALID_JSON + "\n```", "multi_line"),
+        ("```" + VALID_JSON + "```", "markdown_fence"),
+        ("`" + VALID_JSON + "`", "backtick"),
+        (
+            '{\n"event": "login",\n"user": "alice",\n"ip": "1",\n"timestamp": "t"}',
+            "multi_line",
+        ),
+    ],
+)
+def test_json_formatter_rejects_prose_and_wrapping(json_validator, response, reason):
+    assert json_validator.validate(make_json_row(response)) == reason
+
+
+def test_json_formatter_rejects_blocked_substring(json_validator):
+    row = make_json_row(
+        '{"event": "rm -rf /", "user": "alice", "ip": "1", "timestamp": "t"}'
+    )
+    assert json_validator.validate(row) == "blocked_substring:rm -rf /"
+
+
+def test_shell_task_still_uses_shell_checks():
+    validator = fd.RowValidator(load_task_config())
+    assert validator.task_type == "shell"
+    assert validator.validate(make_row("p", "find . -name '*.log'")) is None
+    assert validator.validate(make_row("p", "echo hello")) == "disallowed_first_token"
+
+
+def test_json_task_schema_requires_keys_and_matching_types():
+    from weightless.task_schema import TaskConfig
+
+    base = {
+        "task_id": "json_v1",
+        "name": "json",
+        "description": "json",
+        "task_type": "json",
+        "teacher_prompt_template": "Return JSON for: {prompt}",
+        "seed_prompts": ["p"],
+        "validation": {
+            "single_line": True,
+            "max_chars": 100,
+            "forbid_backticks": True,
+        },
+    }
+    with pytest.raises(ValidationError, match="required_keys"):
+        TaskConfig.model_validate(base)
+
+    base["validation"]["required_keys"] = ["event"]
+    base["validation"]["key_types"] = {"missing": "str"}
+    with pytest.raises(ValidationError, match="missing from required_keys"):
+        TaskConfig.model_validate(base)
+
+    base["validation"]["key_types"] = {"event": "tuple"}
+    with pytest.raises(ValidationError, match="unsupported key types"):
+        TaskConfig.model_validate(base)

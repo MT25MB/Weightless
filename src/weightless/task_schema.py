@@ -6,6 +6,7 @@ Loaders are filesystem-only: no network calls, no API keys, no GPU required.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -39,18 +40,38 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+JSON_VALUE_TYPES = {"str", "int", "float", "bool", "list", "dict", "null"}
+
+
 class ValidationRules(StrictModel):
+    """Rules shared by every task, plus per-type fields.
+
+    Shell tasks use allowed_first_tokens. JSON tasks use required_keys,
+    key_types and allow_extra_keys. Both share the format and safety checks.
+    """
+
     single_line: bool
     max_chars: int = Field(gt=0)
     forbid_backticks: bool
-    blocked_substrings: list[str] = Field(min_length=1)
-    allowed_first_tokens: list[str] = Field(min_length=1)
+    blocked_substrings: list[str] = Field(default_factory=list)
+    allowed_first_tokens: list[str] = Field(default_factory=list)
+    required_keys: list[str] = Field(default_factory=list)
+    key_types: dict[str, str] = Field(default_factory=dict)
+    allow_extra_keys: bool = True
 
-    @field_validator("blocked_substrings", "allowed_first_tokens")
+    @field_validator("blocked_substrings", "allowed_first_tokens", "required_keys")
     @classmethod
     def _no_blank_rules(cls, value: list[str]) -> list[str]:
         if any(not item.strip() for item in value):
             raise ValueError("rule lists cannot contain empty values")
+        return value
+
+    @field_validator("key_types")
+    @classmethod
+    def _known_json_types(cls, value: dict[str, str]) -> dict[str, str]:
+        unknown = sorted(set(value.values()) - JSON_VALUE_TYPES)
+        if unknown:
+            raise ValueError(f"unsupported key types: {unknown}")
         return value
 
 
@@ -58,12 +79,29 @@ class TaskConfig(StrictModel):
     task_id: str = Field(min_length=1)
     name: str
     description: str
+    # "shell" keeps cli_helper.yaml working unchanged; "json" selects JSON checks.
+    task_type: Literal["shell", "json"] = "shell"
     teacher_prompt_template: str
     seed_prompts: list[str] = Field(min_length=1)
     prompt_variation_templates: list[str] = Field(
         default_factory=lambda: ["{prompt}"], min_length=1
     )
     validation: ValidationRules
+
+    @model_validator(mode="after")
+    def _rules_match_task_type(self) -> TaskConfig:
+        if self.task_type == "shell":
+            if not self.validation.allowed_first_tokens:
+                raise ValueError("shell tasks need validation.allowed_first_tokens")
+        else:
+            if not self.validation.required_keys:
+                raise ValueError("json tasks need validation.required_keys")
+            unknown = sorted(set(self.validation.key_types) - set(self.validation.required_keys))
+            if unknown:
+                raise ValueError(
+                    f"key_types references keys missing from required_keys: {unknown}"
+                )
+        return self
 
     @field_validator("teacher_prompt_template")
     @classmethod

@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -45,6 +46,109 @@ Clock = Callable[[], float]
 Predictor = Callable[[str], str]
 
 
+@dataclass
+class SystemInfo:
+    """A snapshot of the machine a benchmark ran on."""
+
+    cpu_logical_cores: int | None
+    available_ram_bytes: int | None
+    available_ram_human: str | None
+    runtime_backend: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def available_ram_bytes() -> int | None:
+    """Best-effort available system memory: psutil, then Windows, then POSIX."""
+    try:
+        import psutil
+
+        return int(psutil.virtual_memory().available)
+    except ImportError:
+        pass
+
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(status)
+        try:
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            if not kernel.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+        except OSError:
+            return None
+        return int(status.ullAvailPhys)
+
+    try:
+        pages = os.sysconf("SC_AVPHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, ValueError, OSError):
+        return None
+    if pages <= 0 or page_size <= 0:
+        return None
+    return int(pages) * int(page_size)
+
+
+def detect_runtime_backend() -> str:
+    """Best-effort inference backend: torch accelerator, llama.cpp, or none."""
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return "cuda"
+        try:
+            import torch_directml
+
+            if not hasattr(torch_directml, "is_available") or torch_directml.is_available():
+                return "directml"
+        except ImportError:
+            pass
+        mps = getattr(torch.backends, "mps", None)
+        if mps is not None and mps.is_available():
+            return "mps"
+        return "cpu"
+    except ImportError:
+        pass
+    try:
+        import llama_cpp  # noqa: F401
+
+        return "llama_cpp"
+    except ImportError:
+        return "none"
+
+
+def detect_system_info(
+    *,
+    cpu_count: int | None = None,
+    ram_bytes: int | None = None,
+    backend: str | None = None,
+) -> SystemInfo:
+    """Summarize the machine. Every probe can be overridden for tests."""
+    cores = cpu_count if cpu_count is not None else os.cpu_count()
+    memory = ram_bytes if ram_bytes is not None else available_ram_bytes()
+    return SystemInfo(
+        cpu_logical_cores=cores,
+        available_ram_bytes=memory,
+        available_ram_human=human_size(memory) if memory else None,
+        runtime_backend=backend if backend is not None else detect_runtime_backend(),
+    )
+
+
 def measure_latency(predict: Predictor, prompts: list[str], clock: Clock) -> tuple[list[str], list[float]]:
     """Run each prompt once, returning predictions and latencies in milliseconds."""
     predictions: list[str] = []
@@ -54,6 +158,23 @@ def measure_latency(predict: Predictor, prompts: list[str], clock: Clock) -> tup
         predictions.append(predict(prompt))
         latencies.append(max(0.0, (clock() - start) * 1000))
     return predictions, latencies
+
+
+def measure_cold_and_warm(
+    predict: Predictor, prompts: list[str], clock: Clock
+) -> tuple[float, list[str], list[float]]:
+    """Time the first call (cold, includes model load), then the warm calls.
+
+    Returns (cold_latency_ms, predictions, warm_latencies_ms). The first prompt
+    is run twice: once for the cold timing and once as part of the warm loop.
+    """
+    if not prompts:
+        return 0.0, [], []
+    start = clock()
+    predict(prompts[0])
+    cold_ms = max(0.0, (clock() - start) * 1000)
+    predictions, latencies = measure_latency(predict, prompts, clock)
+    return cold_ms, predictions, latencies
 
 
 def _tokens_per_second(predictions: list[str], latencies_ms: list[float]) -> float:
@@ -81,6 +202,9 @@ class TierResult:
     exact_match_rate: float
     gates: dict[str, bool]
     passed: bool
+    cold_latency_ms: float | None = None
+    mean_latency_ms: float = 0.0
+    budgets: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -98,12 +222,21 @@ def benchmark_tier(
     peak_rss_bytes: int,
     baseline_predictor: Predictor | None = None,
     clock: Clock = time.perf_counter,
+    measurements: tuple[list[str], list[float]] | None = None,
+    cold_latency_ms: float | None = None,
 ) -> TierResult:
-    """Score one tier against all configured envelopes and thresholds."""
+    """Score one tier against all configured envelopes and thresholds.
+
+    measurements lets a caller reuse one cold/warm run across every tier;
+    without it the predictor is timed here.
+    """
     verifier = RowValidator(config, dedupe=False)
-    predictions, latencies = measure_latency(
-        predict, [row["prompt"] for row in rows], clock
-    )
+    if measurements is None:
+        predictions, latencies = measure_latency(
+            predict, [row["prompt"] for row in rows], clock
+        )
+    else:
+        predictions, latencies = measurements
     passed_verifier = 0
     exact = 0
     for row, prediction in zip(rows, predictions):
@@ -151,27 +284,83 @@ def benchmark_tier(
         exact_match_rate=exact_rate,
         gates=gates,
         passed=all(gates.values()),
+        cold_latency_ms=cold_latency_ms,
+        mean_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
+        budgets={
+            "ram_gb": envelope.ram_gb,
+            "vram_gb": envelope.vram_gb,
+            "storage_gb": envelope.storage_gb,
+            "max_p95_latency_ms": thresholds.max_p95_latency_ms,
+            "min_task_accuracy": thresholds.min_task_accuracy,
+            "min_validation_pass_rate": thresholds.min_validation_pass_rate,
+        },
     )
 
 
-def render_markdown(results: list[TierResult], model_path: Path) -> str:
+def render_markdown(
+    results: list[TierResult], model_path: Path, system: SystemInfo | None = None
+) -> str:
     lines = [
         "# Weightless hardware tier benchmark",
         "",
         f"- Artifact: `{model_path}`",
         f"- Test rows: {results[0].test_rows if results else 0}",
         "- Throughput uses a word-count token proxy (no tokenizer dependency).",
-        "",
-        "| Tier | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier pass | Exact | Status |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
+    if system is not None:
+        cores = (
+            system.cpu_logical_cores
+            if system.cpu_logical_cores is not None
+            else "unknown"
+        )
+        lines.extend(
+            [
+                "",
+                "## System",
+                "",
+                f"- CPU logical cores: {cores}",
+                f"- Available RAM: {system.available_ram_human or 'unavailable'}",
+                f"- Runtime backend: {system.runtime_backend}",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "| Tier | Artifact | Peak RSS | p95 (ms) | cold (ms) | mean (ms) | tok/s | Verifier pass | Exact | Status |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        ]
+    )
     for result in results:
+        cold = (
+            f"{result.cold_latency_ms:.2f}"
+            if result.cold_latency_ms is not None
+            else "n/a"
+        )
+        rss = result.peak_rss_human if result.peak_rss_bytes else "n/a"
         lines.append(
-            f"| {result.tier} | {result.artifact_human} | {result.peak_rss_human} | "
-            f"{result.p95_latency_ms:.2f} | {result.tokens_per_second:.1f} | "
+            f"| {result.tier} | {result.artifact_human} | {rss} | "
+            f"{result.p95_latency_ms:.2f} | {cold} | {result.mean_latency_ms:.2f} | "
+            f"{result.tokens_per_second:.1f} | "
             f"{result.verifier_pass_rate:.1%} | {result.exact_match_rate:.1%} | "
             f"{'PASS' if result.passed else 'FAIL'} |"
         )
+    if results and results[0].budgets:
+        lines.extend(
+            [
+                "",
+                "## Tier budgets",
+                "",
+                "| Tier | RAM | VRAM | Storage | Accuracy gate | p95 gate |",
+                "| --- | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for result in results:
+            budget = result.budgets
+            lines.append(
+                f"| {result.tier} | {budget['ram_gb']} GB | {budget['vram_gb']} GB | "
+                f"{budget['storage_gb']} GB | {budget['min_task_accuracy']} | "
+                f"{budget['max_p95_latency_ms']} ms |"
+            )
     failed = [
         f"- `{result.tier}`: {', '.join(sorted(k for k, ok in result.gates.items() if not ok))}"
         for result in results
@@ -183,16 +372,23 @@ def render_markdown(results: list[TierResult], model_path: Path) -> str:
     return "\n".join(lines)
 
 
-def write_reports(results: list[TierResult], model_path: Path, json_path: Path, md_path: Path) -> None:
+def write_reports(
+    results: list[TierResult],
+    model_path: Path,
+    json_path: Path,
+    md_path: Path,
+    system: SystemInfo | None = None,
+) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     summary = {
         "model_path": str(model_path),
         "all_tiers_pass": all(result.passed for result in results),
+        "system": system.to_dict() if system is not None else None,
         "tiers": [result.to_dict() for result in results],
     }
     json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    md_path.write_text(render_markdown(results, model_path), encoding="utf-8")
+    md_path.write_text(render_markdown(results, model_path, system), encoding="utf-8")
 
 
 @dataclass
@@ -287,7 +483,10 @@ def compare_artifacts(
 
 
 def render_comparison_markdown(
-    comparisons: list[ArtifactComparison], tier_count: int, row_count: int
+    comparisons: list[ArtifactComparison],
+    tier_count: int,
+    row_count: int,
+    system: SystemInfo | None = None,
 ) -> str:
     lines = [
         "# Weightless artifact comparison",
@@ -295,10 +494,27 @@ def render_comparison_markdown(
         f"- Tiers: {tier_count} from `configs/targets.yaml`",
         f"- Test rows: {row_count}",
         "- Throughput uses a word-count token proxy (no tokenizer dependency).",
-        "",
-        "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+    if system is not None:
+        cores = (
+            system.cpu_logical_cores
+            if system.cpu_logical_cores is not None
+            else "unknown"
+        )
+        lines.extend(
+            [
+                f"- System: {cores} logical cores, "
+                f"{system.available_ram_human or 'unknown RAM'}, "
+                f"backend {system.runtime_backend}",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
     for item in comparisons:
         lines.append(
             f"| {item.name} | {item.size_class} | {item.quant} | {item.artifact_human} | "
@@ -316,6 +532,7 @@ def write_comparison_reports(
     row_count: int,
     json_path: Path,
     md_path: Path,
+    system: SystemInfo | None = None,
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
@@ -323,11 +540,13 @@ def write_comparison_reports(
         "all_artifacts_pass": all(
             item.tiers_passed == item.tiers_total for item in comparisons
         ),
+        "system": system.to_dict() if system is not None else None,
         "artifacts": [item.to_dict() for item in comparisons],
     }
     json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(
-        render_comparison_markdown(comparisons, tier_count, row_count), encoding="utf-8"
+        render_comparison_markdown(comparisons, tier_count, row_count, system),
+        encoding="utf-8",
     )
 
 
@@ -408,10 +627,20 @@ def main(argv: list[str] | None = None) -> int:
         comparisons = compare_artifacts(
             artifacts, targets.tiers, task_config, rows, predictor_factory
         )
+        system = detect_system_info()
         write_comparison_reports(
-            comparisons, len(targets.tiers), len(rows), args.out_json, args.out_md
+            comparisons,
+            len(targets.tiers),
+            len(rows),
+            args.out_json,
+            args.out_md,
+            system=system,
         )
-        print(render_comparison_markdown(comparisons, len(targets.tiers), len(rows)))
+        print(
+            render_comparison_markdown(
+                comparisons, len(targets.tiers), len(rows), system
+            )
+        )
         print(f"reports: {args.out_json}, {args.out_md}")
         return (
             0
@@ -433,9 +662,12 @@ def main(argv: list[str] | None = None) -> int:
             else None
         )
 
+    system = detect_system_info()
     artifact_bytes = artifact_size(args.model_path)
-    predictions, _ = measure_latency(predict, [row["prompt"] for row in rows], time.perf_counter)
-    del predictions  # inference before sampling so the peak RSS includes model load
+    cold_ms, predictions, latencies = measure_cold_and_warm(
+        predict, [row["prompt"] for row in rows], time.perf_counter
+    )
+    # Sample after the cold call so peak RSS includes the loaded model.
     peak_rss = current_peak_rss_bytes()
 
     results = [
@@ -448,11 +680,13 @@ def main(argv: list[str] | None = None) -> int:
             artifact_bytes,
             peak_rss,
             baseline_predictor=baseline,
+            measurements=(predictions, latencies),
+            cold_latency_ms=cold_ms,
         )
         for name, tier in targets.tiers.items()
     ]
-    write_reports(results, args.model_path, args.out_json, args.out_md)
-    print(render_markdown(results, args.model_path))
+    write_reports(results, args.model_path, args.out_json, args.out_md, system=system)
+    print(render_markdown(results, args.model_path, system))
     print(f"reports: {args.out_json}, {args.out_md}")
     return 0 if all(result.passed for result in results) else 1
 

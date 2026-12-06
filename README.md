@@ -2,7 +2,7 @@
 
 Weightless is a compact, open-source large language model distilled from a stronger local teacher model and engineered to run on constrained hardware. Rather than forcing a massive general-purpose model onto limited memory or pretending a tiny model can answer everything, Weightless focuses on narrow, high-precision tasks (such as single-line CLI commands, structured outputs, or targeted helpers) where small models deliver fast responses and predictable resource use.
 
-The first task is `cli_helper_v1`, which turns a plain-English request into one POSIX/Linux command. Every generated row has to survive a deterministic verifier before it can join a training split.
+Two tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, and `json_formatter_v1` turns a log line or key-value note into one strict JSON object. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
 [Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Repository](https://github.com/MT25MB/Weightless)
 
@@ -10,7 +10,7 @@ The first task is `cli_helper_v1`, which turns a plain-English request into one 
 
 The repository includes both the distilled model workflow and the end-to-end build pipeline: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering out bad or unsafe outputs deterministically, fine-tuning a compact student model, exporting quantized artifacts, and measuring real memory, speed, and accuracy across hardware tiers.
 
-Concretely, you point Weightless at a teacher model running locally. It asks that teacher for shell commands, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+Concretely, you point Weightless at a teacher model running locally. It asks that teacher for shell commands or JSON objects, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
 
 Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, and mock mode is how most of it runs.
 
@@ -46,7 +46,10 @@ The scripts read declarative YAML:
 | --- | --- |
 | `configs/teacher.yaml` | Teacher endpoint, model, context size, sampling, checkpoint cadence, storage paths |
 | `configs/targets.yaml` | Hardware tiers, memory envelopes and benchmark thresholds |
-| `configs/tasks/cli_helper.yaml` | Prompt template, seed prompts, variation templates, validation rules |
+| `configs/tasks/cli_helper.yaml` | Shell-command task: prompt template, 50+ seed prompts, variation templates, command validation |
+| `configs/tasks/json_formatter.yaml` | JSON task: required keys, value types, a closed schema |
+
+Each task declares a `task_type` (`shell` or `json`), and the filter picks the matching checker: command shape and an allow-listed first token for shell tasks, parse and schema checks for JSON tasks. `cli_helper.yaml` predates the field and defaults to `shell`, so it needs no changes.
 
 ## Quickstart
 
@@ -80,6 +83,13 @@ python runtime/runner.py --model-path runs/student-lora `
   --base-model Qwen/Qwen2.5-0.5B-Instruct --prompt "check port 8080"
 ```
 
+The JSON task runs through the same commands with its own config:
+
+```powershell
+python scripts/filter_data.py --in data/json_raw.jsonl --out data/json_clean.jsonl `
+  --rejected data/json_rejected.jsonl --task-config configs/tasks/json_formatter.yaml
+```
+
 ## Hardware tiers
 
 The tiers describe where the distilled student is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while the student is the thing being squeezed.
@@ -108,9 +118,10 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 
 ## What gets validated
 
-- The verifier in `configs/tasks/cli_helper.yaml` requires a single line, at most 240 characters, no backticks or fences, no blocked substrings, an allow-listed first token, and no duplicate prompts.
-- Evaluation reports verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance.
-- Benchmarking records artifact size, peak process RSS, p95 latency, approximate tokens per second, and task pass rate per tier. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
+- Shell tasks (`cli_helper.yaml`) require a single line, at most 240 characters, no backticks or fences, no blocked substrings, an allow-listed first token, and no duplicate prompts.
+- JSON tasks (`json_formatter.yaml`) require a single line, at most 400 characters, no fences or backticks, a parseable JSON object, all required keys (`event`, `user`, `ip`, `timestamp`), the declared value type for each, and no extra keys.
+- Evaluation reports verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 checkpoints.
+- Benchmarking records the machine summary (logical cores, available RAM, runtime backend), cold and warm latency, peak process RSS, approximate tokens per second, and task pass rate per tier against that tier's budget. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
 
 ## Project layout
 
@@ -120,6 +131,7 @@ configs/                       teacher, targets and task definitions
 src/weightless/                typed pydantic config loader
 scripts/                       generate, filter, train, evaluate, export, benchmark
 scripts/run_pipeline.py        one-command orchestrator
+scripts/check_quality.py       release gate: pytest, references, artifact hygiene
 runtime/runner.py              single-prompt inference runner
 docs/                          static project site (GitHub Pages ready)
 tests/                         offline pytest suite
@@ -129,6 +141,7 @@ tests/                         offline pytest suite
 
 ```powershell
 python -m pytest
+python scripts/check_quality.py   # pytest plus link, YAML and artifact checks
 ```
 
 The suite is offline by design: stub predictors, stub training backends, injected clocks and samplers. No GPU, model server or API key is needed. Real PEFT training and quantization tool execution are not covered by the tests.

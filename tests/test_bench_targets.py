@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -137,7 +139,8 @@ def test_reports_contain_json_summary_and_markdown_table(tmp_path, targets, rows
     assert payload["all_tiers_pass"] is True
     assert payload["tiers"][0]["tier"] == "tier0_local_rig"
     markdown = md_path.read_text(encoding="utf-8")
-    assert "| Tier | Artifact | Peak RSS | p95 (ms) | tok/s |" in markdown
+    assert "| Tier | Artifact | Peak RSS | p95 (ms) | cold (ms) |" in markdown
+    assert "## Tier budgets" in markdown
     assert "tier0_local_rig" in markdown
 
 
@@ -270,3 +273,112 @@ def test_main_artifact_comparison_dry_run_writes_nothing(tmp_path, rows, capsys)
     assert code == 0
     assert not json_path.exists()
     assert "[dry-run]" in capsys.readouterr().out
+
+def test_detect_system_info_overrides():
+    info = bt.detect_system_info(cpu_count=24, ram_bytes=16 * 1024**3, backend="cuda")
+    assert info.cpu_logical_cores == 24
+    assert info.available_ram_bytes == 16 * 1024**3
+    assert info.available_ram_human == "16.0 GiB"
+    assert info.runtime_backend == "cuda"
+    assert info.to_dict()["runtime_backend"] == "cuda"
+
+
+def test_detect_runtime_backend_prefers_torch_accelerator(monkeypatch):
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: True),
+        backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)),
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    assert bt.detect_runtime_backend() == "cuda"
+
+    fake_torch.cuda.is_available = lambda: False
+    monkeypatch.setitem(
+        sys.modules, "torch_directml", SimpleNamespace(is_available=lambda: True)
+    )
+    assert bt.detect_runtime_backend() == "directml"
+
+    monkeypatch.setitem(sys.modules, "torch_directml", None)
+    assert bt.detect_runtime_backend() == "cpu"
+
+    monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setitem(sys.modules, "llama_cpp", None)
+    assert bt.detect_runtime_backend() == "none"
+
+
+def test_available_ram_is_positive_or_unavailable():
+    ram = bt.available_ram_bytes()
+    assert ram is None or ram > 0
+
+
+def test_measure_cold_and_warm_timing():
+    ticks = iter([0.0, 0.05, 0.05, 0.06, 0.06, 0.08])
+    cold, predictions, latencies = bt.measure_cold_and_warm(
+        lambda prompt: "df -h", ["a", "b"], clock=lambda: next(ticks)
+    )
+    assert cold == pytest.approx(50.0)
+    assert predictions == ["df -h", "df -h"]
+    assert latencies == [pytest.approx(10.0), pytest.approx(20.0)]
+
+
+def test_benchmark_tier_records_cold_warm_and_budget(config, targets, rows):
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        1024,
+        1024**2,
+        measurements=(["find .", "ps aux"], [10.0, 30.0]),
+        cold_latency_ms=250.0,
+    )
+    assert result.cold_latency_ms == 250.0
+    assert result.p95_latency_ms == pytest.approx(29.0)
+    assert result.mean_latency_ms == pytest.approx(20.0)
+    assert result.budgets["ram_gb"] == 2
+    assert result.budgets["max_p95_latency_ms"] == 4000
+    assert result.to_dict()["budgets"]["min_task_accuracy"] == 0.90
+
+
+def test_render_markdown_includes_system_and_cold_warm(config, targets, rows):
+    system = bt.detect_system_info(cpu_count=24, ram_bytes=32 * 1024**3, backend="cuda")
+    result = bt.benchmark_tier(
+        "tier0_ryzen5900x_32gb_8gbvram",
+        targets.tiers["tier0_ryzen5900x_32gb_8gbvram"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        1024,
+        1024**2,
+        cold_latency_ms=12.5,
+    )
+    markdown = bt.render_markdown([result], Path("artifact"), system)
+    assert "## System" in markdown
+    assert "CPU logical cores: 24" in markdown
+    assert "Runtime backend: cuda" in markdown
+    assert "cold (ms)" in markdown
+    assert "12.50" in markdown
+    assert "## Tier budgets" in markdown
+
+
+def test_write_reports_json_includes_system_and_budgets(tmp_path, config, targets, rows):
+    system = bt.detect_system_info(cpu_count=12, ram_bytes=8 * 1024**3, backend="cpu")
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        1024,
+        1024**2,
+        clock=lambda: 0.0,
+    )
+    json_path, md_path = tmp_path / "bench.json", tmp_path / "bench.md"
+    bt.write_reports([result], tmp_path / "artifact", json_path, md_path, system=system)
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["system"]["cpu_logical_cores"] == 12
+    assert payload["system"]["runtime_backend"] == "cpu"
+    tier = payload["tiers"][0]
+    assert "cold_latency_ms" in tier and "mean_latency_ms" in tier
+    assert tier["budgets"]["ram_gb"] == 2

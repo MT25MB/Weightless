@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Weightless · local distillation for CLI models</title>
-  <meta name="description" content="Distill a local teacher model into a small CLI assistant, filter what it learns, and benchmark it across hardware tiers. Open source, no paid APIs.">
+  <title>Weightless · local distillation for small task models</title>
+  <meta name="description" content="Distill a local teacher into a small model for shell commands and strict JSON, filter what it learns, and benchmark it across hardware tiers. Open source, no paid APIs.">
   <link rel="stylesheet" href="styles.css">
   <script>document.documentElement.classList.add('js');</script>
 </head>
@@ -31,13 +31,14 @@
   <main id="main">
     <section class="hero container" id="top" aria-labelledby="hero-title">
       <h1 id="hero-title">A 27B teacher, a 0.5B student.</h1>
-      <p class="hero-lead">Local distillation for CLI commands, with filtering, evaluation and hardware benchmarks.</p>
+      <p class="hero-lead">Local distillation for CLI commands and strict JSON, filtered and benchmarked.</p>
       <div class="hero-actions">
         <a class="button primary" href="https://github.com/MT25MB/Weightless">View the repository</a>
         <a class="button ghost" href="#quickstart">Run the offline demo</a>
       </div>
       <dl class="hero-facts">
         <div><dt>Runtime</dt><dd>Python 3.11+</dd></div>
+        <div><dt>Tasks</dt><dd>Shell commands and strict JSON</dd></div>
         <div><dt>Endpoints</dt><dd>Local Ollama or OpenAI-compatible</dd></div>
         <div><dt>Tests</dt><dd>Offline pytest suite</dd></div>
       </dl>
@@ -49,7 +50,8 @@
         <p>A distillation pipeline for one machine, not a GPU cluster.</p>
       </div>
       <div class="prose">
-        <p>Weightless is a distillation pipeline for a single workstation. A larger local teacher model turns plain-English requests into shell commands. Those commands are checked against a strict verifier, split into train, validation and test sets, and used to fine-tune a small student with LoRA. The student is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
+        <p>Weightless is a distillation pipeline for a single workstation. A larger local teacher model turns plain-English requests into shell commands or JSON objects. Those answers are checked against a strict verifier, split into train, validation and test sets, and used to fine-tune a small student with LoRA. The student is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
+        <p>Two tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands and <code>json_formatter_v1</code> for strict JSON. Each config declares its task type, so shell rows are judged on command shape while JSON rows are judged on parsing, required keys and value types.</p>
         <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, and mock mode is how most of it runs.</p>
       </div>
     </section>
@@ -60,7 +62,7 @@
         <p>A small student for narrow jobs, not a chatbot.</p>
       </div>
       <div class="prose">
-        <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command or returning a structured field, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
+        <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command or one strict JSON object, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
         <p>The teacher produces candidate commands, the verifier decides which ones survive, and the student learns from what is left. That split matters. A 27B model can be wrong in ways a small model cannot afford, so its output is filtered before it ever becomes a training label.</p>
       </div>
       <dl class="hero-facts model-facts">
@@ -99,7 +101,7 @@
           <div class="tabpanel" role="tabpanel" id="panel-filter" aria-labelledby="tab-filter" tabindex="0">
             <h3>filter</h3>
             <p class="script">scripts/filter_data.py</p>
-            <p>Applies the deterministic verifier: one line, a length limit, no fences or backticks, no blocked substrings, an allowed first command token, and no duplicate prompts. Rejected rows are kept with the reason they failed.</p>
+            <p>Applies the deterministic verifier for the task type. Shell tasks get command checks: one line, a length limit, no fences or backticks, no blocked substrings, an allowed first command token, and no duplicate prompts. JSON tasks must parse as an object with the required keys, declared value types and no extra keys. Rejected rows are kept with the reason they failed.</p>
             <p class="output">Output: <code>clean.jsonl</code> and <code>rejected.jsonl</code></p>
           </div>
 
@@ -120,7 +122,7 @@
           <div class="tabpanel" role="tabpanel" id="panel-evaluate" aria-labelledby="tab-evaluate" tabindex="0">
             <h3>evaluate</h3>
             <p class="script">scripts/eval_model.py</p>
-            <p>Scores a baseline and the student on held-out rows: verifier pass, exact match, structural match, format validity and safety. Writes both a JSON and a Markdown report.</p>
+            <p>Scores a baseline and the student on held-out rows: verifier pass, exact match, structural match, format validity and safety. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 variants. Writes both a JSON and a Markdown report.</p>
             <p class="output">Output: <code>reports/eval.json</code>, <code>reports/eval.md</code></p>
           </div>
 
@@ -134,7 +136,7 @@
           <div class="tabpanel" role="tabpanel" id="panel-benchmark" aria-labelledby="tab-benchmark" tabindex="0">
             <h3>benchmark</h3>
             <p class="script">scripts/bench_targets.py</p>
-            <p>Runs the artifact against each hardware tier and measures artifact size, peak RSS, p95 latency, tokens per second and task pass rate. Every tier reports PASS or FAIL per gate.</p>
+            <p>Runs the artifact against each hardware tier and records the machine summary (logical cores, available RAM, runtime backend), cold versus warm latency, artifact size, peak RSS, tokens per second and task pass rate against that tier’s budget. Every tier reports PASS or FAIL per gate.</p>
             <p class="output">Output: <code>reports/benchmark.json</code>, <code>reports/benchmark.md</code></p>
           </div>
         </div>
@@ -235,7 +237,8 @@
         <div class="tabpanels">
           <div class="tabpanel" role="tabpanel" id="panel-measured" aria-labelledby="tab-measured" tabindex="0">
             <h3>What is measured</h3>
-            <p>Each benchmark pass records the size of the exported artifact, the peak resident memory of the process, p95 inference latency, an approximate tokens-per-second figure, and the share of test rows that pass the verifier and match the reference command exactly.</p>
+            <p>Each benchmark pass records the machine it ran on (logical cores, available RAM, runtime backend), the size of the exported artifact, cold and warm inference latency, the peak resident memory of the process, an approximate tokens-per-second figure, and the share of test rows that pass the verifier and match the reference exactly.</p>
+            <p>The report also lists each tier’s budget, meaning its RAM, VRAM, storage, accuracy and p95 latency ceilings, so a result can be read against the envelope it was judged on.</p>
             <p>Latency and throughput use a word-count token proxy, so they need no tokenizer at runtime. That makes them cheap and reproducible, and also makes them an estimate rather than a claim about a specific inference stack.</p>
           </div>
 
@@ -249,7 +252,8 @@
               <tbody>
                 <tr><th scope="row">Artifact size</th><td>not applicable</td><td>pending</td></tr>
                 <tr><th scope="row">Peak RSS</th><td>not applicable</td><td>pending</td></tr>
-                <tr><th scope="row">p95 latency</th><td>pending</td><td>pending</td></tr>
+                <tr><th scope="row">Cold latency</th><td>pending</td><td>pending</td></tr>
+                <tr><th scope="row">Warm p95 latency</th><td>pending</td><td>pending</td></tr>
                 <tr><th scope="row">Tokens per second</th><td>pending</td><td>pending</td></tr>
                 <tr><th scope="row">Exact match</th><td>pending</td><td>pending</td></tr>
                 <tr><th scope="row">Verifier pass</th><td>pending</td><td>pending</td></tr>
@@ -289,6 +293,14 @@ python scripts/filter_data.py --in data/raw.jsonl --out data/clean.jsonl --rejec
         </div>
 
         <div>
+          <h3>JSON task</h3>
+          <div class="code-block">
+            <pre><code>python scripts/filter_data.py --in data/json_raw.jsonl --out data/json_clean.jsonl --rejected data/json_rejected.jsonl --task-config configs/tasks/json_formatter.yaml</code></pre>
+          </div>
+          <p class="code-note">Strict schema checks: parse, required keys, value types, no extra keys.</p>
+        </div>
+
+        <div>
           <h3>One prompt</h3>
           <div class="code-block">
             <pre><code>python runtime/runner.py --mock --prompt "Find all .log files larger than 100MB"</code></pre>
@@ -299,9 +311,10 @@ python scripts/filter_data.py --in data/raw.jsonl --out data/clean.jsonl --rejec
         <div>
           <h3>Tests</h3>
           <div class="code-block">
-            <pre><code>python -m pytest</code></pre>
+            <pre><code>python -m pytest
+python scripts/check_quality.py</code></pre>
           </div>
-          <p class="code-note">Fully offline. Stub predictors, stub backends and injected clocks.</p>
+          <p class="code-note">Fully offline. Stub predictors, stub backends and injected clocks. The quality gate also checks links, YAML and stray artifacts.</p>
         </div>
       </div>
     </section>
