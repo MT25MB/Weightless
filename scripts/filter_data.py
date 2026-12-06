@@ -80,6 +80,9 @@ def classify_reason(reason: str) -> str:
         return "duplicate"
     return "other"
 FENCE_MARKERS = ("```", "~~~")
+THINK_RESIDUE_RE = re.compile(
+    chr(60) + r"/?(?:think|thinking)" + chr(62), re.IGNORECASE
+)
 RowT = TypeVar("RowT")
 
 
@@ -95,7 +98,9 @@ def first_token(command: str) -> str:
 
 
 def _format_reason(response: str, rules: ValidationRules) -> str | None:
-    """Checks shared by every task: one line, no fences or backticks, length."""
+    """Checks shared by every task: think leaks, one line, no fences, length."""
+    if THINK_RESIDUE_RE.search(response):
+        return "thinking_leak"
     if rules.single_line and ("\n" in response or "\r" in response):
         return "multi_line"
     if any(fence in response for fence in FENCE_MARKERS):

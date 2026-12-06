@@ -496,3 +496,39 @@ def test_triage_flag_prints_breakdown(tmp_path, capsys):
     assert "triage:" in printed
     assert "format: 1" in printed
     assert "unsafe: 1" in printed
+
+
+TASKS_DIR = Path(__file__).resolve().parents[1] / "configs" / "tasks"
+VALID_PROMPTS = {
+    "cli_helper.yaml": "list files",
+    "json_formatter.yaml": "event=login user=a",
+    "regex_builder.yaml": "match an email",
+}
+VALID_RESPONSES = {
+    "cli_helper.yaml": "find . -type f",
+    "json_formatter.yaml": (
+        '{"event": "login", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}'
+    ),
+    "regex_builder.yaml": r"[a-z]+@[a-z]+\.[a-z]+",
+}
+
+
+@pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
+def test_leaked_think_block_rejected_for_every_task(config_name):
+    config = load_task_config(TASKS_DIR / config_name)
+    open_tag = chr(60) + "think" + chr(62)
+    close_tag = chr(60) + "/think" + chr(62)
+    row = {
+        "prompt": VALID_PROMPTS[config_name],
+        "response": open_tag + "reasoning" + close_tag + VALID_RESPONSES[config_name],
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    assert fd.RowValidator(config).validate(row) == "thinking_leak"
+    assert (
+        fd.RowValidator(config).validate(
+            {**row, "response": close_tag + VALID_RESPONSES[config_name]}
+        )
+        == "thinking_leak"
+    )
