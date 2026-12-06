@@ -232,6 +232,7 @@ def test_compare_artifacts_side_by_side(tmp_path, config, targets, rows):
 
     markdown = bt.render_comparison_markdown(comparisons, len(targets.tiers), len(rows))
     assert "| Artifact | Size class | Quant | Artifact | Peak RSS |" in markdown
+    assert "| GGUF |" in markdown
     assert "student-0.5B-f16" in markdown and "tiny-0.3B-q4_k_s" in markdown
 
 

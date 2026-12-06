@@ -569,19 +569,20 @@ def render_comparison_markdown(
     lines.extend(
         [
             "",
-            "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed | Format | Safety | mean (ms) |",
-            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed | Format | Safety | mean (ms) | GGUF |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
     for item in comparisons:
         rss = item.peak_rss_human if item.peak_rss_bytes else "n/a"
+        gguf = human_size(item.gguf_total_bytes) if item.gguf_total_bytes else "n/a"
         lines.append(
             f"| {item.name} ({item.role}) | {item.size_class} | {item.quant} | "
             f"{item.artifact_human} | {rss} | {item.p95_latency_ms:.2f} | "
             f"{item.tokens_per_second:.1f} | {item.verifier_pass_rate:.1%} | "
             f"{item.exact_match_rate:.1%} | {item.tiers_passed}/{item.tiers_total} | "
             f"{item.format_valid_rate:.1%} | {item.safety_compliance_rate:.1%} | "
-            f"{item.mean_latency_ms:.2f} |"
+            f"{item.mean_latency_ms:.2f} | {gguf} |"
         )
     lines.append("")
     return "\n".join(lines)

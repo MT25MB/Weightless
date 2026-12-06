@@ -523,11 +523,12 @@ class CandidateReport:
 
     def table(self) -> list[str]:
         lines = [
-            "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS | Artifact | tok/s | Mean (ms) |",
-            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS | Artifact | tok/s | Mean (ms) | VRAM |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         for candidate in self.candidates:
             rss = human_size(candidate.peak_rss_bytes) if candidate.peak_rss_bytes else "n/a"
+            vram = human_size(candidate.vram_bytes) if candidate.vram_bytes else "n/a"
             artifact = (
                 human_size(candidate.artifact_bytes) if candidate.artifact_bytes else "n/a"
             )
@@ -538,7 +539,8 @@ class CandidateReport:
                 f"{_rate(candidate.verifier_pass, candidate.total):.1%} | "
                 f"{_rate(candidate.exact_match, candidate.total):.1%} | "
                 f"{candidate.p95_latency_ms:.2f} | {rss} | {artifact} | "
-                f"{candidate.tokens_per_second:.1f} | {candidate.mean_latency_ms:.2f} |"
+                f"{candidate.tokens_per_second:.1f} | {candidate.mean_latency_ms:.2f} | "
+                f"{vram} |"
             )
         return lines
 

@@ -224,6 +224,7 @@ def test_evaluate_candidates_table(config, rows):
 
     table = report.markdown()
     assert "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS |" in table
+    assert "| VRAM |" in table
     assert "student-0.5B-f16" in table and "unsafe-int8" in table
     payload = report.to_dict()
     assert payload["candidates"][0]["format_valid_rate"] == 1.0
