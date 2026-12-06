@@ -547,6 +547,50 @@ def test_gguf_inventory_lists_quant_variants(tmp_path):
     assert em.gguf_inventory(None) == []
 
 
+def test_build_candidates_expands_variants_manifest(tmp_path):
+    variant_dir = tmp_path / "student-q4_k_m"
+    variant_dir.mkdir()
+    manifest = tmp_path / "variants.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "variants": [
+                    {"quant_type": "q4_k_m", "out_dir": str(variant_dir)},
+                    {"quant_type": "q8_0", "out_dir": str(tmp_path / "student-q8_0")},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = argparse.Namespace(
+        mock=False,
+        candidate=[],
+        variants_manifest=manifest,
+        baseline_model=None,
+        student_model=None,
+        quantized_model=None,
+        endpoint="http://localhost:11434",
+        seed=42,
+    )
+
+    candidates = em.build_candidates(args, em.build_parser())
+
+    assert [candidate.name for candidate in candidates] == [
+        "student-q4_k_m",
+        "student-q8_0",
+    ]
+    assert all(candidate.role == "quantized" for candidate in candidates)
+    assert candidates[0].artifact_path == variant_dir
+
+
+def test_load_variant_specs_rejects_bad_manifest(tmp_path):
+    manifest = tmp_path / "variants.json"
+    manifest.write_text('{"variants": []}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="no variants"):
+        em.load_variant_specs(manifest)
+
+
 def test_candidate_metrics_record_gguf_sizes(tmp_path, config, rows):
     artifact = tmp_path / "student-q4"
     artifact.mkdir()

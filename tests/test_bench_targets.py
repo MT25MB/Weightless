@@ -547,3 +547,32 @@ def test_artifact_comparison_records_gguf_sizes(tmp_path, config, targets, rows)
     assert comparison.gguf_files[0]["quant"] == "q4_k_m"
     assert comparison.task_type == "shell"
     assert comparison.to_dict()["gguf_files"][0]["human"] == "1.0 KiB"
+
+
+def test_main_variants_manifest_comparison_mock(tmp_path, rows):
+    variants = []
+    for quant in ("q4_k_m", "q8_0"):
+        path = tmp_path / f"student-{quant}"
+        path.mkdir()
+        (path / f"student.{quant}.gguf").write_bytes(b"x" * 1024)
+        variants.append({"quant_type": quant, "out_dir": str(path)})
+    manifest = tmp_path / "variants.json"
+    manifest.write_text(json.dumps({"variants": variants}), encoding="utf-8")
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path, md_path = tmp_path / "bench.json", tmp_path / "bench.md"
+
+    code = bt.main(
+        ["--test-data", str(test_data), "--mock",
+         "--variants-manifest", str(manifest),
+         "--out-json", str(json_path), "--out-md", str(md_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert [item["name"] for item in payload["artifacts"]] == [
+        "student-q4_k_m",
+        "student-q8_0",
+    ]
+    assert all(item["role"] == "quantized" for item in payload["artifacts"])
+    assert all(item["gguf_total_bytes"] == 1024 for item in payload["artifacts"])

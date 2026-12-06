@@ -1093,6 +1093,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--quantized-model",
         help="quantized student artifact for --compare (for example a .gguf path)",
     )
+    parser.add_argument(
+        "--variants-manifest",
+        type=Path,
+        help="export variants.json to expand into --compare candidates",
+    )
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="local inference endpoint")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument(
@@ -1291,10 +1296,36 @@ def load_eval_rows(path: Path, config: TaskConfig) -> list[dict]:
     return rows
 
 
+def load_variant_specs(path: Path) -> list[tuple[str, str]]:
+    """Read export_quant's variants.json into (candidate name, artifact path)."""
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    variants = payload.get("variants") if isinstance(payload, dict) else None
+    if not isinstance(variants, list) or not variants:
+        raise ValueError(f"no variants in {path}")
+    specs: list[tuple[str, str]] = []
+    for item in variants:
+        if not isinstance(item, dict) or not isinstance(item.get("quant_type"), str):
+            raise TypeError(f"invalid variant entry in {path}: {item!r}")
+        out_dir = item.get("out_dir")
+        if not isinstance(out_dir, str) or not out_dir:
+            raise ValueError(f"variant {item['quant_type']} has no out_dir")
+        specs.append((f"student-{item['quant_type']}", out_dir))
+    return specs
+
+
 def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[Candidate]:
     if args.mock:
         return make_mock_candidates()
-    if not args.candidate:
+    specs = list(args.candidate)
+    manifest_path = getattr(args, "variants_manifest", None)
+    if manifest_path is not None:
+        try:
+            specs.extend(
+                f"{name}={path}" for name, path in load_variant_specs(manifest_path)
+            )
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            parser.error(str(exc))
+    if not specs:
         explicit = [
             (role, model)
             for role, model in (
@@ -1317,10 +1348,11 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
             ]
         parser.error(
             "--compare needs --candidate NAME=MODEL, a "
-            "--baseline-model/--student-model/--quantized-model trio, or --mock"
+            "--baseline-model/--student-model/--quantized-model trio, "
+            "--variants-manifest, or --mock"
         )
     candidates: list[Candidate] = []
-    for spec in args.candidate:
+    for spec in specs:
         name, separator, model = spec.partition("=")
         if not separator or not name.strip() or not model.strip():
             parser.error(f"invalid candidate spec (expected NAME=MODEL): {spec!r}")
@@ -1536,6 +1568,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_suite(args, parser)
     if args.parity and not args.compare:
         parser.error("--parity needs --compare")
+    if args.variants_manifest is not None and not args.compare:
+        parser.error("--variants-manifest needs --compare")
     if args.test_data is None and not args.golden:
         parser.error("--test-data or --golden is required")
     if args.test_data is not None and not args.test_data.is_file():

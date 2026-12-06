@@ -636,6 +636,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME=PATH",
         help="artifact for side-by-side comparison, repeatable (enables comparison mode)",
     )
+    parser.add_argument(
+        "--variants-manifest",
+        type=Path,
+        help="export variants.json to expand into artifact comparisons",
+    )
     parser.add_argument("--test-data", required=True, type=Path, help="held-out JSONL")
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
     parser.add_argument("--targets-config", type=Path, default=DEFAULT_TARGETS_CONFIG_PATH)
@@ -673,9 +678,18 @@ def main(argv: list[str] | None = None) -> int:
         print("error: no valid test rows", file=sys.stderr)
         return 1
 
-    if args.artifact:
+    artifact_specs = list(args.artifact)
+    if args.variants_manifest is not None:
+        try:
+            artifact_specs.extend(
+                f"{name}={path}"
+                for name, path in em.load_variant_specs(args.variants_manifest)
+            )
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            parser.error(str(exc))
+    if artifact_specs:
         artifacts: list[tuple[str, Path]] = []
-        for spec in args.artifact:
+        for spec in artifact_specs:
             try:
                 artifacts.append(parse_artifact_spec(spec))
             except ValueError as exc:
