@@ -2,7 +2,7 @@
 
 Weightless is a compact, open-source large language model distilled from a stronger local teacher model and built to run on constrained hardware. Rather than forcing a massive general-purpose model onto limited memory or pretending a tiny model can answer everything, Weightless focuses on narrow, high-precision tasks (single-line CLI commands, structured outputs, targeted helpers) where small models stay fast and predictable.
 
-Two tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, and `json_formatter_v1` turns a log line or key-value note into one strict JSON object. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
+Three tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, and `regex_builder_v1` turns a pattern request into one Python regular expression. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
 [Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Repository](https://github.com/MT25MB/Weightless)
 
@@ -10,7 +10,7 @@ Two tasks ship today. `cli_helper_v1` turns a plain-English request into one POS
 
 The repository includes both the distilled model workflow and the end-to-end build pipeline: generating synthetic training examples from a local teacher endpoint (such as Qwen3.8-27B via Ollama), filtering out bad or unsafe outputs deterministically, fine-tuning a compact student model, exporting quantized artifacts, and measuring real memory, speed, and accuracy across hardware tiers.
 
-Concretely, you point Weightless at a teacher model running locally. It asks that teacher for shell commands or JSON objects, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+Concretely, you point Weightless at a teacher model running locally. It asks that teacher for shell commands, JSON objects or regex patterns, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
 
 Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, and mock mode is how most of it runs.
 
@@ -49,8 +49,9 @@ The scripts read declarative YAML:
 | `configs/targets.yaml` | Hardware tiers, memory envelopes and benchmark thresholds |
 | `configs/tasks/cli_helper.yaml` | Shell-command task: prompt template, 50+ seed prompts, variation templates, command validation |
 | `configs/tasks/json_formatter.yaml` | JSON task: required keys, value types, a closed schema |
+| `configs/tasks/regex_builder.yaml` | Regex task: example cases the pattern must match or reject |
 
-Each task declares a `task_type` (`shell` or `json`), and the filter picks the matching checker: command shape and an allow-listed first token for shell tasks, parse and schema checks for JSON tasks. `cli_helper.yaml` predates the field and defaults to `shell`, so it needs no changes. The student registry works the same way: `train_student.py --student-model NAME` picks an entry, and `--base-model` still overrides it with any id or path.
+Each task declares a `task_type` (`shell`, `json` or `regex`), and the filter picks the matching checker: command shape and an allow-listed first token for shell tasks, parse and schema checks for JSON tasks, and `re.compile` plus example assertions for regex tasks. `cli_helper.yaml` predates the field and defaults to `shell`, so it needs no changes. The student registry works the same way: `train_student.py --student-model NAME` picks an entry, and `--base-model` still overrides it with any id or path.
 
 ## Quickstart
 
@@ -84,11 +85,13 @@ python runtime/runner.py --model-path runs/student-lora `
   --base-model Qwen/Qwen2.5-0.5B-Instruct --prompt "check port 8080"
 ```
 
-The JSON task runs through the same commands with its own config:
+The JSON and regex tasks run through the same commands with their own configs:
 
 ```powershell
 python scripts/filter_data.py --in data/json_raw.jsonl --out data/json_clean.jsonl `
   --rejected data/json_rejected.jsonl --task-config configs/tasks/json_formatter.yaml
+python scripts/filter_data.py --in data/regex_raw.jsonl --out data/regex_clean.jsonl `
+  --rejected data/regex_rejected.jsonl --task-config configs/tasks/regex_builder.yaml
 ```
 
 ## Hardware tiers
@@ -121,6 +124,7 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 
 - Shell tasks (`cli_helper.yaml`) require a single line, at most 240 characters, no backticks or fences, no blocked substrings, an allow-listed first token, and no duplicate prompts.
 - JSON tasks (`json_formatter.yaml`) require a single line, at most 400 characters, no fences or backticks, a parseable JSON object, all required keys (`event`, `user`, `ip`, `timestamp`), the declared value type for each, and no extra keys.
+- Regex tasks (`regex_builder.yaml`) require a single line, at most 240 characters, no fences or backticks, a pattern that compiles with `re.compile`, and example cases (task-level plus any per-row `test_cases`) that match or reject as declared.
 - Evaluation reports verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 checkpoints.
 - Benchmarking records the machine summary (logical cores, available RAM, runtime backend), cold and warm latency, peak process RSS, approximate tokens per second, and task pass rate per tier against that tier's budget. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
 

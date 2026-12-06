@@ -78,7 +78,7 @@
       <div class="section-grid">
         <div class="prose">
         <p>Weightless is a distillation pipeline for a single workstation. A larger local teacher model turns plain-English requests into shell commands or JSON objects. Those answers are checked against a strict verifier, split into train, validation and test sets, and used to fine-tune a small student with LoRA. The student is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
-        <p>Two tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands and <code>json_formatter_v1</code> for strict JSON. Each config declares its task type, so shell rows are judged on command shape while JSON rows are judged on parsing, required keys and value types.</p>
+        <p>Three tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands, <code>json_formatter_v1</code> for strict JSON and <code>regex_builder_v1</code> for regular expressions. Each config declares its task type, so shell rows are judged on command shape, JSON rows on parsing, required keys and value types, and regex rows on compilation and example cases.</p>
         <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, and mock mode is how most of it runs.</p>
         </div>
         <aside class="aside-visual" aria-label="Task summaries">
@@ -92,6 +92,11 @@
             <p class="aside-label">json_formatter_v1 (json)</p>
             <p>Must parse as an object: required keys, declared value types, no extra keys.</p>
           </div>
+          <div class="aside-card">
+            <p class="aside-glyph" aria-hidden="true">.*</p>
+            <p class="aside-label">regex_builder_v1 (regex)</p>
+            <p>Must compile with re.compile and match or reject every example case.</p>
+          </div>
         </aside>
       </div>
     </section>
@@ -103,7 +108,7 @@
       </div>
       <div class="section-grid">
         <div class="prose">
-        <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command or one strict JSON object, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
+        <p>Weightless is the student: a sub-1B causal language model fine-tuned from a stronger local teacher. It is built for tasks that can be checked, such as turning a request into one shell command, one strict JSON object or one regex pattern, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
         <p>The teacher produces candidate outputs, the verifier decides which ones survive, and the student learns from what is left. That split matters. A 27B model can be wrong in ways a small model cannot afford, so its output is filtered before it ever becomes a training label.</p>
         </div>
         <aside class="aside-visual">
@@ -562,6 +567,7 @@
                   <span class="control-label">Task</span>
                   <button type="button" class="chip" data-task="cli_helper" aria-pressed="true">cli_helper</button>
                   <button type="button" class="chip" data-task="json_formatter" aria-pressed="false">json_formatter</button>
+                  <button type="button" class="chip" data-task="regex_builder" aria-pressed="false">regex_builder</button>
                 </div>
                 <div class="control-group" role="group" aria-label="Hardware tier">
                   <span class="control-label">Tier</span>
@@ -754,6 +760,12 @@ python scripts/filter_data.py --in data/raw.jsonl --out data/clean.jsonl --rejec
             <pre><code>python scripts/filter_data.py --in data/json_raw.jsonl --out data/json_clean.jsonl --rejected data/json_rejected.jsonl --task-config configs/tasks/json_formatter.yaml</code></pre>
           </div>
           <p class="code-note">Strict schema checks: parse, required keys, value types, no extra keys.</p>
+
+          <h3 class="quickstart-followup">Regex task</h3>
+          <div class="code-block">
+            <pre><code>python scripts/filter_data.py --in data/regex_raw.jsonl --out data/regex_clean.jsonl --rejected data/regex_rejected.jsonl --task-config configs/tasks/regex_builder.yaml</code></pre>
+          </div>
+          <p class="code-note">Compiles the pattern with re.compile and asserts the example cases.</p>
         </div>
 
         <div>

@@ -8,6 +8,7 @@ This card describes the model the pipeline produces. The repository currently sh
 
 - Turning a plain-English request into a single POSIX/Linux shell command (`cli_helper_v1`).
 - Turning a log line or key-value note into one strict JSON object (`json_formatter_v1`).
+- Turning a pattern request into one Python regular expression (`regex_builder_v1`).
 - Structured outputs and other narrow, verifiable helpers.
 - Local inference on a workstation, a CPU-only machine, or an edge device, with prompts staying on the machine.
 - As a student model in a distillation workflow you run yourself.
@@ -16,7 +17,7 @@ It is not intended for general chat, factual question answering, code review, or
 
 ## Narrow-task scope
 
-There are two tasks, dispatched by the `task_type` field in each config.
+There are three tasks, dispatched by the `task_type` field in each config.
 
 **`cli_helper_v1` (shell).** Given a request, the model returns one command on one line, with no prose, markdown fences, or backticks. `configs/tasks/cli_helper.yaml` requires:
 
@@ -34,7 +35,14 @@ There are two tasks, dispatched by the `task_type` field in each config.
 - all required keys (`event`, `user`, `ip`, `timestamp`) with the declared value types;
 - no keys outside the schema.
 
-Both verifiers check form and a short list of dangerous patterns. Neither proves that an output is correct. A shell command can be syntactically valid and still destructive, and a JSON object can satisfy the schema while carrying the wrong values. Treat outputs as drafts.
+**`regex_builder_v1` (regex).** Given a pattern request, the model returns one Python regular expression on one line. `configs/tasks/regex_builder.yaml` requires:
+
+- a single line, at most 240 characters;
+- no backticks, markdown fences or `/.../` delimiters;
+- a pattern that compiles with `re.compile`;
+- the task's example cases, and any per-row `test_cases`, to match or reject as declared.
+
+All three verifiers check form and a short list of dangerous patterns. None proves that an output is correct. A shell command can be syntactically valid and still destructive, a JSON object can satisfy the schema while carrying the wrong values, and a regex can pass its examples while misbehaving on other input. Treat outputs as drafts.
 
 ## Training and distillation setup
 
@@ -77,6 +85,7 @@ These are envelopes, not achievements. The teacher does not fit in the lower tie
 - **Narrow by design.** It handles short single-purpose outputs: shell commands and small JSON objects. It has little general knowledge or reasoning outside the trained tasks, and it will not ask clarifying questions.
 - **No semantic safety.** The verifier blocks known destructive patterns and enforces form. It cannot tell that `find . -delete` is destructive or that a path is wrong.
 - **JSON checks are structural.** The JSON verifier confirms parsing, required keys, value types and a closed schema. It does not check that an IP looks like an IP or that a timestamp is real.
+- **Regex checks are examples, not proofs.** A pattern that passes the test cases can still be wrong, over-greedy, or slow on other input. Only a few catastrophic-backtracking shapes are blocked by substring.
 - **Teacher errors propagate.** The student imitates the teacher, including hallucinated flags and bad defaults. Filtering removes rule-breaking outputs, not subtly incorrect ones.
 - **Mock generation emits shell-style stubs.** The offline generator is built around the shell task, so a mock JSON run produces rows the JSON verifier rejects. Use a real teacher for the JSON task.
 - **Mock numbers are meaningless for performance.** The offline pipeline uses stub predictors that answer in microseconds. Only a non-mock run on real hardware produces usable latency or throughput figures.

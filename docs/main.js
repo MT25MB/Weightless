@@ -75,10 +75,12 @@
 
     function render() {
       var tier = root.querySelector('[data-tier="' + state.tier + '"]');
-      var task =
-        state.task === 'json_formatter'
-          ? 'json_formatter (JSON schema verifier)'
-          : 'cli_helper (shell verifier)';
+      var taskLabels = {
+        cli_helper: 'cli_helper (shell verifier)',
+        json_formatter: 'json_formatter (JSON schema verifier)',
+        regex_builder: 'regex_builder (regex verifier)',
+      };
+      var task = taskLabels[state.task] || taskLabels.cli_helper;
       title.textContent =
         task + ' on ' + tier.getAttribute('data-label') + ': ' + metricLabels[state.metric];
       if (state.metric === 'memory') {

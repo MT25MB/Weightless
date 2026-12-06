@@ -856,6 +856,10 @@ td.num {
   margin-bottom: 0.7rem;
 }
 
+.quickstart-followup {
+  margin-top: 1.6rem;
+}
+
 .code-block {
   position: relative;
   background: var(--code-bg);
