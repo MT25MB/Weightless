@@ -266,6 +266,21 @@ def test_suite_candidate_report_keeps_tasks(tmp_path, targets):
     assert data["tasks"][0]["candidates"][0]["name"] == "student"
 
 
+def test_check_validates_a_committed_payload_without_sources(tmp_path, targets):
+    report = write_report(
+        tmp_path, "benchmark.json", {"tiers": [{"tier": "tier1", "p95_latency_ms": 9.0}]}
+    )
+    out = tmp_path / "site"
+    ss.write_site_data(ss.build_site_data(benchmark_path=report, targets=targets), out)
+
+    assert ss.main(["--check", "--out-dir", str(out)]) == 0
+
+    (out / "benchmarks.js").write_text(
+        "window.weightlessResults = {broken};", encoding="utf-8"
+    )
+    assert ss.main(["--check", "--out-dir", str(out)]) == 1
+
+
 def test_write_site_data_outputs_json_and_js(tmp_path, targets):
     data = ss.build_site_data(targets=targets)
 

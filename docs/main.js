@@ -73,6 +73,22 @@
       tokens: 'tokens/sec gate',
     };
 
+    function tierResult(name) {
+      var results = window.weightlessResults;
+      if (!results || !results.tiers) return null;
+      for (var index = 0; index < results.tiers.length; index += 1) {
+        if (results.tiers[index].tier === name) return results.tiers[index];
+      }
+      return null;
+    }
+
+    function hasMeasurement(result) {
+      return !!result &&
+        result.measured !== false &&
+        result.verifier_pass_rate !== null &&
+        result.verifier_pass_rate !== undefined;
+    }
+
     function render() {
       var tier = root.querySelector('[data-tier="' + state.tier + '"]');
       var taskLabels = {
@@ -95,9 +111,23 @@
       } else {
         budget.textContent = tier.getAttribute('data-accuracy') + ' minimum task accuracy';
       }
-      measured.textContent = 'pending';
-      note.textContent =
-        'Budgets come from configs/targets.yaml. No measured run exists for this selection yet.';
+      var result = tierResult(state.tier);
+      if (hasMeasurement(result)) {
+        var latency =
+          result.p95_latency_ms === null || result.p95_latency_ms === undefined
+            ? 'n/a'
+            : Number(result.p95_latency_ms).toFixed(2) + ' ms';
+        measured.textContent =
+          'verifier ' + (result.verifier_pass_rate * 100).toFixed(1) + '%, p95 ' + latency;
+        note.textContent = 'Measured values come from the synced benchmark report.';
+      } else if (result && result.measured === false && result.verifier_pass_rate != null) {
+        measured.textContent = 'mock only (not a measurement)';
+        note.textContent = 'Budgets come from configs/targets.yaml. This run is not a measurement.';
+      } else {
+        measured.textContent = 'pending';
+        note.textContent =
+          'Budgets come from configs/targets.yaml. No measured run exists for this selection yet.';
+      }
     }
 
     function bind(buttons, key) {

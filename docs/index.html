@@ -413,7 +413,7 @@
                 <tr><th scope="row">Runtime / quantization</th><td>ollama / q4_k_m</td></tr>
                 <tr><th scope="row">Accuracy gate</th><td class="num">0.95</td></tr>
                 <tr><th scope="row">p95 latency gate</th><td class="num">1500 ms</td></tr>
-                <tr><th scope="row">Status</th><td>Configured, no measured artifact yet</td></tr>
+                <tr><th scope="row">Status</th><td>Configured; one experimental artifact is measured in the results table</td></tr>
               </tbody>
             </table>
             <p class="tier-note">This is the machine the teacher runs on. A 27B model at 4 bits does not fit in 8 GB of video memory, so expect CPU offload and a slow first token.</p>
@@ -448,7 +448,7 @@
                 <tr><th scope="row">Runtime / quantization</th><td>ollama / q4_k_m</td></tr>
                 <tr><th scope="row">Accuracy gate</th><td class="num">0.95</td></tr>
                 <tr><th scope="row">p95 latency gate</th><td class="num">1500 ms</td></tr>
-                <tr><th scope="row">Status</th><td>Configured, no measured artifact yet</td></tr>
+                <tr><th scope="row">Status</th><td>Configured; one experimental artifact is measured in the results table</td></tr>
               </tbody>
             </table>
             <p class="tier-note">The generic developer workstation profile, for a local GPU or a lot of RAM.</p>
@@ -483,7 +483,7 @@
                 <tr><th scope="row">Runtime / quantization</th><td>llama.cpp / q4_k_s</td></tr>
                 <tr><th scope="row">Accuracy gate</th><td class="num">0.90</td></tr>
                 <tr><th scope="row">p95 latency gate</th><td class="num">4000 ms</td></tr>
-                <tr><th scope="row">Status</th><td>Configured, no measured artifact yet</td></tr>
+                <tr><th scope="row">Status</th><td>Configured; one experimental artifact is measured in the results table</td></tr>
               </tbody>
             </table>
             <p class="tier-note">A CPU-only laptop or a small VM. The 2 GB ceiling leaves little room for a runtime, so the model has to stay small.</p>
@@ -517,7 +517,7 @@
                 <tr><th scope="row">Runtime / quantization</th><td>tflite / int8</td></tr>
                 <tr><th scope="row">Accuracy gate</th><td class="num">0.80</td></tr>
                 <tr><th scope="row">p95 latency gate</th><td class="num">10000 ms</td></tr>
-                <tr><th scope="row">Status</th><td>Configured, no measured artifact yet</td></tr>
+                <tr><th scope="row">Status</th><td>Configured; one experimental artifact is measured in the results table</td></tr>
               </tbody>
             </table>
             <p class="tier-note">Embedded hardware: half a gigabyte of RAM and an int8 runtime.</p>
@@ -585,7 +585,7 @@
 
           <div class="tabpanel" role="tabpanel" id="panel-results" aria-labelledby="tab-results" tabindex="0">
             <h3>Current results</h3>
-            <p data-results-status>No benchmark or evaluation run has been recorded yet. Every figure is pending.</p>
+            <p data-results-status>Results are rendered from the synced benchmark report when JavaScript is enabled.</p>
 
             <div class="explorer" data-explorer>
               <div class="control-row">
@@ -730,7 +730,7 @@
                 <rect class="bar-placeholder-b" x="190" y="340" width="150" height="10" rx="2"></rect>
                 <text x="348" y="349" class="axis-label">?</text>
               </svg>
-              <figcaption>Size and quality reflect the trade-offs documented in the model card; they are not measurements. Throughput bars are placeholders: no tier has been measured on real hardware yet.</figcaption>
+              <figcaption>Size and quality reflect the trade-offs documented in the model card; they are not measurements. Throughput bars are placeholders; the one measured artifact appears in the results tables.</figcaption>
             </figure>
 
             <h4 class="results-heading">Candidate comparison</h4>
@@ -761,12 +761,12 @@
 
             <figure class="chart result-chart">
               <div class="bar-chart" data-tier-chart role="img" aria-label="Verifier pass rate per hardware tier against each tier's accuracy gate">
-                <p class="tier-note">Pending: no measured run exists for any tier.</p>
+                <p class="tier-note">The per-tier chart is rendered from the synced benchmark report when JavaScript is enabled.</p>
               </div>
               <figcaption>Verifier pass per tier against its accuracy gate. Hatched rows are pending, not zero.</figcaption>
             </figure>
 
-            <p class="tier-note" data-results-note>Until these tables have measured values, the project makes no speed or accuracy claims.</p>
+            <p class="tier-note" data-results-note>The measured rows come from one small experimental run. The project still makes no broad speed or accuracy claims.</p>
           </div>
         </div>
       </div>

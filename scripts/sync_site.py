@@ -528,6 +528,36 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(data, indent=2))
         return 0
     if args.check:
+        committed = args.out_dir / JSON_NAME
+        has_sources = any(
+            value is not None
+            for value in (
+                args.benchmark,
+                args.eval,
+                args.summary,
+                args.from_dir,
+                latest_path,
+            )
+        )
+        if not has_sources and committed.is_file():
+            try:
+                status = load_json(committed).get("status")
+            except (TypeError, ValueError):
+                status = None
+            if status not in (None, "sample"):
+                # No report inputs were given, so there is nothing to rebuild
+                # from; validate the committed payload instead of calling it
+                # stale against an empty sample.
+                problems = verify_site_data(args.out_dir)
+                if problems:
+                    for problem in problems:
+                        print(f"error: {problem}", file=sys.stderr)
+                    return 1
+                print(
+                    f"site data is current: {committed} "
+                    "(validated; pass report paths to check against sources)"
+                )
+                return 0
         if data_is_current(data, args.out_dir):
             print(f"site data is up to date: {args.out_dir / JSON_NAME}")
             return 0

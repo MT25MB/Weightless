@@ -2,7 +2,7 @@
 
 Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It is meant for narrow, checkable tasks, not open-ended conversation.
 
-This card describes the model the pipeline produces. The repository currently ships the pipeline, configs and tests, not trained weights, and no real benchmark numbers have been measured yet. Claims about accuracy or speed would be premature until a non-mock run exists.
+This card describes the model the pipeline produces. The repository currently ships the pipeline, configs and tests, not trained weights. One small experimental run has been measured, and the site reports it with its limits; treat it as a wiring check, not a capability claim.
 
 ## Intended use
 

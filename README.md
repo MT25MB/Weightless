@@ -132,7 +132,7 @@ python scripts/generate_data.py --all-tasks --out data/raw --count 200
 
 ## Hardware tiers
 
-The tiers describe where Weightless is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
+The tiers describe where Weightless is meant to run. They are envelopes, and one small experimental artifact has been measured against them so far; the site shows that run and its limits. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
 
 | Tier | RAM ceiling | Runtime / quantization | Accuracy gate | p95 gate |
 | --- | ---: | --- | ---: | ---: |
@@ -195,7 +195,7 @@ tests/                            offline pytest suite
 ```powershell
 python -m pytest
 python scripts/check_quality.py   # pytest plus link, site-asset, label and artifact checks
-python scripts/sync_site.py --check   # site data matches the committed reports
+python scripts/sync_site.py --check   # validates the committed payload; pass report paths to check against sources
 ```
 
 The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --from-dir artifacts/benchmarks` (every report, oldest first), `--latest` (newest only), or explicit `--benchmark`/`--eval` paths; with no reports it writes labelled placeholders, and it verifies the written payload against the page before exiting.
