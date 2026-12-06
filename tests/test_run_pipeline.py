@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 
+from scripts import bench_targets as bt
+from scripts import export_quant as eq
 from scripts import generate_data as gd
 from scripts import run_pipeline as rp
+from scripts import sync_site as ss
 
 
 def read_jsonl(path):
@@ -144,3 +147,56 @@ def test_report_dir_receives_timestamped_reports(tmp_path):
     assert list(reports.glob("benchmark-*.md"))
     summary = json.loads((work / "pipeline_summary.json").read_text(encoding="utf-8"))
     assert summary["report_dir"] == str(reports)
+
+
+def test_variant_artifacts_flow_to_the_site(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        eq, "find_llama_cpp_tools", lambda llama_cpp_dir=None: (None, "llama-quantize")
+    )
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / "model.bin").write_bytes(b"x" * 128)
+    eq.export_variants(checkpoint, tmp_path / "variants", ["q4_k_m", "q8_0"])
+
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "prompt": f"list files {index}",
+                    "response": "find . -maxdepth 1 -type f",
+                    "task_id": "cli_helper_v1",
+                    "teacher_model": "local-teacher",
+                }
+            )
+            for index in range(3)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    reports = tmp_path / "reports"
+
+    assert bt.main(
+        [
+            "--test-data", str(test_data), "--mock",
+            "--variants-manifest", str(tmp_path / "variants" / "variants.json"),
+            "--report-dir", str(reports),
+        ]
+    ) == 0
+
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text(
+        '<script src="data/benchmarks.js"></script>', encoding="utf-8"
+    )
+    assert ss.main(["--from-dir", str(reports), "--out-dir", str(site / "data")]) == 0
+
+    data = json.loads((site / "data" / "benchmarks.json").read_text(encoding="utf-8"))
+    assert {artifact["name"] for artifact in data["artifacts"]} == {
+        "student-q4_k_m",
+        "student-q8_0",
+    }
+    assert all(artifact["measured"] for artifact in data["artifacts"])
+    assert all(
+        item["measured"] for item in data["ingestion"] if item["kind"] == "benchmark"
+    )
