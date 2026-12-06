@@ -32,7 +32,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
         sys.path.insert(0, _path)
 
 from scripts import generate_data as gd
-from scripts.export_quant import human_size
+from scripts.export_quant import artifact_size, human_size
 from scripts.filter_data import RowValidator, filter_rows
 from weightless.perf import current_peak_rss_bytes, percentile
 from weightless.task_schema import (
@@ -106,6 +106,15 @@ def _rate(count: int, total: int) -> float:
     return count / total if total else 0.0
 
 
+def _tokens_per_second(predictions: list[str], latencies_ms: list[float]) -> float:
+    """Word-count token proxy over the measured time, matching bench_targets."""
+    seconds = sum(latencies_ms) / 1000
+    if seconds <= 0:
+        return 0.0
+    tokens = sum(max(1, len(text.split())) for text in predictions)
+    return tokens / seconds
+
+
 def format_valid_text(response: str, rules: ValidationRules) -> bool:
     """Format validity only: shape, fences, backticks and length."""
     if rules.single_line and ("\n" in response or "\r" in response):
@@ -145,6 +154,22 @@ def infer_model_traits(name: str) -> tuple[str, str]:
     return size_class, quant
 
 
+def infer_candidate_role(name: str) -> str:
+    """Best-effort role label: baseline, student, quantized or candidate."""
+    lowered = name.casefold()
+    if (
+        "baseline" in lowered
+        or "tiny" in lowered
+        or re.search(r"(?:^|[-_])base(?:[-_]|$)", lowered)
+    ):
+        return "baseline"
+    if any(marker in lowered for marker in ("q4", "q8", "int8", "gguf", "iq", "onnx")):
+        return "quantized"
+    if "student" in lowered or "lora" in lowered:
+        return "student"
+    return "candidate"
+
+
 @dataclass
 class Candidate:
     """One model or quantization variant in a side-by-side comparison."""
@@ -153,6 +178,17 @@ class Candidate:
     predictor: Predictor
     size_class: str = "unspecified"
     quant: str = "f16"
+    role: str = "candidate"
+    artifact_path: Path | None = None
+    artifact_bytes: int | None = None
+
+    def resolved_artifact_bytes(self) -> int:
+        """Explicit size wins; otherwise measure the artifact path if it exists."""
+        if self.artifact_bytes is not None:
+            return self.artifact_bytes
+        if self.artifact_path is not None and self.artifact_path.exists():
+            return artifact_size(self.artifact_path)
+        return 0
 
 
 def _strided_mock(strided: int) -> Predictor:
@@ -167,12 +203,22 @@ def _strided_mock(strided: int) -> Predictor:
 
 
 def make_mock_candidates() -> list[Candidate]:
-    """Offline fixture: two size classes and three quantization levels."""
+    """Offline fixture: a weak baseline, the student, and two quantized variants."""
     return [
-        Candidate("student-0.5B-f16", _strided_mock(0), "0.5B-1.5B", "f16"),
-        Candidate("student-0.5B-q4_k_m", _strided_mock(5), "0.5B-1.5B", "q4_k_m"),
-        Candidate("student-0.5B-q4_k_s", _strided_mock(3), "0.5B-1.5B", "q4_k_s"),
-        Candidate("tiny-0.3B-q4_k_m", lambda prompt: gd.MOCK_FALLBACK, "sub-0.5B", "q4_k_m"),
+        Candidate(
+            "tiny-0.3B-q4_k_m",
+            lambda prompt: gd.MOCK_FALLBACK,
+            "sub-0.5B",
+            "q4_k_m",
+            "baseline",
+        ),
+        Candidate("student-0.5B-f16", _strided_mock(0), "0.5B-1.5B", "f16", "student"),
+        Candidate(
+            "student-0.5B-q4_k_m", _strided_mock(5), "0.5B-1.5B", "q4_k_m", "quantized"
+        ),
+        Candidate(
+            "student-0.5B-q4_k_s", _strided_mock(3), "0.5B-1.5B", "q4_k_s", "quantized"
+        ),
     ]
 
 
@@ -190,8 +236,10 @@ def timed_call(predict: Predictor, prompt: str) -> tuple[str, float]:
 @dataclass
 class CandidateMetrics:
     name: str
+    role: str
     size_class: str
     quant: str
+    artifact_bytes: int
     total: int
     format_valid: int
     safety_compliant: int
@@ -199,18 +247,22 @@ class CandidateMetrics:
     exact_match: int
     structural_match: int
     p95_latency_ms: float
+    mean_latency_ms: float
+    tokens_per_second: float
     peak_rss_bytes: int
 
     def to_dict(self) -> dict:
         data = asdict(self)
         data.update(
             {
+                "artifact_human": human_size(self.artifact_bytes) if self.artifact_bytes else None,
                 "format_valid_rate": _rate(self.format_valid, self.total),
                 "safety_compliance_rate": _rate(self.safety_compliant, self.total),
                 "verifier_pass_rate": _rate(self.verifier_pass, self.total),
                 "exact_match_rate": _rate(self.exact_match, self.total),
                 "structural_match_rate": _rate(self.structural_match, self.total),
-                "peak_rss_human": human_size(self.peak_rss_bytes),
+                "peak_rss_measured": self.peak_rss_bytes > 0,
+                "peak_rss_human": human_size(self.peak_rss_bytes) if self.peak_rss_bytes else None,
             }
         )
         return data
@@ -229,29 +281,40 @@ class CandidateReport:
             "candidates": [candidate.to_dict() for candidate in self.candidates],
         }
 
-    def markdown(self) -> str:
+    def table(self) -> list[str]:
         lines = [
-            "# Weightless candidate comparison",
-            "",
-            f"- Task: `{self.task_id}`",
-            f"- Held-out test rows: {self.test_rows}",
-            "- Format and safety are checked per row; exact match compares normalized commands.",
-            "",
-            "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS |",
-            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| Candidate | Size class | Quant | Format | Safety | Verifier | Exact | p95 (ms) | Peak RSS | Artifact | tok/s | Mean (ms) |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         for candidate in self.candidates:
+            rss = human_size(candidate.peak_rss_bytes) if candidate.peak_rss_bytes else "n/a"
+            artifact = (
+                human_size(candidate.artifact_bytes) if candidate.artifact_bytes else "n/a"
+            )
             lines.append(
-                f"| {candidate.name} | {candidate.size_class} | {candidate.quant} | "
+                f"| {candidate.name} ({candidate.role}) | {candidate.size_class} | {candidate.quant} | "
                 f"{_rate(candidate.format_valid, candidate.total):.1%} | "
                 f"{_rate(candidate.safety_compliant, candidate.total):.1%} | "
                 f"{_rate(candidate.verifier_pass, candidate.total):.1%} | "
                 f"{_rate(candidate.exact_match, candidate.total):.1%} | "
-                f"{candidate.p95_latency_ms:.2f} | "
-                f"{human_size(candidate.peak_rss_bytes)} |"
+                f"{candidate.p95_latency_ms:.2f} | {rss} | {artifact} | "
+                f"{candidate.tokens_per_second:.1f} | {candidate.mean_latency_ms:.2f} |"
             )
-        lines.append("")
-        return "\n".join(lines)
+        return lines
+
+    def markdown(self) -> str:
+        return "\n".join(
+            [
+                "# Weightless candidate comparison",
+                "",
+                f"- Task: `{self.task_id}`",
+                f"- Held-out test rows: {self.test_rows}",
+                "- Format and safety are checked per row; exact match compares normalized commands.",
+                "",
+                *self.table(),
+                "",
+            ]
+        )
 
 
 def evaluate_candidates(
@@ -268,8 +331,10 @@ def evaluate_candidates(
         verifier = RowValidator(config, dedupe=False)
         counts: Counter[str] = Counter()
         latencies: list[float] = []
+        predictions: list[str] = []
         for row in rows:
             prediction, latency = timed_fn(candidate.predictor, row["prompt"])
+            predictions.append(prediction)
             latencies.append(latency)
             counts["format_valid"] += format_valid_text(prediction, config.validation)
             counts["safety"] += safety_compliant_text(prediction, config.validation)
@@ -283,8 +348,10 @@ def evaluate_candidates(
         metrics.append(
             CandidateMetrics(
                 name=candidate.name,
+                role=candidate.role,
                 size_class=candidate.size_class,
                 quant=candidate.quant,
+                artifact_bytes=candidate.resolved_artifact_bytes(),
                 total=len(rows),
                 format_valid=counts["format_valid"],
                 safety_compliant=counts["safety"],
@@ -292,6 +359,8 @@ def evaluate_candidates(
                 exact_match=counts["exact"],
                 structural_match=counts["structural"],
                 p95_latency_ms=percentile(latencies, 0.95),
+                mean_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
+                tokens_per_second=_tokens_per_second(predictions, latencies),
                 peak_rss_bytes=rss_fn(),
             )
         )
@@ -299,6 +368,115 @@ def evaluate_candidates(
 
 
 def write_candidate_reports(report: CandidateReport, json_path: Path, markdown_path: Path) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    markdown_path.write_text(report.markdown(), encoding="utf-8")
+
+
+@dataclass
+class SuiteCandidateReport:
+    """Candidate comparison repeated across several tasks."""
+
+    task_reports: list[CandidateReport]
+    candidates: list[CandidateMetrics]
+
+    def to_dict(self) -> dict:
+        return {
+            "candidates": [candidate.to_dict() for candidate in self.candidates],
+            "tasks": [report.to_dict() for report in self.task_reports],
+        }
+
+    def markdown(self) -> str:
+        lines = [
+            "# Weightless multi-task candidate comparison",
+            "",
+            f"- Tasks: {len(self.task_reports)}",
+            "- Aggregate rates sum every task's rows; p95 is the worst task and tok/s is row-weighted.",
+            "",
+            "| Candidate | Role | Rows | Format | Safety | Verifier | Exact | p95 (ms) | tok/s | Artifact | Peak RSS |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for candidate in self.candidates:
+            rss = human_size(candidate.peak_rss_bytes) if candidate.peak_rss_bytes else "n/a"
+            artifact = (
+                human_size(candidate.artifact_bytes) if candidate.artifact_bytes else "n/a"
+            )
+            lines.append(
+                f"| {candidate.name} | {candidate.role} | {candidate.total} | "
+                f"{_rate(candidate.format_valid, candidate.total):.1%} | "
+                f"{_rate(candidate.safety_compliant, candidate.total):.1%} | "
+                f"{_rate(candidate.verifier_pass, candidate.total):.1%} | "
+                f"{_rate(candidate.exact_match, candidate.total):.1%} | "
+                f"{candidate.p95_latency_ms:.2f} | {candidate.tokens_per_second:.1f} | "
+                f"{artifact} | {rss} |"
+            )
+        for report in self.task_reports:
+            lines.extend(["", f"## {report.task_id}", "", *report.table()])
+        lines.append("")
+        return "\n".join(lines)
+
+
+def aggregate_candidates(task_reports: list[CandidateReport]) -> list[CandidateMetrics]:
+    """Sum counts across tasks and keep the worst latency per candidate."""
+    order: list[str] = []
+    grouped: dict[str, list[CandidateMetrics]] = {}
+    for report in task_reports:
+        for metrics in report.candidates:
+            grouped.setdefault(metrics.name, []).append(metrics)
+            if metrics.name not in order:
+                order.append(metrics.name)
+    aggregates: list[CandidateMetrics] = []
+    for name in order:
+        items = grouped[name]
+        total = sum(item.total for item in items)
+        aggregates.append(
+            CandidateMetrics(
+                name=name,
+                role=items[0].role,
+                size_class=items[0].size_class,
+                quant=items[0].quant,
+                artifact_bytes=max(item.artifact_bytes for item in items),
+                total=total,
+                format_valid=sum(item.format_valid for item in items),
+                safety_compliant=sum(item.safety_compliant for item in items),
+                verifier_pass=sum(item.verifier_pass for item in items),
+                exact_match=sum(item.exact_match for item in items),
+                structural_match=sum(item.structural_match for item in items),
+                p95_latency_ms=max(item.p95_latency_ms for item in items),
+                mean_latency_ms=(
+                    sum(item.mean_latency_ms * item.total for item in items) / total
+                    if total
+                    else 0.0
+                ),
+                tokens_per_second=(
+                    sum(item.tokens_per_second * item.total for item in items) / total
+                    if total
+                    else 0.0
+                ),
+                peak_rss_bytes=max(item.peak_rss_bytes for item in items),
+            )
+        )
+    return aggregates
+
+
+def evaluate_suite_candidates(
+    entries: list[tuple[TaskConfig, list[dict]]],
+    candidates: list[Candidate],
+    timed_fn: Callable[[Predictor, str], tuple[str, float]] = timed_call,
+    rss_fn: Callable[[], int] | None = None,
+) -> SuiteCandidateReport:
+    """Compare every candidate on every task and aggregate the results."""
+    task_reports = [
+        evaluate_candidates(rows, config, candidates, timed_fn, rss_fn)
+        for config, rows in entries
+    ]
+    return SuiteCandidateReport(task_reports, aggregate_candidates(task_reports))
+
+
+def write_suite_candidate_reports(
+    report: SuiteCandidateReport, json_path: Path, markdown_path: Path
+) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
@@ -488,7 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="with --compare, print the candidate plan without running or writing",
+        help="print the resolved plan without running predictors or writing reports",
     )
     return parser
 
@@ -642,13 +820,16 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         name, separator, model = spec.partition("=")
         if not separator or not name.strip() or not model.strip():
             parser.error(f"invalid candidate spec (expected NAME=MODEL): {spec!r}")
+        model_id = model.strip()
         size_class, quant = infer_model_traits(name)
         candidates.append(
             Candidate(
                 name.strip(),
-                make_http_predictor(model.strip(), args.endpoint, args.seed),
+                make_http_predictor(model_id, args.endpoint, args.seed),
                 size_class,
                 quant,
+                infer_candidate_role(name),
+                Path(model_id) if Path(model_id).exists() else None,
             )
         )
     return candidates
@@ -664,13 +845,12 @@ def write_suite_reports(report: SuiteReport, json_path: Path, markdown_path: Pat
 def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if not args.task:
         parser.error("--suite needs at least one --task")
-    entries: list[tuple[TaskConfig, list[dict], Predictor]] = []
+    entries: list[tuple[TaskConfig, list[dict]]] = []
     for spec in args.task:
         config_part, separator, data_part = spec.partition("=")
         config = load_task_config(Path(config_part.strip()))
         if args.mock:
             rows = mock_suite_rows(config)
-            predictor = mock_suite_predictor(config)
         else:
             if not separator or not data_part.strip():
                 parser.error(f"--task needs CONFIG=DATA without --mock: {spec!r}")
@@ -680,12 +860,36 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             rows = load_eval_rows(data_path, config)
             if not rows:
                 parser.error(f"no valid test rows in {data_path}")
-            predictor = make_http_predictor(args.student_model, args.endpoint, args.seed)
-        entries.append((config, rows, predictor))
+        entries.append((config, rows))
 
-    report = evaluate_suite(entries)
-    write_suite_reports(report, args.out_json, args.out_md)
-    print(report.markdown())
+    if args.compare:
+        candidates = build_candidates(args, parser)
+        if args.dry_run:
+            print("[dry-run] no evaluation run, no reports written")
+            print(f"tasks: {', '.join(config.task_id for config, _ in entries)}")
+            for candidate in candidates:
+                print(
+                    f"candidate: {candidate.name} role={candidate.role} "
+                    f"size={candidate.size_class} quant={candidate.quant}"
+                )
+            return 0
+        report = evaluate_suite_candidates(entries, candidates)
+        write_suite_candidate_reports(report, args.out_json, args.out_md)
+        print(report.markdown())
+        print(f"reports: {args.out_json}, {args.out_md}")
+        return 0
+
+    suite_entries: list[tuple[TaskConfig, list[dict], Predictor]] = []
+    for config, rows in entries:
+        predictor = (
+            mock_suite_predictor(config)
+            if args.mock
+            else make_http_predictor(args.student_model, args.endpoint, args.seed)
+        )
+        suite_entries.append((config, rows, predictor))
+    suite_report = evaluate_suite(suite_entries)
+    write_suite_reports(suite_report, args.out_json, args.out_md)
+    print(suite_report.markdown())
     print(f"reports: {args.out_json}, {args.out_md}")
     return 0
 
@@ -718,6 +922,14 @@ def main(argv: list[str] | None = None) -> int:
         write_candidate_reports(report, args.out_json, args.out_md)
         print(report.markdown())
         print(f"reports: {args.out_json}, {args.out_md}")
+        return 0
+
+    if args.dry_run:
+        print("[dry-run] no evaluation run, no reports written")
+        print(
+            f"task: {config.task_id} rows: {len(rows)} "
+            f"baseline: {args.baseline_model} student: {args.student_model}"
+        )
         return 0
 
     if args.mock:

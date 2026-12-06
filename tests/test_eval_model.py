@@ -326,3 +326,137 @@ def test_main_suite_mock_writes_reports(tmp_path):
     assert len(payload["tasks"]) == 3
     assert payload["totals"]["total"] == 9
     assert "multi-task evaluation" in md_path.read_text(encoding="utf-8")
+
+
+def test_infer_candidate_role():
+    assert em.infer_candidate_role("baseline-0.3B-f16") == "baseline"
+    assert em.infer_candidate_role("tiny-0.3B-q4_k_m") == "baseline"
+    assert em.infer_candidate_role("student-0.5B-f16") == "student"
+    assert em.infer_candidate_role("student-0.5B-q4_k_m") == "quantized"
+    assert em.infer_candidate_role("mystery") == "candidate"
+
+
+def test_evaluate_candidates_records_size_latency_and_throughput(tmp_path, config, rows):
+    artifact = tmp_path / "student-q4"
+    artifact.mkdir()
+    (artifact / "model.gguf").write_bytes(b"x" * 4096)
+    candidates = [
+        em.Candidate(
+            "student-0.5B-q4_k_m",
+            lambda prompt: rows[0]["response"],
+            "0.5B-1.5B",
+            "q4_k_m",
+            "quantized",
+            artifact,
+        )
+    ]
+
+    report = em.evaluate_candidates(
+        rows, config, candidates, timed_fn=fixed_timer, rss_fn=lambda: 0
+    )
+
+    metrics = report.candidates[0]
+    assert metrics.role == "quantized"
+    assert metrics.artifact_bytes == 4096
+    assert metrics.mean_latency_ms == pytest.approx(5.0)
+    assert metrics.tokens_per_second > 0
+    payload = metrics.to_dict()
+    assert payload["artifact_human"] == "4.0 KiB"
+    assert payload["peak_rss_measured"] is False
+    assert payload["peak_rss_human"] is None
+
+
+def test_candidate_explicit_artifact_bytes_win(config, rows):
+    candidate = em.Candidate("student", lambda prompt: "find .", artifact_bytes=1234)
+
+    report = em.evaluate_candidates(
+        rows, config, [candidate], timed_fn=fixed_timer, rss_fn=lambda: 1
+    )
+
+    assert report.candidates[0].artifact_bytes == 1234
+
+
+def test_suite_candidate_comparison_aggregates_tasks():
+    entries = []
+    for name in ("cli_helper.yaml", "json_formatter.yaml"):
+        config = load_task_config(REPO_ROOT / "configs" / "tasks" / name)
+        entries.append((config, em.mock_suite_rows(config)))
+    candidates = [
+        em.Candidate("baseline", lambda prompt: gd.MOCK_FALLBACK, role="baseline"),
+        em.Candidate(
+            "student", lambda prompt: "find . -maxdepth 1 -type f", role="student"
+        ),
+    ]
+
+    report = em.evaluate_suite_candidates(
+        entries, candidates, timed_fn=fixed_timer, rss_fn=lambda: 1024
+    )
+
+    assert len(report.task_reports) == 2
+    assert [candidate.name for candidate in report.candidates] == ["baseline", "student"]
+    assert report.candidates[0].total == 6
+    payload = report.to_dict()
+    assert len(payload["tasks"]) == 2
+    markdown = report.markdown()
+    assert "multi-task candidate comparison" in markdown
+    assert "## cli_helper_v1" in markdown and "## json_formatter_v1" in markdown
+
+
+def test_main_suite_compare_mock_writes_reports(tmp_path):
+    json_path, md_path = tmp_path / "suite-compare.json", tmp_path / "suite-compare.md"
+
+    code = em.main(
+        [
+            "--suite",
+            "--compare",
+            "--mock",
+            "--task", str(REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml"),
+            "--task", str(REPO_ROOT / "configs" / "tasks" / "json_formatter.yaml"),
+            "--out-json", str(json_path),
+            "--out-md", str(md_path),
+        ]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert {"candidates", "tasks"} <= set(payload)
+    assert len(payload["tasks"]) == 2
+    assert len(payload["candidates"]) == 4
+    assert "multi-task candidate comparison" in md_path.read_text(encoding="utf-8")
+
+
+def test_main_suite_compare_dry_run_writes_nothing(tmp_path, capsys):
+    json_path = tmp_path / "suite-compare.json"
+
+    code = em.main(
+        [
+            "--suite",
+            "--compare",
+            "--mock",
+            "--dry-run",
+            "--task", str(REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml"),
+            "--out-json", str(json_path),
+            "--out-md", str(tmp_path / "suite-compare.md"),
+        ]
+    )
+
+    assert code == 0
+    assert not json_path.exists()
+    printed = capsys.readouterr().out
+    assert "[dry-run]" in printed
+    assert "role=" in printed
+
+
+def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path = tmp_path / "eval.json"
+
+    code = em.main(
+        ["--test-data", str(test_data), "--mock", "--dry-run",
+         "--out-json", str(json_path), "--out-md", str(tmp_path / "eval.md")]
+    )
+
+    assert code == 0
+    assert not json_path.exists()
+    assert "[dry-run]" in capsys.readouterr().out

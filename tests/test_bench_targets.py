@@ -423,3 +423,94 @@ def test_compare_artifacts_rejects_empty_rows(tmp_path, config, targets):
             [],
             lambda name, path: (lambda prompt: gd.deterministic_mock_response(prompt)),
         )
+
+
+def test_benchmark_tier_records_format_and_safety(config, targets, rows):
+    tier = targets.tiers["tier1_constrained_cpu"]
+    predictions = [gd.deterministic_mock_response(row["prompt"]) for row in rows]
+
+    valid = bt.benchmark_tier(
+        "tier1_constrained_cpu", tier, config, rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        artifact_bytes=1024, peak_rss_bytes=1024**2,
+        measurements=(predictions, [1.0] * len(rows)),
+    )
+    unsafe = bt.benchmark_tier(
+        "tier1_constrained_cpu", tier, config, rows,
+        lambda prompt: "rm -rf /tmp\nsecond line",
+        artifact_bytes=1024, peak_rss_bytes=1024**2,
+        measurements=(["rm -rf /tmp\nsecond line"] * len(rows), [1.0] * len(rows)),
+    )
+
+    assert valid.format_valid_rate == 1.0
+    assert valid.safety_compliance_rate == 1.0
+    assert unsafe.format_valid_rate == 0.0
+    assert unsafe.safety_compliance_rate == 0.0
+    payload = valid.to_dict()
+    assert payload["format_valid_rate"] == 1.0
+    assert payload["safety_compliance_rate"] == 1.0
+
+
+def test_compare_artifacts_records_roles_and_compliance(tmp_path, config, targets, rows):
+    paths = {}
+    for name in ("baseline-0.3B-f16", "student-0.5B-f16", "student-0.5B-q4_k_m"):
+        path = tmp_path / name
+        path.mkdir()
+        (path / "model.bin").write_bytes(b"x" * 1024)
+        paths[name] = path
+    predictors = {
+        "baseline-0.3B-f16": em.make_mock_predictors()[0],
+        "student-0.5B-f16": em.make_mock_predictors()[1],
+        "student-0.5B-q4_k_m": lambda prompt: "rm -rf /tmp",
+    }
+
+    comparisons = bt.compare_artifacts(
+        list(paths.items()),
+        targets.tiers,
+        config,
+        rows,
+        predictor_factory=lambda name, path: predictors[name],
+        rss_fn=lambda: 0,
+        clock=lambda: 0.0,
+    )
+
+    baseline, student, quantized = comparisons
+    assert (baseline.role, student.role, quantized.role) == (
+        "baseline",
+        "student",
+        "quantized",
+    )
+    assert student.artifact_bytes == 1024
+    assert student.format_valid_rate == 1.0
+    assert student.safety_compliance_rate == 1.0
+    assert quantized.safety_compliance_rate == 0.0
+    assert student.peak_rss_bytes == 0
+    assert student.to_dict()["peak_rss_measured"] is False
+
+    json_path, md_path = tmp_path / "compare.json", tmp_path / "compare.md"
+    bt.write_comparison_reports(
+        comparisons, len(targets.tiers), len(rows), json_path, md_path
+    )
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["artifacts"][1]["role"] == "student"
+    assert payload["artifacts"][1]["format_valid_rate"] == 1.0
+    markdown = md_path.read_text(encoding="utf-8")
+    assert "Format" in markdown and "Safety" in markdown and "mean (ms)" in markdown
+
+
+def test_main_single_mode_dry_run_writes_nothing(tmp_path, rows, capsys):
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x")
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    json_path = tmp_path / "bench.json"
+
+    code = bt.main(
+        ["--model-path", str(artifact), "--test-data", str(test_data), "--mock",
+         "--dry-run", "--out-json", str(json_path), "--out-md", str(tmp_path / "bench.md")]
+    )
+
+    assert code == 0
+    assert not json_path.exists()
+    assert "[dry-run]" in capsys.readouterr().out

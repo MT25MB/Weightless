@@ -213,6 +213,8 @@ class TierResult:
     tps_drop_pct: float | None
     verifier_pass_rate: float
     exact_match_rate: float
+    format_valid_rate: float
+    safety_compliance_rate: float
     gates: dict[str, bool]
     passed: bool
     cold_latency_ms: float | None = None
@@ -252,7 +254,11 @@ def benchmark_tier(
         predictions, latencies = measurements
     passed_verifier = 0
     exact = 0
+    format_valid = 0
+    safety = 0
     for row, prediction in zip(rows, predictions):
+        format_valid += em.format_valid_text(prediction, config.validation)
+        safety += em.safety_compliant_text(prediction, config.validation)
         if verifier.validate({**row, "response": prediction}) is None:
             passed_verifier += 1
         if em.normalize_command(prediction) == em.normalize_command(row["response"]):
@@ -274,6 +280,8 @@ def benchmark_tier(
     envelope = tier.memory_envelope
     verifier_rate = _rate(passed_verifier, total)
     exact_rate = _rate(exact, total)
+    format_rate = _rate(format_valid, total)
+    safety_rate = _rate(safety, total)
     gates = {
         "artifact_within_storage": artifact_bytes <= envelope.storage_gb * 1024**3,
         "peak_rss_within_ram": peak_rss_bytes <= envelope.ram_gb * 1024**3,
@@ -295,6 +303,8 @@ def benchmark_tier(
         tps_drop_pct=drop_pct,
         verifier_pass_rate=verifier_rate,
         exact_match_rate=exact_rate,
+        format_valid_rate=format_rate,
+        safety_compliance_rate=safety_rate,
         gates=gates,
         passed=all(gates.values()),
         cold_latency_ms=cold_latency_ms,
@@ -410,6 +420,7 @@ class ArtifactComparison:
 
     name: str
     path: str
+    role: str
     size_class: str
     quant: str
     artifact_bytes: int
@@ -417,14 +428,19 @@ class ArtifactComparison:
     peak_rss_bytes: int
     peak_rss_human: str
     p95_latency_ms: float
+    mean_latency_ms: float
     tokens_per_second: float
+    format_valid_rate: float
+    safety_compliance_rate: float
     verifier_pass_rate: float
     exact_match_rate: float
     tiers_passed: int
     tiers_total: int
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        data["peak_rss_measured"] = self.peak_rss_bytes > 0
+        return data
 
 
 def parse_artifact_spec(spec: str) -> tuple[str, Path]:
@@ -480,6 +496,7 @@ def compare_artifacts(
             ArtifactComparison(
                 name=name,
                 path=str(path),
+                role=em.infer_candidate_role(name),
                 size_class=size_class,
                 quant=quant,
                 artifact_bytes=weight,
@@ -487,7 +504,13 @@ def compare_artifacts(
                 peak_rss_bytes=peak_rss,
                 peak_rss_human=human_size(peak_rss),
                 p95_latency_ms=max(result.p95_latency_ms for result in tier_results),
+                mean_latency_ms=(
+                    sum(result.mean_latency_ms for result in tier_results)
+                    / len(tier_results)
+                ),
                 tokens_per_second=min(result.tokens_per_second for result in tier_results),
+                format_valid_rate=first.format_valid_rate,
+                safety_compliance_rate=first.safety_compliance_rate,
                 verifier_pass_rate=first.verifier_pass_rate,
                 exact_match_rate=first.exact_match_rate,
                 tiers_passed=sum(1 for result in tier_results if result.passed),
@@ -528,16 +551,19 @@ def render_comparison_markdown(
     lines.extend(
         [
             "",
-            "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed |",
-            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| Artifact | Size class | Quant | Artifact | Peak RSS | p95 (ms) | tok/s | Verifier | Exact | Tiers passed | Format | Safety | mean (ms) |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
     for item in comparisons:
+        rss = item.peak_rss_human if item.peak_rss_bytes else "n/a"
         lines.append(
-            f"| {item.name} | {item.size_class} | {item.quant} | {item.artifact_human} | "
-            f"{item.peak_rss_human} | {item.p95_latency_ms:.2f} | "
+            f"| {item.name} ({item.role}) | {item.size_class} | {item.quant} | "
+            f"{item.artifact_human} | {rss} | {item.p95_latency_ms:.2f} | "
             f"{item.tokens_per_second:.1f} | {item.verifier_pass_rate:.1%} | "
-            f"{item.exact_match_rate:.1%} | {item.tiers_passed}/{item.tiers_total} |"
+            f"{item.exact_match_rate:.1%} | {item.tiers_passed}/{item.tiers_total} | "
+            f"{item.format_valid_rate:.1%} | {item.safety_compliance_rate:.1%} | "
+            f"{item.mean_latency_ms:.2f} |"
         )
     lines.append("")
     return "\n".join(lines)
@@ -602,7 +628,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="with --artifact, print the comparison plan without running or writing",
+        help="print the resolved plan without running predictors or writing reports",
     )
     return parser
 
@@ -632,7 +658,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run:
             print("[dry-run] no benchmark run, no reports written")
             for name, path in artifacts:
-                print(f"artifact: {name} -> {path}")
+                print(
+                    f"artifact: {name} role={em.infer_candidate_role(name)} -> {path}"
+                )
             print(f"tiers: {', '.join(targets.tiers)}")
             return 0
         if args.mock:
@@ -667,6 +695,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.model_path is None:
         parser.error("--model-path is required unless --artifact is given")
+
+    if args.dry_run:
+        print("[dry-run] no benchmark run, no reports written")
+        print(f"model: {args.model_path}")
+        print(f"tiers: {', '.join(targets.tiers)}")
+        return 0
 
     if args.mock:
         _, predict = em.make_mock_predictors()
