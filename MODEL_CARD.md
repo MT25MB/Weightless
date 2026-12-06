@@ -90,6 +90,7 @@ These are envelopes, not achievements. The teacher does not fit in the lower tie
 - **JSON checks are structural.** The JSON verifier confirms parsing, required keys, value types and a closed schema. It does not check that an IP looks like an IP or that a timestamp is real.
 - **Regex checks are examples, not proofs.** A pattern that passes the test cases can still be wrong, over-greedy, or slow on other input. Only a few catastrophic-backtracking shapes are blocked by substring.
 - **Teacher errors propagate.** The student imitates the teacher, including hallucinated flags and bad defaults. Filtering removes rule-breaking outputs, not subtly incorrect ones.
+- **Consistency is not correctness.** Multi-sample agreement filters unstable outputs; a confidently repeated wrong answer still passes.
 - **Mock generation emits shell-style stubs.** The offline generator is built around the shell task, so a mock JSON or regex run produces rows those verifiers reject. Use a real teacher for those tasks.
 - **Mock numbers are meaningless for performance.** The offline pipeline uses stub predictors that answer in microseconds. Only a non-mock run on real hardware produces usable latency or throughput figures.
 - **Proxy metrics.** Tokens per second is estimated from word counts, not a tokenizer. Reported RAM is available memory at run time, not the machine's total, and VRAM is not measured, only compared against the tier's configured budget.

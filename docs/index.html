@@ -272,7 +272,7 @@
             <div>
             <h3>filter</h3>
             <p class="script">scripts/filter_data.py</p>
-            <p>Applies the deterministic verifier for the task type. Shell tasks get command checks: one line, a length limit, no fences or backticks, no blocked substrings, an allowed first command token, and no duplicate prompts. JSON tasks must parse as an object with the required keys, declared value types and no extra keys. Regex tasks must compile and match or reject their example cases. Rejected rows are kept with the reason they failed.</p>
+            <p>Applies the deterministic verifier for the task type. Shell tasks get command checks: one line, a length limit, no fences or backticks, no blocked substrings, an allowed first command token, and no duplicate prompts. JSON tasks must parse as an object with the required keys, declared value types and no extra keys. Regex tasks must compile and match or reject their example cases. Near-duplicate prompts are rejected by default, and repeated responses when output deduplication is enabled. Rejected rows are kept with the reason they failed.</p>
             <p class="output">Output: <code>clean.jsonl</code> and <code>rejected.jsonl</code></p>
             </div>
             <aside class="io-card">

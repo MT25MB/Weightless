@@ -155,6 +155,7 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 - Shell tasks (`cli_helper.yaml`) require a single line, at most 240 characters, no backticks or fences, no blocked substrings, an allow-listed first token, and no duplicate prompts.
 - JSON tasks (`json_formatter.yaml`) require a single line, at most 400 characters, no fences or backticks, a parseable JSON object, all required keys (`event`, `user`, `ip`, `timestamp`), the declared value type for each, and no extra keys.
 - Regex tasks (`regex_builder.yaml`) require a single line, at most 240 characters, no fences or backticks, a pattern that compiles with `re.compile`, and example cases (task-level plus any per-row `test_cases`) that match or reject as declared.
+- Deduplication rejects exact and near-duplicate prompts by default, and repeated responses with `--dedupe-outputs`. Multi-sample generation (`--samples N`) keeps a prompt only when the teacher's answers agree at the configured threshold, and records the agreement on the row.
 - Evaluation reports the verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance. It can also compare several candidates side by side, for example a smaller student against a larger one or f16 against q4 checkpoints.
 - Quantization parity (`--compare --parity`) compares each quantized candidate with the reference student: output agreement, verifier, schema or regex regressions, and dangerous outputs are reported per candidate.
 - Benchmarking records the machine summary (logical cores, available RAM, runtime backend), cold and warm latency, peak process RSS, GPU VRAM when visible, approximate tokens per second, and task pass rate per tier against that tier's budget. Artifact size is recorded per file, so a q4_k_m and q8_0 GGUF can be compared directly. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
@@ -188,7 +189,7 @@ python scripts/check_quality.py   # pytest plus link, YAML and artifact checks
 python scripts/sync_site.py --check   # site data matches the committed reports
 ```
 
-The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --from-dir artifacts/benchmarks` (every report, oldest first), `--latest` (newest only), or explicit `--benchmark`/`--eval` paths; with no reports it writes labelled placeholders.
+The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --from-dir artifacts/benchmarks` (every report, oldest first), `--latest` (newest only), or explicit `--benchmark`/`--eval` paths; with no reports it writes labelled placeholders, and it verifies the written payload against the page before exiting.
 
 Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 
