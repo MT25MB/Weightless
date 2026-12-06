@@ -513,6 +513,56 @@ VALID_RESPONSES = {
 }
 
 
+def test_filtering_is_deterministic(tmp_path):
+    config = load_task_config()
+    rows = [
+        {
+            "prompt": "list files",
+            "response": "find . -type f",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "list files",
+            "response": "find . -type f",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "Find all .log files larger than 100MB modified in the last 7 days",
+            "response": "find . -name '*.log'",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "Find all .log files larger than 100MB changed in the last 7 days",
+            "response": "find . -name '*.log'",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "unsafe",
+            "response": "rm -rf /",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        },
+    ]
+    path = tmp_path / "rows.jsonl"
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+
+    first = fd.filter_jsonl(path, fd.RowValidator(config))
+    second = fd.filter_jsonl(path, fd.RowValidator(config))
+
+    assert first == second
+    assert first.passed == 2
+    assert first.rejected == 3
+    assert first.reasons["duplicate_prompt_exact"] == 1
+    assert first.reasons["near_duplicate_prompt"] == 1
+    assert first.reasons["blocked_substring:rm -rf /"] == 1
+
+
 def test_summary_out_writes_metrics_json(tmp_path):
     rows = [
         {

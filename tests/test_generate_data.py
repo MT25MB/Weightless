@@ -715,6 +715,50 @@ def test_checkpoint_loader_tolerates_corrupt_file(tmp_path):
     assert state.batches_completed == 0
 
 
+def test_interrupted_run_resumes_without_duplicates(tmp_path, config):
+    out = tmp_path / "raw.jsonl"
+    calls = {"count": 0}
+
+    def interrupting(url, payload):
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise KeyboardInterrupt
+        return {"message": {"content": "find . -maxdepth 1 -type f"}}
+
+    with pytest.raises(KeyboardInterrupt):
+        gd.generate_dataset(
+            config,
+            out_path=out,
+            count=3,
+            seed=42,
+            endpoint="http://localhost:11434",
+            model="teacher",
+            request_fn=interrupting,
+            sleep_fn=lambda _: None,
+        )
+
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 1
+    assert (tmp_path / "raw.jsonl.checkpoint.json").is_file()
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=out,
+        count=3,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=lambda url, payload: {
+            "message": {"content": "find . -maxdepth 1 -type f"}
+        },
+        sleep_fn=lambda _: None,
+    )
+
+    assert summary.already_present == 1
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3
+    assert len({json.loads(line)["prompt"] for line in lines}) == 3
+
+
 def test_num_ctx_cli_overrides_teacher(tmp_path, monkeypatch):
     captured = {}
 
