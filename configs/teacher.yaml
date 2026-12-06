@@ -1,0 +1,31 @@
+# Local teacher defaults for scripts/generate_data.py.
+# All paths/values can be overridden by CLI flags; no paid API keys are used.
+
+# Ollama's OpenAI-compatible endpoint. Native Ollama also works, e.g.
+# "http://localhost:11434" (the generator detects /api/generate automatically).
+endpoint: "http://localhost:11434/v1"
+
+# Default teacher: qwen3.8:27b is a dense 27B parameter model released under
+# Apache 2.0. It fits more comfortably than 32B+ models when CPU-offloaded
+# alongside 32 GB system RAM + an 8 GB GPU. Store model weights and datasets
+# on a fast SSD (not a mechanical HDD) for generation throughput.
+# Override with --model, e.g. --model qwen2.5-coder:32b
+model: "qwen3.8:27b"
+
+num_ctx: 2048
+temperature: 0.2
+checkpoint_every: 25
+# Strip Qwen3 <think>...</think> reasoning blocks from teacher responses before
+# they reach filter_data.py, so training rows contain only the final command.
+think_strip: true
+# Per-request timeout; a 27B dense teacher with CPU offload can be slow.
+timeout_sec: 180
+seed: 42
+
+storage:
+  # Point these at a fast SSD (for example "D:/weightless/datasets") when
+  # generating large datasets or storing checkpoints. Relative paths are
+  # resolved from the repository root. Do not store weights/data on a slow HDD.
+  datasets_dir: "data"
+  checkpoints_dir: "runs"
+  artifacts_dir: "artifacts"

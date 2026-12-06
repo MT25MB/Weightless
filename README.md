@@ -1,0 +1,132 @@
+# Weightless
+
+Local-first distillation for CLI models: a bigger teacher writes shell commands, a small student learns them, and every step is checked on one machine.
+
+The first task is `cli_helper_v1`, which turns a plain-English request into one POSIX/Linux command. Every generated row has to survive a deterministic verifier before it can join a training split.
+
+[Project site](docs/index.html) · [Repository](https://github.com/MT25MB/Weightless)
+
+## What it does
+
+You point Weightless at a teacher model running locally. It asks that teacher for shell commands, throws away the answers that break the task rules, splits what is left into train, validation and test sets, and fine-tunes a sub-1B student with LoRA. Then it scores the student against a baseline on held-out prompts and measures the exported artifact against the memory and latency envelopes of several hardware tiers.
+
+Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The test suite is offline too, so the mock path is a first-class citizen rather than an afterthought.
+
+## How the pipeline works
+
+```
+teacher (localhost)
+   |
+   v
+raw.jsonl --> filter --> clean.jsonl + rejected.jsonl
+   |
+   v
+80/10/10 split --> train.jsonl / val.jsonl / test.jsonl
+   |
+   v
+LoRA SFT (sub-1B student) --> checkpoints/student
+   |
+   v
+evaluate (baseline vs student) --> reports/eval.{json,md}
+   |
+   v
+export + quantize --> artifacts/student-q4
+   |
+   v
+benchmark against tiers --> reports/benchmark.{json,md}
+```
+
+`scripts/run_pipeline.py` chains all seven stages into one command and writes every artifact into a single work directory.
+
+The scripts read declarative YAML:
+
+| Config | What it holds |
+| --- | --- |
+| `configs/teacher.yaml` | Teacher endpoint, model, context size, sampling, checkpoint cadence, storage paths |
+| `configs/targets.yaml` | Hardware tiers, memory envelopes and benchmark thresholds |
+| `configs/tasks/cli_helper.yaml` | Prompt template, seed prompts, variation templates, validation rules |
+
+## Quickstart
+
+Python 3.11 or newer is required.
+
+```powershell
+python -m pip install -e ".[dev]"
+```
+
+The offline demo needs nothing else. Every stage runs with deterministic stubs:
+
+```powershell
+python scripts/run_pipeline.py --work-dir runs/demo --count 500 --mock
+```
+
+To use your own teacher, start Ollama and pull a model first:
+
+```powershell
+ollama serve
+ollama pull qwen3.8:27b
+python scripts/run_pipeline.py --work-dir D:\weightless\runs\full --count 500
+```
+
+`configs/teacher.yaml` defaults to `qwen3.8:27b` at `http://localhost:11434/v1`, with `num_ctx: 2048`, `temperature: 0.2`, a checkpoint sidecar every 25 rows, think-block stripping, and storage directories you can point at a fast SSD. Flags (`--endpoint`, `--model`, `--seed`, `--out`, `--teacher-config`) override it. Add `--dry-run` to print the resolved settings without writing anything.
+
+One prompt through the runner:
+
+```powershell
+python runtime/runner.py --mock --prompt "Find all .log files larger than 100MB"
+python runtime/runner.py --model-path runs/student-lora `
+  --base-model Qwen/Qwen2.5-0.5B-Instruct --prompt "check port 8080"
+```
+
+## Hardware tiers
+
+The tiers describe where the distilled student is meant to run. They are envelopes, not measured achievements, and no real artifact has been benchmarked against them yet. The teacher itself does not fit in the lower envelopes; it runs on the workstation while the student is the thing being squeezed.
+
+| Tier | RAM ceiling | Runtime / quantization | Accuracy gate | p95 gate |
+| --- | ---: | --- | ---: | ---: |
+| `tier0_ryzen5900x_32gb_8gbvram` | 32 GB + 8 GB VRAM | ollama / q4_k_m | 0.95 | 1500 ms |
+| `tier0_local_rig` | 32 GB + 8 GB VRAM | ollama / q4_k_m | 0.95 | 1500 ms |
+| `tier1_constrained_cpu` | 2 GB | llama.cpp / q4_k_s | 0.90 | 4000 ms |
+| `tier2_extreme_edge` | 512 MB | tflite / int8 | 0.80 | 10000 ms |
+
+## Real training and inference
+
+These packages are optional. The mock paths need none of them.
+
+```powershell
+python -m pip install torch transformers peft accelerate
+python -m pip install torch-directml        # AMD DirectML inference on Windows
+python -m pip install llama-cpp-python      # GGUF inference in runtime/runner.py
+python -m pip install "optimum[onnxruntime]"  # optional ONNX export
+```
+
+For GGUF conversion and quantization, install llama.cpp and put `convert_hf_to_gguf.py` and `llama-quantize` on `PATH`, or set `LLAMA_CPP_DIR` / pass `--llama-cpp-dir`. Without them, `export_quant.py` writes a `quantize_plan.json` and keeps a safetensors fallback.
+
+One honest note about the hardware: on Windows with an AMD card there is no CUDA, so training runs on CPU and DirectML (if installed) only helps inference. A 27B teacher at 4 bits does not fit in 8 GB of VRAM either. Expect CPU offload, slow first tokens, and let the SSD carry the weights and datasets.
+
+## What gets validated
+
+- The verifier in `configs/tasks/cli_helper.yaml` requires a single line, at most 240 characters, no backticks or fences, no blocked substrings, an allow-listed first token, and no duplicate prompts.
+- Evaluation reports verifier pass rate, exact normalized match, structural match (same pipeline stages, command token, flags and arguments regardless of order), format validity and safety compliance.
+- Benchmarking records artifact size, peak process RSS, p95 latency, approximate tokens per second, and task pass rate per tier. The token count is a word-count proxy, so throughput is an estimate, not a tokenizer-exact figure.
+
+## Project layout
+
+```
+AGENTS.md                      agent workflow and conventions
+configs/                       teacher, targets and task definitions
+src/weightless/                typed pydantic config loader
+scripts/                       generate, filter, train, evaluate, export, benchmark
+scripts/run_pipeline.py        one-command orchestrator
+runtime/runner.py              single-prompt inference runner
+docs/                          static project site (GitHub Pages ready)
+tests/                         offline pytest suite
+```
+
+## Tests
+
+```powershell
+python -m pytest
+```
+
+The suite is offline by design: stub predictors, stub training backends, injected clocks and samplers. No GPU, model server or API key is needed. Real PEFT training and quantization tool execution are not covered by the tests.

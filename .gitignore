@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Test and tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local pipeline outputs (datasets, checkpoints, reports, exports)
+data/
+runs/
+artifacts/
+reports/
+*.checkpoint.json
+
+# Model weights and archives (never commit these)
+*.gguf
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.h5
+*.tflite
+*.zip
+*.tar
+*.tar.gz
+*.tar.xz
+
+# Secrets and local environment
+.env
+.env.*
+*.key
+*.pem
+secrets.yaml
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Design tooling state
+.hallmark/
+node_modules/

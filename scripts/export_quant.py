@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Package a checkpoint, prepare (or execute) quantization, and record metadata.
+
+Quantization tools are external and optional: by default the export writes a
+`quantize_plan.json` describing the exact command to run. Use --execute to run
+it on a machine that has the tool installed. --dry-run writes nothing.
+
+Usage:
+    python scripts/export_quant.py --checkpoint runs/student-v1 \
+        --out-dir artifacts/student-q4 --quant-type q4_k_m --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+for _path in (str(REPO_ROOT), str(SRC_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+SCHEMA_VERSION = 1
+QUANT_COMMANDS = {
+    "none": None,
+    "q4_k_m": ["llama-quantize", "{input}", "{output}", "Q4_K_M"],
+    "q4_k_s": ["llama-quantize", "{input}", "{output}", "Q4_K_S"],
+    "f16": ["llama-quantize", "{input}", "{output}", "F16"],
+    "int8": [
+        "ct2-transformers-converter",
+        "--model", "{input}",
+        "--output_dir", "{output}",
+        "--quantization", "int8",
+    ],
+    "gguf": None,   # conversion via llama.cpp, or safetensors fallback
+    "onnx": None,   # conversion via optimum-cli, or safetensors fallback
+}
+GGUF_FAMILY = {"gguf", "q4_k_m", "q4_k_s", "f16"}
+
+
+class ExportError(RuntimeError):
+    """Raised when an export or quantization step fails."""
+
+
+def list_files(path: Path) -> list[Path]:
+    if path.is_file():
+        return [path]
+    return sorted(item for item in path.rglob("*") if item.is_file())
+
+
+def artifact_size(path: Path) -> int:
+    return sum(item.stat().st_size for item in list_files(path))
+
+
+def human_size(num_bytes: int) -> str:
+    value = float(num_bytes)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{value:.1f} TiB"
+
+
+def build_quantization_command(quant_type: str, source: Path, target: Path) -> list[str] | None:
+    template = QUANT_COMMANDS[quant_type]
+    if template is None:
+        return None
+    return [part.format(input=str(source), output=str(target)) for part in template]
+
+
+def is_adapter(checkpoint: Path) -> bool:
+    return checkpoint.is_dir() and (checkpoint / "adapter_config.json").is_file()
+
+
+def find_llama_cpp_tools(llama_cpp_dir: Path | None = None) -> tuple[Path | None, str | None]:
+    """Locate convert_hf_to_gguf.py and llama-quantize (script dir, PATH or env)."""
+    candidates = []
+    if llama_cpp_dir is not None:
+        candidates.append(Path(llama_cpp_dir))
+    env_dir = os.environ.get("LLAMA_CPP_DIR")
+    if env_dir:
+        candidates.append(Path(env_dir))
+    candidates.extend([REPO_ROOT / "llama.cpp", REPO_ROOT.parent / "llama.cpp"])
+
+    converter = None
+    for directory in candidates:
+        for relative in ("convert_hf_to_gguf.py", "llama.cpp/convert_hf_to_gguf.py"):
+            candidate = directory / relative
+            if candidate.is_file():
+                converter = candidate
+                break
+        if converter is not None:
+            break
+
+    quantizer = shutil.which("llama-quantize")
+    if quantizer is None:
+        for directory in candidates:
+            for name in ("llama-quantize.exe", "llama-quantize"):
+                candidate = directory / name
+                if candidate.is_file():
+                    quantizer = str(candidate)
+                    break
+            if quantizer is not None:
+                break
+    return converter, quantizer
+
+
+def merge_adapter(checkpoint: Path, base_model: str, merged_dir: Path) -> Path:
+    """Merge a PEFT LoRA adapter into its base model and save a full HF model."""
+    try:
+        import torch  # noqa: F401  (required by transformers/peft)
+        from peft import PeftModel
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+    except ImportError as exc:
+        raise ExportError(
+            "adapter merging needs: pip install torch transformers peft accelerate"
+        ) from exc
+
+    base = AutoModelForCausalLM.from_pretrained(base_model)
+    merged = PeftModel.from_pretrained(base, str(checkpoint)).merge_and_unload()
+    merged_dir.mkdir(parents=True, exist_ok=True)
+    merged.save_pretrained(merged_dir)
+    tokenizer = AutoTokenizer.from_pretrained(base_model)
+    tokenizer.save_pretrained(merged_dir)
+    return merged_dir
+
+
+def export_artifact(
+    checkpoint: Path,
+    out_dir: Path,
+    quant_type: str = "none",
+    *,
+    execute: bool = False,
+    base_model: str | None = None,
+    merge: bool = False,
+    llama_cpp_dir: Path | None = None,
+) -> dict:
+    """Copy artifacts into out_dir, record metadata, and prepare quantization."""
+    if not checkpoint.exists():
+        raise ExportError(f"checkpoint not found: {checkpoint}")
+    if quant_type not in QUANT_COMMANDS:
+        raise ExportError(f"unsupported quant type: {quant_type}")
+
+    files = list_files(checkpoint)
+    if not files:
+        raise ExportError(f"checkpoint has no files: {checkpoint}")
+    source_bytes = sum(item.stat().st_size for item in files)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    adapter_merged = False
+    merged_dir = out_dir / "merged"
+    if base_model and (merge or is_adapter(checkpoint)):
+        merged_dir = merge_adapter(checkpoint, base_model, merged_dir)
+        adapter_merged = True
+        packaged = []
+        for item in list_files(merged_dir):
+            target = out_dir / item.relative_to(merged_dir)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+            packaged.append(target)
+        weights = [p for p in packaged if p.suffix in {".safetensors", ".bin"}]
+        primary = weights[0] if weights else out_dir / "config.json"
+    else:
+        for item in files:
+            relative = item.relative_to(checkpoint) if checkpoint.is_dir() else item.name
+            target = out_dir / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+        primary = out_dir / (
+            files[0].relative_to(checkpoint) if checkpoint.is_dir() else files[0].name
+        )
+
+    quantized_target = out_dir / f"{primary.stem}.{quant_type}{primary.suffix}"
+    command = build_quantization_command(quant_type, primary, quantized_target)
+    preparation_commands: list[list[str]] = []
+    export_format = "source_copy"
+    converter, quantizer = (None, None)
+    if adapter_merged and quant_type in GGUF_FAMILY:
+        converter, quantizer = find_llama_cpp_tools(llama_cpp_dir)
+        gguf_target = out_dir / f"{merged_dir.name}.f16.gguf"
+        preparation_commands.append(
+            [
+                sys.executable,
+                str(converter or "convert_hf_to_gguf.py"),
+                str(merged_dir),
+                "--outfile",
+                str(gguf_target),
+            ]
+        )
+        export_format = "gguf" if converter else "safetensors_fallback"
+        if quant_type != "gguf":
+            quantized_target = out_dir / f"{merged_dir.name}.{quant_type}.gguf"
+            command = [
+                str(quantizer or "llama-quantize"),
+                str(gguf_target),
+                str(quantized_target),
+                quant_type.upper(),
+            ]
+    elif quant_type == "onnx":
+        command = [
+            "optimum-cli", "export", "onnx",
+            "--model", str(merged_dir if adapter_merged else checkpoint),
+            str(out_dir / "onnx"),
+        ]
+        quantized_target = out_dir / "onnx"
+        export_format = "onnx"
+    elif quant_type == "gguf" and not adapter_merged:
+        export_format = "gguf_source_required"
+
+    status = "not_applied"
+    if command is not None and execute:
+        try:
+            for preparation in preparation_commands:
+                subprocess.run(preparation, check=True)
+            subprocess.run(command, check=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise ExportError(f"quantization failed: {exc}") from exc
+        status = "executed"
+    elif command is not None:
+        status = "prepared"
+
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "source_checkpoint": str(checkpoint),
+        "source_bytes": source_bytes,
+        "source_bytes_human": human_size(source_bytes),
+        "source_file_count": len(files),
+        "output_dir": str(out_dir),
+        "artifact": str(primary),
+        "artifact_bytes": primary.stat().st_size,
+        "artifact_bytes_human": human_size(primary.stat().st_size),
+        "quant_type": quant_type,
+        "quantization_status": status,
+        "quantization_command": command,
+        "quantized_artifact": str(quantized_target) if command else None,
+        "adapter_merged": adapter_merged,
+        "base_model": base_model,
+        "export_format": export_format,
+        "preparation_commands": preparation_commands,
+    }
+    (out_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    if command is not None:
+        plan = {
+            "quant_type": quant_type,
+            "status": status,
+            "command": command,
+            "input": str(primary),
+            "output": str(quantized_target),
+            "preparation_commands": preparation_commands,
+        }
+        (out_dir / "quantize_plan.json").write_text(
+            json.dumps(plan, indent=2) + "\n", encoding="utf-8"
+        )
+    return manifest
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Package and prepare quantization of a checkpoint.")
+    parser.add_argument("--checkpoint", required=True, type=Path, help="model checkpoint file or directory")
+    parser.add_argument("--out-dir", required=True, type=Path, help="artifact output directory")
+    parser.add_argument("--quant-type", default="none", choices=sorted(QUANT_COMMANDS))
+    parser.add_argument("--base-model", help="base model for merging a PEFT LoRA adapter")
+    parser.add_argument("--merge", action="store_true", help="merge adapter into base before export")
+    parser.add_argument("--llama-cpp-dir", type=Path, help="directory containing llama.cpp tools")
+    parser.add_argument("--execute", action="store_true", help="run the quantization command")
+    parser.add_argument("--dry-run", action="store_true", help="print metadata and plan without writing")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.checkpoint.exists():
+        parser.error(f"checkpoint not found: {args.checkpoint}")
+    if args.dry_run and args.execute:
+        parser.error("--dry-run cannot be combined with --execute")
+
+    files = list_files(args.checkpoint)
+    size = sum(item.stat().st_size for item in files)
+    command = build_quantization_command(args.quant_type, args.checkpoint, args.out_dir)
+    preview = {
+        "checkpoint": str(args.checkpoint),
+        "file_count": len(files),
+        "artifact_bytes": size,
+        "artifact_bytes_human": human_size(size),
+        "quant_type": args.quant_type,
+        "quantization_command": command,
+        "out_dir": str(args.out_dir),
+        "would_write": False if args.dry_run else True,
+    }
+    if args.dry_run:
+        print("[dry-run] no files written")
+        print(json.dumps(preview, indent=2))
+        return 0
+
+    manifest = export_artifact(
+        args.checkpoint,
+        args.out_dir,
+        args.quant_type,
+        execute=args.execute,
+        base_model=args.base_model,
+        merge=args.merge,
+        llama_cpp_dir=args.llama_cpp_dir,
+    )
+    print(json.dumps(manifest, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

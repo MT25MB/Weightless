@@ -1,0 +1,143 @@
+"""Static site checks: markup, internal links, tab wiring and CSS floor rules."""
+
+from __future__ import annotations
+
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SITE_DIR = REPO_ROOT / "docs"
+INDEX = SITE_DIR / "index.html"
+STYLES = SITE_DIR / "styles.css"
+SCRIPT = SITE_DIR / "main.js"
+REPO_URL = "https://github.com/MT25MB/Weightless"
+
+
+class SiteParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.ids: set[str] = set()
+        self.anchor_hrefs: list[str] = []
+        self.asset_refs: list[str] = []
+        self.aria_controls: list[str] = []
+        self.aria_labelledby: list[str] = []
+        self.roles: list[tuple[str, str | None]] = []
+        self.lang: str | None = None
+        self.title = ""
+        self._in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if "id" in values and values["id"]:
+            self.ids.add(values["id"])
+        if tag == "html":
+            self.lang = values.get("lang")
+        if tag == "title":
+            self._in_title = True
+        if tag == "a" and values.get("href"):
+            self.anchor_hrefs.append(values["href"])
+        asset_ref = values.get("href") if tag == "link" else values.get("src")
+        if tag in {"link", "script"} and asset_ref:
+            self.asset_refs.append(asset_ref)
+        if values.get("aria-controls"):
+            self.aria_controls.append(values["aria-controls"])
+        if values.get("aria-labelledby"):
+            self.aria_labelledby.append(values["aria-labelledby"])
+        if values.get("role"):
+            self.roles.append((values["role"], values.get("id")))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title += data
+
+
+@pytest.fixture(scope="module")
+def parser() -> SiteParser:
+    parsed = SiteParser()
+    parsed.feed(INDEX.read_text(encoding="utf-8"))
+    return parsed
+
+
+@pytest.fixture(scope="module")
+def css() -> str:
+    return STYLES.read_text(encoding="utf-8")
+
+
+def test_site_files_exist():
+    for path in (INDEX, STYLES, SCRIPT, SITE_DIR / ".nojekyll"):
+        assert path.is_file(), f"missing site file: {path}"
+
+
+def test_document_metadata(parser):
+    assert parser.lang == "en"
+    assert "Weightless" in parser.title
+    assert REPO_URL in parser.anchor_hrefs
+
+
+def test_internal_anchor_links_resolve(parser):
+    anchors = [href[1:] for href in parser.anchor_hrefs if href.startswith("#")]
+    assert anchors, "expected in-page navigation links"
+    missing = [anchor for anchor in anchors if anchor not in parser.ids]
+    assert not missing, f"broken anchor links: {missing}"
+
+
+def test_local_asset_links_exist(parser):
+    local_refs = [
+        ref for ref in parser.anchor_hrefs + parser.asset_refs if not ref.startswith("#")
+    ]
+    for ref in local_refs:
+        if ref.startswith("http://") or ref.startswith("https://"):
+            assert ref == REPO_URL, f"unexpected external link: {ref}"
+            continue
+        assert (SITE_DIR / ref).is_file(), f"missing local asset: {ref}"
+
+
+def test_tabs_are_fully_wired(parser):
+    tablists = [role for role in parser.roles if role[0] == "tablist"]
+    tabpanels = [role for role in parser.roles if role[0] == "tabpanel"]
+    assert len(tablists) == 3  # pipeline, tiers, benchmarks
+    assert len(tabpanels) == 13  # 7 stages + 4 tiers + 2 benchmark views
+
+    missing = [target for target in parser.aria_controls if target not in parser.ids]
+    assert not missing, f"aria-controls points at missing ids: {missing}"
+    panel_ids = {panel_id for role, panel_id in tabpanels}
+    assert set(parser.aria_controls) == panel_ids
+    assert all(label in parser.ids for label in parser.aria_labelledby)
+
+
+def test_required_sections_present(parser):
+    for section in ("what", "pipeline", "tiers", "benchmarks", "quickstart"):
+        assert section in parser.ids, f"missing section: {section}"
+
+
+def test_no_placeholder_copy():
+    text = INDEX.read_text(encoding="utf-8").lower()
+    for marker in ("lorem ipsum", "todo", "fixme", "__"):
+        assert marker not in text, f"placeholder marker found: {marker}"
+
+
+def test_css_uses_tokens_and_floor_rules(css):
+    assert ":root" in css
+    assert "--paper:" in css and "--ink:" in css
+    assert ":focus-visible" in css
+    assert "prefers-reduced-motion" in css
+    assert "overflow-x: clip" in css
+    assert "transition: all" not in css
+    assert "100vw" not in css
+
+
+def test_css_has_no_tracked_capitals(css):
+    assert "text-transform: uppercase" not in css
+    assert "letter-spacing: 0.1em" not in css
+
+
+def test_readme_links_site_and_repo():
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert REPO_URL in readme
+    assert "docs/index.html" in readme

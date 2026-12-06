@@ -1,0 +1,92 @@
+"""End-to-end integration test for the one-command mock pipeline."""
+
+from __future__ import annotations
+
+import json
+
+from scripts import generate_data as gd
+from scripts import run_pipeline as rp
+
+
+def read_jsonl(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_full_mock_pipeline_produces_all_artifacts(tmp_path, capsys, monkeypatch):
+    def network_guard(url, payload):
+        raise AssertionError("mock pipeline must not call a server")
+
+    monkeypatch.setattr(gd, "request_completion", network_guard)
+    work = tmp_path / "pipeline"
+
+    code = rp.main(
+        [
+            "--work-dir", str(work),
+            "--count", "20",
+            "--mock",
+            "--base-model", "local-base",
+            "--quant-type", "q4_k_m",
+        ]
+    )
+    printed = capsys.readouterr().out
+
+    assert code == 0
+    paths = rp.make_paths(work, "q4_k_m")
+    expected_files = [
+        paths.raw,
+        paths.clean,
+        paths.rejected,
+        paths.train,
+        paths.val,
+        paths.test,
+        paths.checkpoint / "adapter_config.json",
+        paths.checkpoint / "model.bin",
+        paths.checkpoint / "training_manifest.json",
+        paths.eval_json,
+        paths.eval_md,
+        paths.bench_json,
+        paths.bench_md,
+        paths.artifact_dir / "manifest.json",
+        paths.artifact_dir / "quantize_plan.json",
+        paths.summary,
+    ]
+    for artifact in expected_files:
+        assert artifact.is_file(), f"missing artifact: {artifact}"
+
+    assert len(read_jsonl(paths.raw)) == 20
+    assert len(read_jsonl(paths.clean)) == 20
+    assert len(read_jsonl(paths.train)) == 16
+    assert len(read_jsonl(paths.val)) == 2
+    assert len(read_jsonl(paths.test)) == 2
+
+    summary = json.loads(paths.summary.read_text(encoding="utf-8"))
+    assert summary["generate"]["generated"] == 20
+    assert summary["filter"]["passed"] == 20
+    assert summary["split"] == {"train": 16, "val": 2, "test": 2}
+    assert summary["evaluation"]["student_exact_match_rate"] == 1.0
+    assert summary["benchmark"]["all_tiers_pass"] is True
+    assert summary["export"]["quantization_status"] == "prepared"
+
+    evaluation = json.loads(paths.eval_json.read_text(encoding="utf-8"))
+    assert evaluation["test_rows"] == 2
+    assert "Verifier pass" in paths.eval_md.read_text(encoding="utf-8")
+    benchmark = json.loads(paths.bench_json.read_text(encoding="utf-8"))
+    assert len(benchmark["tiers"]) == 4
+    assert "tier0_ryzen5900x_32gb_8gbvram" in paths.bench_md.read_text(encoding="utf-8")
+
+    for stage in range(1, 8):
+        assert f"[{stage}/7]" in printed
+    assert "pipeline complete" in printed
+
+
+def test_skip_train_still_produces_downstream_reports(tmp_path, capsys):
+    work = tmp_path / "skipped"
+    code = rp.main(
+        ["--work-dir", str(work), "--count", "10", "--mock", "--skip-train"]
+    )
+    assert code == 0
+    paths = rp.make_paths(work, "q4_k_m")
+    assert (paths.checkpoint / "adapter_config.json").is_file()
+    summary = json.loads(paths.summary.read_text(encoding="utf-8"))
+    assert summary["skip_train"] is True
+    assert "SKIPPED" in capsys.readouterr().out

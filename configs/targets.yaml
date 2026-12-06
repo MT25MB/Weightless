@@ -1,0 +1,85 @@
+# Hardware tiers for portable inference benchmarking.
+# Memory envelopes are ceilings for the full student model + runtime footprint.
+# Thresholds are pass/fail gates measured on the task suite in configs/tasks/.
+
+defaults:
+  local_endpoints:
+    - "http://localhost:11434"        # Ollama default
+    - "http://127.0.0.1:8000/v1"      # local OpenAI-compatible endpoint
+  seed: 42
+  benchmark_splits:
+    - smoke
+    - validation
+
+tiers:
+  tier0_local_rig:
+    description: "Developer workstation with a local GPU or ample RAM; teacher and student both run locally."
+    memory_envelope:
+      ram_gb: 32
+      vram_gb: 8
+      storage_gb: 20
+    target_runtime:
+      name: ollama
+      quantization: q4_k_m
+      max_model_params_b: 8
+      fallback: llama.cpp
+    benchmark_thresholds:
+      min_task_accuracy: 0.95
+      max_p95_latency_ms: 1500
+      max_tokens_per_second_drop_pct: 10
+      min_validation_pass_rate: 0.99
+
+  tier0_ryzen5900x_32gb_8gbvram:
+    description: "Local Ryzen 9 5900X workstation: 12 cores / 24 threads, 32 GB system RAM, 8 GB GPU VRAM."
+    hardware:
+      cpu_model: "AMD Ryzen 9 5900X"
+      cpu_cores: 12
+      cpu_threads: 24
+    memory_envelope:
+      ram_gb: 32
+      vram_gb: 8
+      storage_gb: 200
+    target_runtime:
+      name: ollama
+      quantization: q4_k_m
+      max_model_params_b: 32
+      fallback: llama.cpp
+    benchmark_thresholds:
+      min_task_accuracy: 0.95
+      max_p95_latency_ms: 1500
+      max_tokens_per_second_drop_pct: 10
+      min_validation_pass_rate: 0.99
+
+  tier1_constrained_cpu:
+    description: "CPU-only laptop or small VM with a 2 GB RAM ceiling."
+    memory_envelope:
+      ram_gb: 2
+      vram_gb: 0
+      storage_gb: 1
+    target_runtime:
+      name: llama.cpp
+      quantization: q4_k_s
+      max_model_params_b: 1.5
+      fallback: onnxruntime
+    benchmark_thresholds:
+      min_task_accuracy: 0.90
+      max_p95_latency_ms: 4000
+      max_tokens_per_second_drop_pct: 20
+      min_validation_pass_rate: 0.97
+
+  tier2_extreme_edge:
+    description: "Embedded or highly constrained edge device; 512 MB RAM ceiling."
+    memory_envelope:
+      ram_gb: 0.5
+      vram_gb: 0
+      storage_gb: 0.1
+    target_runtime:
+      name: tflite
+      quantization: int8
+      max_model_params_m: 50
+      fallback: onnxruntime-mobile
+    benchmark_thresholds:
+      min_task_accuracy: 0.80
+      max_p95_latency_ms: 10000
+      max_tokens_per_second_drop_pct: 35
+      min_validation_pass_rate: 0.95

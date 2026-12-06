@@ -1,0 +1,104 @@
+"""Offline smoke tests: the declarative YAML configs must stay well-formed."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from weightless.task_schema import load_teacher_config, load_targets_config
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CONFIGS = REPO_ROOT / "configs"
+REQUIRED_TIERS = {"tier0_local_rig", "tier1_constrained_cpu", "tier2_extreme_edge"}
+
+
+@pytest.fixture(scope="module")
+def targets():
+    return yaml.safe_load((CONFIGS / "targets.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def cli_helper():
+    return yaml.safe_load(
+        (CONFIGS / "tasks" / "cli_helper.yaml").read_text(encoding="utf-8")
+    )
+
+
+def test_targets_define_all_hardware_tiers(targets):
+    assert REQUIRED_TIERS <= set(targets["tiers"])
+
+
+@pytest.mark.parametrize("tier_name", sorted(REQUIRED_TIERS))
+def test_each_tier_has_memory_runtime_and_thresholds(targets, tier_name):
+    tier = targets["tiers"][tier_name]
+    assert set(tier["memory_envelope"]) >= {"ram_gb", "vram_gb", "storage_gb"}
+    assert set(tier["target_runtime"]) >= {"name", "quantization", "fallback"}
+    thresholds = tier["benchmark_thresholds"]
+    assert 0 <= thresholds["min_task_accuracy"] <= 1
+    assert thresholds["max_p95_latency_ms"] > 0
+
+
+def test_workstation_tier_records_cpu_and_memory(targets):
+    tier = targets["tiers"]["tier0_ryzen5900x_32gb_8gbvram"]
+    assert tier["hardware"]["cpu_cores"] == 12
+    assert tier["hardware"]["cpu_threads"] == 24
+    assert tier["memory_envelope"]["ram_gb"] == 32
+    assert tier["memory_envelope"]["vram_gb"] == 8
+
+
+def test_constrained_tier_memory_ceilings(targets):
+    assert targets["tiers"]["tier1_constrained_cpu"]["memory_envelope"]["ram_gb"] == 2
+    assert targets["tiers"]["tier2_extreme_edge"]["memory_envelope"]["ram_gb"] == 0.5
+
+
+def test_teacher_config_defaults_are_local_and_conservative():
+    teacher = load_teacher_config()
+    assert teacher.endpoint == "http://localhost:11434/v1"
+    assert teacher.model == "qwen3.8:27b"
+    assert teacher.num_ctx == 2048
+    assert teacher.temperature == pytest.approx(0.2)
+    assert teacher.checkpoint_every == 25
+    assert teacher.think_strip is True
+    assert teacher.storage.datasets_dir == Path("data")
+    assert teacher.storage.checkpoints_dir == Path("runs")
+
+
+def test_teacher_config_rejects_remote_endpoint(tmp_path):
+    path = tmp_path / "teacher.yaml"
+    path.write_text(
+        "endpoint: https://api.example.com/v1\n"
+        "model: qwen2.5-coder:32b\n"
+        "num_ctx: 2048\n"
+        "temperature: 0.2\n"
+        "checkpoint_every: 25\n"
+        "seed: 42\n"
+        "storage:\n"
+        "  datasets_dir: data\n"
+        "  checkpoints_dir: runs\n"
+        "  artifacts_dir: artifacts\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="local-first"):
+        load_teacher_config(path)
+
+
+def test_targets_defaults_are_local_first(targets):
+    endpoints = targets["defaults"]["local_endpoints"]
+    assert endpoints
+    assert all("localhost" in url or "127.0.0.1" in url for url in endpoints)
+
+
+def test_cli_helper_has_prompt_and_seed_prompts(cli_helper):
+    assert cli_helper["task_id"] == "cli_helper_v1"
+    assert "{prompt}" in cli_helper["teacher_prompt_template"]
+    assert len(cli_helper["seed_prompts"]) >= 5
+
+
+def test_cli_helper_validation_rules_are_deterministic(cli_helper):
+    rules = cli_helper["validation"]
+    assert rules["single_line"] is True
+    assert rules["forbid_backticks"] is True
+    assert rules["max_chars"] > 0
+    assert rules["blocked_substrings"]
+    assert rules["allowed_first_tokens"]
+    assert len(set(rules["allowed_first_tokens"])) == len(rules["allowed_first_tokens"])

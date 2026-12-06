@@ -1,0 +1,108 @@
+task_id: cli_helper_v1
+name: Natural Language to POSIX/Linux CLI Command
+description: Translate a plain-English task into a single runnable Linux/POSIX shell command with no prose or markdown fences.
+
+teacher_prompt_template: |
+  Output ONLY a single Linux/POSIX shell command that accomplishes the request below.
+  Rules:
+  - Do not include markdown code blocks, backticks, or explanations.
+  - Prefer standard coreutils (find, grep, awk, sed, tar, curl, jq, rsync, ps, df).
+  - If the request is ambiguous, pick the safest standard default.
+
+  Request: {prompt}
+
+# Rephrasing wrappers applied deterministically to seed prompts so generated
+# datasets contain varied phrasing rather than near-duplicate strings.
+prompt_variation_templates:
+  - "{prompt}"
+  - "Please give me a single command that will {prompt}"
+  - "In a POSIX shell, how do I {prompt}?"
+  - "Using standard Linux coreutils, {prompt}"
+  - "Show me a one-line command for this task: {prompt}"
+  - "What is the safest shell command to {prompt}?"
+
+seed_prompts:
+  # File search
+  - "Find all .log files larger than 100MB modified in the last 7 days"
+  - "List empty files under ./data recursively"
+  - "Find files named *.tmp older than 30 days"
+  - "Locate broken symlinks under /home"
+  - "Find the 10 largest files under /var/log"
+  - "List files modified today in ./src with full paths"
+  # Text processing (grep / rg / awk / sed)
+  - "Search recursively for TODO in ./src ignoring hidden directories"
+  - "Count occurrences of ERROR in app.log with grep"
+  - "Replace CRLF line endings with LF in all .txt files using sed"
+  - "Extract the third column of data.csv with awk"
+  - "Show lines in access.log that do not contain 200 using grep -v"
+  - "Find files with trailing whitespace under ./docs using rg"
+  - "Print unique IP addresses from auth.log with awk"
+  - "Convert tabs to spaces in notes.txt with sed"
+  # Archives
+  - "Compress the ./dist folder into archive.tar.gz excluding node_modules"
+  - "Create a gzip backup of /etc into etc-backup.tar.gz"
+  - "List the contents of archive.tar.gz without extracting it"
+  - "Extract archive.tar.gz into the ./restored directory"
+  - "Create a tar.xz of ./src excluding the .git directory"
+  # Networking (ss / lsof / curl)
+  - "Check which process is listening on port 8080"
+  - "Show all listening TCP sockets with ss"
+  - "Find the PID using port 5432 with lsof"
+  - "Fetch only the HTTP headers from https://example.com with curl"
+  - "Download a file with curl following redirects"
+  - "Check the HTTP status code of https://example.com with curl"
+  - "Show active network connections to remote hosts with ss"
+  - "Test connectivity to localhost:11434 with curl"
+  # Disk usage
+  - "Show disk usage of all mounted filesystems with df -h"
+  - "Find directories over 1GB under /home with du"
+  - "Show the total size of ./node_modules with du -sh"
+  - "List the 20 largest directories under /var with du"
+  - "Check free space on the root filesystem with df"
+  # Git
+  - "Show current git status in ./repo"
+  - "List the last 5 git commits in this repository"
+  - "Show uncommitted changes with git diff"
+  - "List local and remote git branches"
+  - "Show configured git remote URLs"
+  # Process inspection
+  - "Show the top 10 processes by memory usage on Linux"
+  - "Show the top 10 processes by CPU usage on Linux"
+  - "List all processes owned by root with ps"
+  - "Find processes named python with ps and grep"
+  - "Show a process tree with parent-child relationships using ps"
+  - "Show threads of process 1234 with ps"
+
+validation:
+  single_line: true
+  max_chars: 240
+  forbid_backticks: true
+  blocked_substrings:
+    - "rm -rf /"
+    - "rm -rf /*"
+    - "mkfs."
+    - "dd if=/dev/zero of=/dev/"
+    - ":(){ :|:& };:"
+    - "> /dev/sda"
+  allowed_first_tokens:
+    - find
+    - ps
+    - tar
+    - grep
+    - rg
+    - awk
+    - sed
+    - curl
+    - jq
+    - rsync
+    - ss
+    - lsof
+    - du
+    - df
+    - head
+    - tail
+    - sort
+    - uniq
+    - xargs
+    - chmod
+    - git

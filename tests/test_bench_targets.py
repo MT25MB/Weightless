@@ -1,0 +1,192 @@
+"""Fast offline tests for tier benchmarking, gates, and report output."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from scripts import bench_targets as bt
+from scripts import generate_data as gd
+from weightless.task_schema import load_targets_config, load_task_config
+
+
+def make_row(prompt: str) -> dict:
+    return {
+        "prompt": prompt,
+        "response": gd.deterministic_mock_response(prompt),
+        "task_id": "cli_helper_v1",
+        "teacher_model": "local-teacher",
+    }
+
+
+@pytest.fixture
+def config():
+    return load_task_config()
+
+
+@pytest.fixture
+def targets():
+    return load_targets_config()
+
+
+@pytest.fixture
+def prompts():
+    return [
+        "Find all .log files larger than 100MB modified in the last 7 days",
+        "Show the top 10 processes by memory usage on Linux",
+    ]
+
+
+@pytest.fixture
+def rows(prompts):
+    return [make_row(prompt) for prompt in prompts]
+
+
+def test_artifact_size_and_human_size(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"x" * 1024)
+    (tmp_path / "b.bin").write_bytes(b"y" * 1024)
+    assert bt.artifact_size(tmp_path) == 2048
+    assert bt.human_size(2048) == "2.0 KiB"
+    assert bt.human_size(512) == "512 B"
+
+
+def test_percentile_interpolates_and_handles_empty():
+    assert bt.percentile([10, 20, 30, 40], 0.95) == pytest.approx(38.5)
+    assert bt.percentile([], 0.95) == 0.0
+
+
+def test_benchmark_tier_passes_with_stub_predictor(config, targets, rows):
+    clock_values = iter([0.0, 0.0005, 0.001, 0.0014])
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        artifact_bytes=1024,
+        peak_rss_bytes=64 * 1024**2,
+        clock=lambda: next(clock_values),
+    )
+
+    assert result.passed
+    assert result.verifier_pass_rate == 1.0
+    assert result.exact_match_rate == 1.0
+    assert result.p95_latency_ms > 0
+    assert result.tps_drop_pct is None
+    assert all(result.gates.values())
+
+
+def test_failed_gates_are_reported(config, targets, rows):
+    clock_values = iter([0.0, 5.0, 5.0, 10.0])
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: "rm -rf /tmp",
+        artifact_bytes=10 * 1024**3,
+        peak_rss_bytes=100 * 1024**3,
+        clock=lambda: next(clock_values),
+    )
+
+    assert not result.passed
+    assert result.gates["artifact_within_storage"] is False
+    assert result.gates["peak_rss_within_ram"] is False
+    assert result.gates["task_accuracy"] is False
+    assert result.gates["validation_pass_rate"] is False
+    assert result.gates["p95_latency"] is False
+
+
+def test_tokens_per_second_drop_gate(config, targets, rows):
+    # Student takes 11 ms; baseline takes 1 ms -> a large positive drop.
+    clock_values = iter([0.0, 0.011, 0.0, 0.011, 0.0, 0.001, 0.0, 0.001])
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        artifact_bytes=1024,
+        peak_rss_bytes=1024**2,
+        baseline_predictor=lambda prompt: gd.MOCK_FALLBACK,
+        clock=lambda: next(clock_values),
+    )
+
+    assert result.tps_drop_pct is not None and result.tps_drop_pct > 20
+    assert result.gates["tps_drop"] is False
+
+
+def test_reports_contain_json_summary_and_markdown_table(tmp_path, targets, rows, config):
+    result = bt.benchmark_tier(
+        "tier0_local_rig",
+        targets.tiers["tier0_local_rig"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        artifact_bytes=1024,
+        peak_rss_bytes=1024**2,
+        clock=lambda: 0.0,
+    )
+    json_path, md_path = tmp_path / "bench.json", tmp_path / "bench.md"
+    bt.write_reports([result], tmp_path / "artifact", json_path, md_path)
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["all_tiers_pass"] is True
+    assert payload["tiers"][0]["tier"] == "tier0_local_rig"
+    markdown = md_path.read_text(encoding="utf-8")
+    assert "| Tier | Artifact | Peak RSS | p95 (ms) | tok/s |" in markdown
+    assert "tier0_local_rig" in markdown
+
+
+def test_main_mock_mode_is_offline_and_passes(tmp_path, prompts, monkeypatch):
+    def network_guard(url, payload):
+        raise AssertionError("mock benchmark must not call a server")
+
+    monkeypatch.setattr(gd, "request_completion", network_guard)
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x" * 4096)
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text(
+        "\n".join(json.dumps(make_row(prompt)) for prompt in prompts) + "\n",
+        encoding="utf-8",
+    )
+    json_path, md_path = tmp_path / "bench.json", tmp_path / "bench.md"
+
+    code = bt.main(
+        [
+            "--model-path", str(artifact),
+            "--test-data", str(test_data),
+            "--mock",
+            "--out-json", str(json_path),
+            "--out-md", str(md_path),
+        ]
+    )
+
+    assert code == 0
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["all_tiers_pass"] is True
+    assert len(payload["tiers"]) == len(load_targets_config().tiers)
+    assert md_path.is_file()
+
+
+def test_main_rejects_test_file_with_no_valid_rows(tmp_path):
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x")
+    test_data = tmp_path / "test.jsonl"
+    test_data.write_text(
+        json.dumps({"prompt": "p", "response": "echo unsafe", "task_id": "cli_helper_v1"}) + "\n",
+        encoding="utf-8",
+    )
+    code = bt.main(
+        [
+            "--model-path", str(artifact),
+            "--test-data", str(test_data),
+            "--mock",
+            "--out-json", str(tmp_path / "bench.json"),
+            "--out-md", str(tmp_path / "bench.md"),
+        ]
+    )
+    assert code == 1

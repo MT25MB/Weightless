@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""LoRA/SFT fine-tuning of a small local base model on filtered JSONL splits.
+
+Heavy ML packages are imported only when actually training. `--dry-run` is fully
+offline: it validates both splits and prints the exact training plan.
+
+Usage:
+    python scripts/train_student.py --train-data data/train.jsonl \
+        --val-data data/val.jsonl --base-model /models/tiny-base \
+        --output-dir runs/student-v1 --epochs 2 --seed 42 --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+for _path in (str(REPO_ROOT), str(SRC_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from scripts.filter_data import RowValidator  # noqa: E402
+from weightless.task_schema import DEFAULT_TASK_CONFIG_PATH, load_task_config  # noqa: E402
+
+DEFAULT_BASE_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+DEFAULT_EPOCHS = 2
+DEFAULT_SEED = 42
+MIN_CUDA_VRAM_GB = 2.0
+
+Trainer = Callable[["TrainingPlan", list[dict], list[dict]], None]
+
+
+class TrainingBackendError(RuntimeError):
+    """Raised when optional ML dependencies are unavailable."""
+
+
+def detect_device(min_vram_gb: float = MIN_CUDA_VRAM_GB) -> str:
+    """Prefer CUDA with enough free VRAM, then DirectML, then CPU.
+
+    DirectML is reported for inference; HF Trainer has no reliable DirectML
+    backend, so training falls back to CPU (see _default_backend).
+    """
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+
+    if torch.cuda.is_available():
+        try:
+            free_bytes, _ = torch.cuda.mem_get_info()
+            if free_bytes / 1024**3 >= min_vram_gb:
+                return "cuda"
+            print(
+                f"warning: CUDA has only {free_bytes / 1024**3:.1f} GiB free "
+                f"(need {min_vram_gb:.1f}); falling back to CPU",
+                file=sys.stderr,
+            )
+        except (AttributeError, RuntimeError):
+            return "cuda"
+    try:
+        import torch_directml
+
+        if not hasattr(torch_directml, "is_available") or torch_directml.is_available():
+            return "directml"
+    except ImportError:
+        pass
+    return "cpu"
+
+
+@dataclass
+class TrainingPlan:
+    base_model: str
+    output_dir: Path
+    epochs: int
+    seed: int
+    train_rows: int
+    val_rows: int
+    task_id: str
+    lora_r: int = 8
+    lora_alpha: int = 16
+    lora_dropout: float = 0.05
+    learning_rate: float = 2e-4
+    batch_size: int = 1
+    gradient_accumulation_steps: int = 4
+    max_seq_len: int = 256
+    device: str = "auto"
+    resolved_device: str | None = None
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        data["output_dir"] = str(self.output_dir)
+        return data
+
+    def summary_text(self) -> str:
+        return (
+            f"base_model={self.base_model} train_rows={self.train_rows} "
+            f"val_rows={self.val_rows} epochs={self.epochs} seed={self.seed} "
+            f"lora_r={self.lora_r} max_seq_len={self.max_seq_len} "
+            f"device={self.resolved_device or self.device} output_dir={self.output_dir}"
+        )
+
+
+def load_splits(
+    train_path: Path, val_path: Path, validator: RowValidator
+) -> tuple[list[dict], list[dict], list[str]]:
+    """Load and re-validate both splits with one validator (dedup across splits)."""
+    problems: list[str] = []
+    splits: list[list[dict]] = []
+    for label, path in (("train", train_path), ("val", val_path)):
+        if not path.is_file():
+            raise FileNotFoundError(f"{label} split not found: {path}")
+        rows: list[dict] = []
+        for line_number, line in enumerate(
+            path.read_text(encoding="utf-8-sig").splitlines(), start=1
+        ):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                problems.append(f"{label}:{line_number}: invalid_json")
+                continue
+            reason = validator.validate(row)
+            if reason is not None:
+                problems.append(f"{label}:{line_number}: {reason}")
+                continue
+            rows.append(row)
+        splits.append(rows)
+    return splits[0], splits[1], problems
+
+
+def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[dict]) -> None:
+    """Minimal causal-LM SFT with LoRA; dependencies are imported lazily."""
+    try:
+        import torch
+        from peft import LoraConfig, get_peft_model
+        from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
+    except ImportError as exc:
+        raise TrainingBackendError(
+            "real training needs: pip install torch transformers peft accelerate "
+            "(CPU works; on Windows AMD add torch-directml for inference). "
+            "Use --dry-run to inspect the plan offline."
+        ) from exc
+
+    class CommandDataset(torch.utils.data.Dataset):
+        def __init__(self, rows: list[dict]) -> None:
+            self.examples = []
+            for row in rows:
+                prompt = f"Request: {row['prompt']}\nCommand: "
+                prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+                target_ids = tokenizer(row["response"], add_special_tokens=False)["input_ids"]
+                eos = tokenizer.eos_token_id
+                tail = target_ids + ([eos] if eos is not None else [])
+                self.examples.append(
+                    {
+                        "input_ids": (prompt_ids + tail)[: plan.max_seq_len],
+                        "labels": ([-100] * len(prompt_ids) + tail)[: plan.max_seq_len],
+                    }
+                )
+
+        def __len__(self) -> int:
+            return len(self.examples)
+
+        def __getitem__(self, index: int) -> dict:
+            return {
+                key: torch.tensor(value, dtype=torch.long)
+                for key, value in self.examples[index].items()
+            }
+
+    def collate(batch: list[dict]) -> dict:
+        width = max(len(item["input_ids"]) for item in batch)
+        ids, labels, mask = [], [], []
+        for item in batch:
+            pad = width - len(item["input_ids"])
+            ids.append(torch.cat([item["input_ids"], torch.full((pad,), 0, dtype=torch.long)]))
+            labels.append(torch.cat([item["labels"], torch.full((pad,), -100, dtype=torch.long)]))
+            mask.append(
+                torch.cat(
+                    [
+                        torch.ones(len(item["input_ids"]), dtype=torch.long),
+                        torch.zeros(pad, dtype=torch.long),
+                    ]
+                )
+            )
+        return {
+            "input_ids": torch.stack(ids),
+            "labels": torch.stack(labels),
+            "attention_mask": torch.stack(mask),
+        }
+
+    device = plan.device if plan.device != "auto" else detect_device()
+    if device == "directml":
+        # HF Trainer/accelerate do not provide a DirectML training backend;
+        # DirectML is used for inference, training itself runs on CPU.
+        print("warning: DirectML detected; training on CPU (usable for inference)", file=sys.stderr)
+        device = "cpu"
+    plan.resolved_device = device
+    use_cpu = device != "cuda"
+
+    tokenizer = AutoTokenizer.from_pretrained(plan.base_model)
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    model = AutoModelForCausalLM.from_pretrained(plan.base_model)
+    if device == "cuda":
+        model.to("cuda")
+    model = get_peft_model(
+        model,
+        LoraConfig(
+            r=plan.lora_r,
+            lora_alpha=plan.lora_alpha,
+            lora_dropout=plan.lora_dropout,
+            bias="none",
+            task_type="CAUSAL_LM",
+        ),
+    )
+    args = TrainingArguments(
+        output_dir=str(plan.output_dir),
+        num_train_epochs=plan.epochs,
+        per_device_train_batch_size=plan.batch_size,
+        gradient_accumulation_steps=plan.gradient_accumulation_steps,
+        learning_rate=plan.learning_rate,
+        seed=plan.seed,
+        logging_steps=10,
+        save_strategy="no",
+        report_to=[],
+        remove_unused_columns=False,
+        use_cpu=use_cpu,
+    )
+    trainer = Trainer(
+        model=model,
+        args=args,
+        train_dataset=CommandDataset(train_rows),
+        eval_dataset=CommandDataset(val_rows),
+        data_collator=collate,
+    )
+    trainer.train()
+    plan.output_dir.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(plan.output_dir)
+    tokenizer.save_pretrained(plan.output_dir)
+    (plan.output_dir / "training_manifest.json").write_text(
+        json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def run_training(
+    plan: TrainingPlan,
+    train_rows: list[dict],
+    val_rows: list[dict],
+    backend: Trainer | None = None,
+) -> None:
+    """Execute the plan with an injectable backend (default: PEFT/Transformers)."""
+    if not train_rows or not val_rows:
+        raise ValueError("training requires at least one valid train row and one val row")
+    (backend or _default_backend)(plan, train_rows, val_rows)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="LoRA/SFT fine-tune a small base model.")
+    parser.add_argument("--train-data", required=True, type=Path, help="filtered train JSONL")
+    parser.add_argument("--val-data", required=True, type=Path, help="filtered val JSONL")
+    parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
+    parser.add_argument("--base-model", default=DEFAULT_BASE_MODEL, help="local path or small base model id")
+    parser.add_argument("--output-dir", required=True, type=Path, help="adapter output directory")
+    parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument(
+        "--device",
+        choices=["auto", "cuda", "directml", "cpu"],
+        default="auto",
+        help="override automatic CPU/DirectML/CUDA detection",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="validate splits and print plan only")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.epochs < 1:
+        parser.error("--epochs must be >= 1")
+
+    config = load_task_config(args.task_config)
+    train_rows, val_rows, problems = load_splits(
+        args.train_data, args.val_data, RowValidator(config)
+    )
+    for problem in problems:
+        print(f"warning: skipped row {problem}", file=sys.stderr)
+    if not train_rows or not val_rows:
+        print("error: no valid rows in train and val splits", file=sys.stderr)
+        return 1
+
+    plan = TrainingPlan(
+        base_model=args.base_model,
+        output_dir=args.output_dir,
+        epochs=args.epochs,
+        seed=args.seed,
+        train_rows=len(train_rows),
+        val_rows=len(val_rows),
+        task_id=config.task_id,
+        device=args.device,
+    )
+    if args.dry_run:
+        print("[dry-run] no model files written")
+        print(json.dumps(plan.to_dict(), indent=2))
+        return 0
+
+    run_training(plan, train_rows, val_rows)
+    print(plan.summary_text())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
