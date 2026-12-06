@@ -715,6 +715,39 @@ def test_checkpoint_loader_tolerates_corrupt_file(tmp_path):
     assert state.batches_completed == 0
 
 
+def test_think_blocks_are_stripped_before_schema_validation(tmp_path):
+    config = load_task_config(TASKS_DIR / "json_formatter.yaml")
+    open_tag = chr(60) + "think" + chr(62)
+    close_tag = chr(60) + "/think" + chr(62)
+
+    def teacher(url, payload):
+        return {
+            "message": {
+                "content": open_tag + "plan" + close_tag + '{"event": "x"}'
+            }
+        }
+
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        think_strip=True,
+        rejected_path=tmp_path / "rejected.jsonl",
+    )
+
+    assert summary.thinking_stripped == 1
+    assert summary.rejected == 1
+    rejected = json.loads(
+        (tmp_path / "rejected.jsonl").read_text(encoding="utf-8").splitlines()[0]
+    )
+    assert rejected["reject_reason"].startswith("missing_key")
+
+
 def test_interrupted_run_resumes_without_duplicates(tmp_path, config):
     out = tmp_path / "raw.jsonl"
     calls = {"count": 0}
