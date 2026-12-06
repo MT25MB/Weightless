@@ -521,7 +521,7 @@ def test_main_mines_rejected_rows_in_mock_mode(tmp_path, config, capsys):
         json.loads(line) for line in test_out.read_text(encoding="utf-8").splitlines()
     ]
     assert tests[0]["prompt"] == rows[0]["prompt"]
-    assert "mined: failures=1 examples=1" in capsys.readouterr().out
+    assert "mined_failures=1 examples=1" in capsys.readouterr().out
 
     # Mining the same failures again resumes instead of duplicating rows.
     assert gd.main(args) == 0
@@ -840,3 +840,96 @@ def test_teacher_request_is_bounded_and_non_thinking():
     assert payload["num_ctx"] == 2048
     assert payload["max_tokens"] == 128
     assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_paraphrase_request_is_bounded(config):
+    captured = {}
+
+    def fake_request(url, payload):
+        captured.update(payload)
+        return {"choices": [{"message": {"content": "rewritten request"}}]}
+
+    gd.paraphrase_prompts(
+        config,
+        ["Find log files"],
+        1,
+        42,
+        mock=False,
+        endpoint="http://localhost:8000/v1",
+        model="teacher",
+        request_fn=fake_request,
+        sleep_fn=lambda _: None,
+        num_ctx=2048,
+        temperature=0.2,
+        max_tokens=64,
+    )
+
+    assert captured["num_ctx"] == 2048
+    assert captured["max_tokens"] == 64
+    assert captured["temperature"] == pytest.approx(0.2)
+
+
+def test_mine_failure_request_is_bounded(config):
+    captured = {}
+
+    def fake_request(url, payload):
+        captured.update(payload)
+        return {"choices": [{"message": {"content": "find . -type f"}}]}
+
+    gd.mine_failure_examples(
+        config,
+        [{"prompt": "p", "response": "bad", "reject_reason": "multi_line"}],
+        mock=False,
+        endpoint="http://localhost:8000/v1",
+        model="teacher",
+        seed=1,
+        request_fn=fake_request,
+        sleep_fn=lambda _: None,
+        num_ctx=2048,
+        max_tokens=64,
+    )
+
+    assert captured["num_ctx"] == 2048
+    assert captured["max_tokens"] == 64
+
+
+@pytest.mark.parametrize(
+    ("config_name", "corrected"),
+    [
+        ("cli_helper.yaml", "find . -type f"),
+        (
+            "json_formatter.yaml",
+            '{"event": "login", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}',
+        ),
+        ("regex_builder.yaml", r"[a-z]+@[a-z]+\.[a-z]+"),
+    ],
+)
+def test_mined_examples_are_task_valid(config_name, corrected):
+    config = load_task_config(TASKS_DIR / config_name)
+
+    def fake_request(url, payload):
+        return {"choices": [{"message": {"content": corrected}}]}
+
+    failures = [
+        {
+            "prompt": "original prompt",
+            "response": "bad answer",
+            "reject_reason": "multi_line",
+        }
+    ]
+
+    training, tests = gd.mine_failure_examples(
+        config,
+        failures,
+        mock=False,
+        endpoint="http://localhost:8000/v1",
+        model="teacher",
+        seed=1,
+        request_fn=fake_request,
+        sleep_fn=lambda _: None,
+    )
+
+    assert len(training) == 1
+    assert training[0]["task_id"] == config.task_id
+    assert filter_data.RowValidator(config, dedupe=False).validate(training[0]) is None
+    assert tests[0]["expected_response"] == corrected

@@ -194,6 +194,9 @@ def paraphrase_prompts(
     request_fn: Callable[[str, dict], dict] | None = None,
     sleep_fn: Callable[[float], None] | None = None,
     timeout: float = DEFAULT_TIMEOUT,
+    num_ctx: int | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
 ) -> list[str]:
     """Ask the teacher to rewrite each prompt, falling back to task templates.
 
@@ -220,6 +223,9 @@ def paraphrase_prompts(
                     request_fn=request_fn,
                     sleep_fn=sleep_fn,
                     timeout=timeout,
+                    num_ctx=num_ctx,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
                 )
             except GenerationError as exc:
                 print(f"warning: paraphrase failed for {prompt!r}: {exc}", file=sys.stderr)
@@ -378,6 +384,9 @@ def mine_failure_examples(
     request_fn: Callable[[str, dict], dict] | None = None,
     sleep_fn: Callable[[float], None] | None = None,
     timeout: float = DEFAULT_TIMEOUT,
+    num_ctx: int | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
     think_strip: bool = False,
     enable_thinking: bool | None = None,
 ) -> tuple[list[dict], list[dict]]:
@@ -400,6 +409,9 @@ def mine_failure_examples(
                 request_fn=request_fn,
                 sleep_fn=sleep_fn,
                 timeout=timeout,
+                num_ctx=num_ctx,
+                temperature=temperature,
+                max_tokens=max_tokens,
                 think_strip=think_strip,
                 enable_thinking=enable_thinking,
             )
@@ -764,6 +776,9 @@ def generate_dataset(
                 request_fn=request_fn,
                 sleep_fn=sleep_fn,
                 timeout=timeout,
+                num_ctx=num_ctx,
+                temperature=temperature,
+                max_tokens=max_tokens,
             )
         )
     if hard_prompts:
@@ -1065,6 +1080,7 @@ def main(argv: list[str] | None = None) -> int:
         teacher.enable_thinking if args.enable_thinking is None else args.enable_thinking
     )
     timeout = args.timeout if args.timeout is not None else teacher.timeout_sec
+    num_ctx = args.num_ctx if args.num_ctx is not None else teacher.num_ctx
 
     summary = generate_dataset(
         config,
@@ -1076,7 +1092,7 @@ def main(argv: list[str] | None = None) -> int:
         mock=args.mock,
         dry_run=args.dry_run,
         checkpoint_every=teacher.checkpoint_every,
-        num_ctx=args.num_ctx if args.num_ctx is not None else teacher.num_ctx,
+        num_ctx=num_ctx,
         temperature=teacher.temperature,
         max_tokens=teacher.max_tokens,
         timeout=timeout,
@@ -1111,6 +1127,9 @@ def main(argv: list[str] | None = None) -> int:
                 model=settings.model,
                 seed=settings.seed,
                 timeout=timeout,
+                num_ctx=num_ctx,
+                temperature=teacher.temperature,
+                max_tokens=teacher.max_tokens,
                 think_strip=think_strip,
                 enable_thinking=enable_thinking,
             )
@@ -1119,8 +1138,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.mine_test_out is not None:
                 append_rows(args.mine_test_out, tests)
             print(
-                f"mined: failures={len(failures)} examples={len(training)} "
-                f"test_cases={len(tests)}"
+                f"task={config.task_id} mined_failures={len(failures)} "
+                f"examples={len(training)} test_cases={len(tests)}"
             )
 
     print(
