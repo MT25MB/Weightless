@@ -520,6 +520,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="group rejections by failure category",
     )
+    parser.add_argument(
+        "--summary-out",
+        type=Path,
+        help="write keep/reject counts, reasons and triage as JSON",
+    )
     return parser
 
 
@@ -552,6 +557,35 @@ def main(argv: list[str] | None = None) -> int:
     print(summary.summary_text())
     if args.triage:
         print(summary.triage_text())
+    if args.summary_out is not None:
+        args.summary_out.parent.mkdir(parents=True, exist_ok=True)
+        args.summary_out.write_text(
+            json.dumps(
+                {
+                    "total": summary.total,
+                    "passed": summary.passed,
+                    "rejected": summary.rejected,
+                    "pass_rate": summary.pass_rate,
+                    "reasons": dict(sorted(summary.reasons.items())),
+                    "dedup": {
+                        reason: summary.reasons.get(reason, 0)
+                        for reason in DEDUP_REASONS
+                    },
+                    "triage": {
+                        category: sum(
+                            count
+                            for reason, count in summary.reasons.items()
+                            if classify_reason(reason) == category
+                        )
+                        for category in TRIAGE_CATEGORIES
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"summary: {args.summary_out}")
     return 0 if summary.rejected == 0 else 1
 
 

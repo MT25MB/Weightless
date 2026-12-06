@@ -1294,6 +1294,10 @@ def test_thinking_residue_is_rejected(tmp_path, config):
     assert rejected["reject_reason"] == "thinking_leak"
 
 
+def test_think_residue_re_is_shared():
+    assert gd.THINK_RESIDUE_RE is filter_data.THINK_RESIDUE_RE
+
+
 def test_generation_triage_groups_reasons():
     summary = gd.GenerationSummary(
         3,

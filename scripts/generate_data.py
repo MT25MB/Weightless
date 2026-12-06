@@ -31,7 +31,12 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import RowValidator, classify_reason, normalize_prompt
+from scripts.filter_data import (
+    THINK_RESIDUE_RE,
+    RowValidator,
+    classify_reason,
+    normalize_prompt,
+)
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
@@ -78,10 +83,6 @@ THINK_TAG_RE = re.compile(
     r"\s*" + _LT + r"(think|thinking)" + _GT + r".*?"
     + _LT + r"/\1" + _GT + r"\s*",
     re.DOTALL | re.IGNORECASE,
-)
-# Any tag left after stripping (an unmatched open or close) is a leak.
-THINK_RESIDUE_RE = re.compile(
-    _LT + r"/?(?:think|thinking)" + _GT, re.IGNORECASE
 )
 
 

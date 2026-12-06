@@ -513,6 +513,38 @@ VALID_RESPONSES = {
 }
 
 
+def test_summary_out_writes_metrics_json(tmp_path):
+    rows = [
+        {
+            "prompt": "list files",
+            "response": "find . -type f",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "t",
+        },
+        {
+            "prompt": "wipe disk",
+            "response": "rm -rf /",
+            "task_id": "cli_helper_v1",
+            "teacher_model": "t",
+        },
+    ]
+    path = tmp_path / "rows.jsonl"
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+    summary_path = tmp_path / "summary.json"
+
+    code = fd.main(["--in", str(path), "--dry-run", "--summary-out", str(summary_path)])
+
+    assert code == 1
+    payload = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert payload["total"] == 2
+    assert payload["passed"] == 1
+    assert payload["rejected"] == 1
+    assert payload["reasons"]["blocked_substring:rm -rf /"] == 1
+    assert payload["triage"]["unsafe"] == 1
+
+
 @pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
 def test_leaked_think_block_rejected_for_every_task(config_name):
     config = load_task_config(TASKS_DIR / config_name)
