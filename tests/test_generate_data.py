@@ -1315,3 +1315,37 @@ def test_generation_triage_groups_reasons():
     assert "format=1" in line
     assert "malformed_json=1" in line
     assert "unsafe=1" in line
+
+
+@pytest.mark.parametrize(
+    ("config_name", "bad_response", "expected_reason"),
+    [
+        ("cli_helper.yaml", "rm -rf /", "blocked_substring"),
+        ("json_formatter.yaml", '{"event": "x"}', "missing_key"),
+        ("regex_builder.yaml", "[unclosed", "invalid_regex"),
+    ],
+)
+def test_precheck_rejects_bad_output_for_each_task(
+    tmp_path, config_name, bad_response, expected_reason
+):
+    config = load_task_config(TASKS_DIR / config_name)
+
+    def teacher(url, payload):
+        return {"message": {"content": bad_response}}
+
+    rejected_path = tmp_path / "rejected.jsonl"
+    summary = gd.generate_dataset(
+        config,
+        out_path=tmp_path / "raw.jsonl",
+        count=1,
+        seed=42,
+        endpoint="http://localhost:11434",
+        model="teacher",
+        request_fn=teacher,
+        sleep_fn=lambda _: None,
+        rejected_path=rejected_path,
+    )
+
+    assert summary.generated == 0
+    assert summary.rejected == 1
+    assert expected_reason in rejected_path.read_text(encoding="utf-8")

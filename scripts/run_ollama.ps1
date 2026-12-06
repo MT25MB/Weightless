@@ -62,10 +62,16 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $script:ModelAvailable = $false
 $script:ModelSizeBytes = $null
+$script:EffectiveNumCtx = $NumCtx
+
+function Get-OllamaRoot {
+    return ($Endpoint -replace '/v1/?$', '' -replace '/api/(chat|generate)/?$', '')
+}
 
 function Test-OllamaEndpoint {
+    $root = Get-OllamaRoot
     try {
-        $tags = Invoke-RestMethod -Uri "$Endpoint/api/tags" -TimeoutSec 3
+        $tags = Invoke-RestMethod -Uri "$root/api/tags" -TimeoutSec 3
     }
     catch {
         return $false
@@ -101,9 +107,10 @@ function Get-AvailableMemoryBytes {
 }
 
 function Get-ModelContextLimit {
+    $root = Get-OllamaRoot
     try {
         $body = @{ name = $Model } | ConvertTo-Json
-        $show = Invoke-RestMethod -Uri "$Endpoint/api/show" -Method Post `
+        $show = Invoke-RestMethod -Uri "$root/api/show" -Method Post `
             -Body $body -ContentType 'application/json' -TimeoutSec 5
     }
     catch {
@@ -119,9 +126,11 @@ function Get-ModelContextLimit {
 }
 
 function Show-ResourceHints {
+    $script:EffectiveNumCtx = $NumCtx
     $limit = Get-ModelContextLimit
     if ($limit -and $NumCtx -gt $limit) {
-        Write-Warning "num_ctx $NumCtx exceeds the model's $limit-token context; Ollama may truncate."
+        Write-Warning "num_ctx $NumCtx exceeds the model's $limit-token context; using $limit."
+        $script:EffectiveNumCtx = $limit
     }
     $available = Get-AvailableMemoryBytes
     if ($available -and $script:ModelSizeBytes -and $available -lt $script:ModelSizeBytes) {
@@ -132,8 +141,9 @@ function Show-ResourceHints {
 }
 
 function Start-OllamaIfNeeded {
+    param([switch]$Force)
     $reachable = Test-OllamaEndpoint
-    if (-not $reachable -and $StartService) {
+    if (-not $reachable -and ($StartService -or $Force)) {
         $command = Get-Command ollama -ErrorAction SilentlyContinue
         if (-not $command) {
             throw 'ollama is not installed or not on PATH'
@@ -197,7 +207,7 @@ switch ($Action) {
         exit 0
     }
     'serve' {
-        Start-OllamaIfNeeded
+        Start-OllamaIfNeeded -Force
         exit 0
     }
     'generate' {
@@ -209,7 +219,7 @@ switch ($Action) {
             '--task-config', $TaskConfig,
             '--out', $Out,
             '--count', "$Count",
-            '--num-ctx', "$NumCtx"
+            '--num-ctx', "$script:EffectiveNumCtx"
         )
         if ($Mock) {
             $pythonArgs += '--mock'
