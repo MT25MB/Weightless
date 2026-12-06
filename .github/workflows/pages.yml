@@ -30,6 +30,15 @@ jobs:
           test -f docs/styles.css
           test -f docs/main.js
 
+      # Browsers cache styles.css and main.js aggressively. Stamping the commit
+      # into the URLs prevents an old stylesheet from mixing with new HTML and
+      # looking "glitched" after a deploy. Only the uploaded artifact changes.
+      - name: Stamp asset versions
+        run: |
+          VERSION="${GITHUB_SHA::7}"
+          sed -i "s|href=\"styles.css\"|href=\"styles.css?v=${VERSION}\"|" docs/index.html
+          sed -i "s|src=\"main.js\"|src=\"main.js?v=${VERSION}\"|" docs/index.html
+
       - name: Configure Pages
         uses: actions/configure-pages@v6
 

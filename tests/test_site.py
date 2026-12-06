@@ -183,6 +183,12 @@ def test_pages_workflow_is_valid():
     assert upload["with"]["path"] == "docs"
     assert (REPO_ROOT / upload["with"]["path"] / "index.html").is_file()
 
+    # Asset URLs are stamped per deploy so a cached stylesheet or script can
+    # never mix with newer HTML.
+    stamp = next(step for step in job["steps"] if step.get("name") == "Stamp asset versions")
+    assert "styles.css?v=" in stamp["run"]
+    assert "main.js?v=" in stamp["run"]
+
 def test_inline_diagrams_are_accessible_and_self_contained(parser):
     assert len(parser.svgs) >= 2
     for svg in parser.svgs:
