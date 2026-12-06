@@ -103,6 +103,7 @@ h3 {
 
 p {
   margin: 0;
+  text-wrap: pretty;
 }
 
 a {
@@ -271,7 +272,7 @@ a:hover {
 
 .hero-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: 1rem 2rem;
   margin: clamp(2.5rem, 6vw, 4rem) 0 0;
   padding-top: 1.1rem;
@@ -369,17 +370,17 @@ a:hover {
 .aside-visual text {
   fill: var(--ink);
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .aside-visual .glyph-title {
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .aside-visual .glyph-note {
   fill: var(--ink-soft);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .aside-visual .glyph-box {
@@ -545,11 +546,11 @@ a:hover {
 .diagram text {
   fill: var(--ink);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .diagram .step-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -557,7 +558,7 @@ a:hover {
 .diagram .tier-note-text {
   fill: var(--ink-soft);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .diagram .box {
@@ -584,17 +585,17 @@ a:hover {
 
 .diagram .diagram-title {
   fill: var(--ink-faint);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .diagram .tier-name {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .diagram .value {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 12.5px;
   text-anchor: end;
 }
 
@@ -630,22 +631,22 @@ a:hover {
 .chart text {
   fill: var(--ink);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .chart .chart-title {
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 500;
 }
 
 .chart .axis-label {
   fill: var(--ink-soft);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .chart .row-label {
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 
 .chart .hatch {
@@ -772,6 +773,7 @@ html.js .tabpanel + .tabpanel {
 .tabpanel h3 {
   font-size: var(--step-h3);
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .tabpanel .script {
@@ -1096,7 +1098,7 @@ html:not(.js) .explorer .control-row {
 
 .explorer-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
   gap: 0.4rem 1.5rem;
   margin: 0 0 0.6rem;
 }

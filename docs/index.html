@@ -41,7 +41,7 @@
         </div>
         <div class="aside-visual">
           <svg viewBox="0 0 360 300" role="img" aria-labelledby="glyph-distill-title" xmlns="http://www.w3.org/2000/svg">
-            <title id="glyph-distill-title">Distillation: a large teacher passes output through a verifier, and a small student learns from what survives</title>
+            <title id="glyph-distill-title">Distillation: a large teacher passes output through a verifier, and Weightless learns from what survives</title>
             <defs>
               <marker id="glyph-arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M0 0 L10 5 L0 10 Z" class="glyph-head"></path>
@@ -57,13 +57,13 @@
             <text x="111" y="187" class="glyph-note">verifier</text>
             <path class="glyph-arrow" d="M164 182 H206 V206" marker-end="url(#glyph-arrow-head)"></path>
             <rect class="glyph-box" x="206" y="210" width="130" height="66" rx="8"></rect>
-            <text x="222" y="238" class="glyph-title">Student</text>
-            <text x="222" y="258" class="glyph-note">sub-1B, LoRA SFT</text>
+            <text x="222" y="238" class="glyph-title">Weightless</text>
+            <text x="222" y="258" class="glyph-note">sub-1B, distilled</text>
           </svg>
         </div>
       </div>
       <dl class="hero-facts">
-        <div><dt>Runtime</dt><dd>Python 3.11+</dd></div>
+        <div><dt>Model</dt><dd>Sub-1B, distilled</dd></div>
         <div><dt>Tasks</dt><dd>Shell, JSON and regex</dd></div>
         <div><dt>Endpoints</dt><dd>Ollama or OpenAI-compatible</dd></div>
         <div><dt>Tests</dt><dd>Offline pytest suite</dd></div>
@@ -77,7 +77,7 @@
       </div>
       <div class="section-grid">
         <div class="prose">
-        <p>Weightless is a compact language model distilled from a larger local teacher on a single workstation. The teacher turns plain-English requests into shell commands, JSON objects or regex patterns, a strict verifier checks those answers, and the rows that survive are split into train, validation and test sets and used to fine-tune the small student with LoRA. The student is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
+        <p>Weightless is a compact language model distilled from a larger local teacher on a single workstation. The teacher turns plain-English requests into shell commands, JSON objects or regex patterns, a strict verifier checks those answers, and the rows that survive are split into train, validation and test sets and used to fine-tune Weightless with LoRA. Weightless is then scored against the teacher on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
         <p>Three tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands, <code>json_formatter_v1</code> for strict JSON and <code>regex_builder_v1</code> for regular expressions. Each config declares its task type, so shell rows are judged on command shape, JSON rows on parsing, required keys and value types, and regex rows on compilation and example cases.</p>
         <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost, and every other stage runs offline. The pytest suite is offline too, and mock mode is how most of it runs.</p>
         </div>
@@ -109,7 +109,7 @@
       <div class="section-grid">
         <div class="prose">
         <p>Weightless is a sub-1B causal language model distilled from a stronger local teacher by training on its outputs. It is built for tasks that can be checked, such as turning a request into one shell command, one strict JSON object or one regex pattern, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
-        <p>The teacher produces candidate outputs, the verifier decides which ones survive, and the student learns from what is left. That split matters: a 27B teacher can be wrong in ways a 0.5B student cannot afford, so its output is checked before it becomes a training label.</p>
+        <p>The teacher produces candidate outputs, the verifier decides which ones survive, and Weightless learns from what is left. That split matters: a 27B teacher can be wrong in ways a 0.5B model cannot afford, so its output is checked before it becomes a training label.</p>
         </div>
         <aside class="aside-visual">
           <svg viewBox="0 0 360 260" role="img" aria-labelledby="glyph-verifier-title" xmlns="http://www.w3.org/2000/svg">
@@ -174,7 +174,7 @@
 
       <figure class="diagram">
         <svg viewBox="0 0 440 480" role="img" aria-labelledby="fig-pipeline-title" xmlns="http://www.w3.org/2000/svg">
-          <title id="fig-pipeline-title">Pipeline: local teacher, deterministic filter, student fine-tuning and quantization, hardware-tiered execution</title>
+          <title id="fig-pipeline-title">Pipeline: local teacher, deterministic filter, Weightless fine-tuning and quantization, hardware-tiered execution</title>
           <defs>
             <marker id="pipe-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M0 0 L10 5 L0 10 Z" class="arrow-head"></path>
@@ -196,8 +196,8 @@
           <circle class="flow-dot" cx="220" cy="176" r="2.5"></circle>
 
           <rect class="box" x="40" y="204" width="360" height="64" rx="6"></rect>
-          <text x="56" y="228" class="step-title">Student fine-tuning</text>
-          <text x="56" y="246" class="step-detail">train_student.py (LoRA SFT, 360M to 800M)</text>
+          <text x="56" y="228" class="step-title">Weightless fine-tuning</text>
+          <text x="56" y="246" class="step-detail">train_student.py (LoRA SFT, 360M-800M)</text>
 
           <path class="arrow" d="M220 268 V288" marker-end="url(#pipe-arrow)"></path>
           <circle class="flow-dot" cx="220" cy="268" r="2.5"></circle>
@@ -351,17 +351,17 @@
           <text x="40" y="48" class="tier-name">tier0_local_rig</text>
           <text x="400" y="48" class="value">32 GB RAM, 8 GB VRAM</text>
           <rect class="bar bar-accent" x="40" y="56" width="360" height="14" rx="3"></rect>
-          <text x="40" y="86" class="tier-note-text">teacher and student, q4_k_m</text>
+          <text x="40" y="86" class="tier-note-text">teacher and Weightless, q4_k_m</text>
 
           <text x="40" y="138" class="tier-name">tier1_constrained_cpu</text>
           <text x="400" y="138" class="value">2 GB RAM</text>
           <rect class="bar" x="40" y="146" width="128" height="14" rx="3"></rect>
-          <text x="40" y="176" class="tier-note-text">student only, q4_k_s</text>
+          <text x="40" y="176" class="tier-note-text">Weightless only, q4_k_s</text>
 
           <text x="40" y="228" class="tier-name">tier2_extreme_edge</text>
           <text x="400" y="228" class="value">512 MB RAM</text>
           <rect class="bar" x="40" y="236" width="12" height="14" rx="3"></rect>
-          <text x="40" y="266" class="tier-note-text">student only, int8</text>
+          <text x="40" y="266" class="tier-note-text">Weightless only, int8</text>
 
           <text x="40" y="302" class="tier-note-text">tier0_ryzen5900x_32gb_8gbvram shares the top envelope.</text>
         </svg>
