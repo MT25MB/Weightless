@@ -30,6 +30,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
         sys.path.insert(0, _path)
 
 from scripts.filter_data import RowValidator
+from weightless.prompts import format_student_prompt
 from weightless.task_schema import (
     DEFAULT_STUDENT_CONFIG_PATH,
     DEFAULT_TASK_CONFIG_PATH,
@@ -299,7 +300,7 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
         def __init__(self, rows: list[dict]) -> None:
             self.examples = []
             for row in rows:
-                prompt = f"Request: {row['prompt']}\nCommand: "
+                prompt = format_student_prompt(row["prompt"])
                 prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
                 target_ids = tokenizer(row["response"], add_special_tokens=False)["input_ids"]
                 self.examples.append(

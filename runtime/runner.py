@@ -32,6 +32,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 
 from scripts.generate_data import clean_response, deterministic_mock_response
 from scripts.train_student import detect_device
+from weightless.prompts import format_student_prompt
 
 DEFAULT_MAX_TOKENS = 64
 DEFAULT_CTX = 2048
@@ -108,7 +109,7 @@ def _gguf_generate(model_path: Path, prompt: str, max_tokens: int, device: str) 
             verbose=False,
         )
     completion = _MODEL_CACHE[key].create_completion(
-        f"Request: {prompt}\nCommand: ", max_tokens=max_tokens, temperature=0.0
+        format_student_prompt(prompt), max_tokens=max_tokens, temperature=0.0
     )
     return completion["choices"][0]["text"]
 
@@ -120,7 +121,7 @@ def _llama_cli_generate(model_path: Path, prompt: str, max_tokens: int) -> str:
             "llama-cli not found on PATH; install llama.cpp, use "
             "--backend llama_cpp, or pass --server-url (--mock stays offline)"
         )
-    full_prompt = f"Request: {prompt}\nCommand: "
+    full_prompt = format_student_prompt(prompt)
     command = [
         executable,
         "-m", str(model_path),
@@ -168,7 +169,7 @@ def _llama_server_generate(
         )
     url = server_url.rstrip("/") + "/completion"
     payload = {
-        "prompt": f"Request: {prompt}\nCommand: ",
+        "prompt": format_student_prompt(prompt),
         "n_predict": max_tokens,
         "temperature": 0,
         "stream": False,
@@ -230,7 +231,7 @@ def _transformers_generate(
         _MODEL_CACHE[key] = (tokenizer, model)
 
     tokenizer, model = _MODEL_CACHE[key]
-    inputs = tokenizer(f"Request: {prompt}\nCommand: ", return_tensors="pt")
+    inputs = tokenizer(format_student_prompt(prompt), return_tensors="pt")
     if device == "directml":
         import torch_directml
 

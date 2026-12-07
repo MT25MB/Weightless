@@ -36,6 +36,7 @@ from scripts import generate_data as gd
 from scripts.export_quant import artifact_size, human_size
 from scripts.filter_data import RowValidator, filter_rows
 from weightless.perf import current_peak_rss_bytes, current_vram_bytes, percentile
+from weightless.prompts import format_student_prompt
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     TaskConfig,
@@ -107,7 +108,9 @@ def make_http_predictor(model: str, endpoint: str, seed: int = DEFAULT_SEED) -> 
     """Predict with an OpenAI-compatible or Ollama local endpoint."""
 
     def predict(prompt: str) -> str:
-        url, payload = gd.build_request(endpoint, model, prompt, seed)
+        url, payload = gd.build_request(
+            endpoint, model, format_student_prompt(prompt), seed
+        )
         return gd.clean_response(gd.extract_response(gd.request_completion(url, payload)))
 
     return predict
