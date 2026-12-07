@@ -165,7 +165,17 @@ def infer_model_traits(name: str) -> tuple[str, str]:
     quant = next(
         (
             label
-            for label in ("q4_k_m", "q4_k_s", "f16", "int8", "onnx", "gguf")
+            for label in (
+                "q4_k_m",
+                "q4_k_s",
+                "q8_0",
+                "iq4_xs",
+                "iq2_m",
+                "f16",
+                "int8",
+                "onnx",
+                "gguf",
+            )
             if label in lowered
         ),
         "unknown",

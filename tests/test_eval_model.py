@@ -196,6 +196,8 @@ def test_infer_model_traits():
     assert em.infer_model_traits("student-0.5B-q4_k_m") == ("0.5B-1.5B", "q4_k_m")
     assert em.infer_model_traits("tiny-0.3B-f16") == ("sub-0.5B", "f16")
     assert em.infer_model_traits("teacher-7B-int8") == (">1.5B", "int8")
+    assert em.infer_model_traits("student-0.5B-q8_0") == ("0.5B-1.5B", "q8_0")
+    assert em.infer_model_traits("student-0.5B-iq4_xs") == ("0.5B-1.5B", "iq4_xs")
     assert em.infer_model_traits("mystery") == ("unspecified", "unknown")
 
 
