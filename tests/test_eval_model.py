@@ -496,6 +496,18 @@ def test_main_writes_timestamped_reports_by_default(tmp_path, rows):
     assert payload["generated_at"].endswith("Z")
 
 
+def test_timestamped_report_paths_avoid_collisions(tmp_path):
+    now = datetime(2026, 12, 6, 5, 30, tzinfo=UTC)
+    first_json, first_md = em.timestamped_report_paths(tmp_path, "eval", now)
+    first_json.write_text("{}", encoding="utf-8")
+
+    second_json, second_md = em.timestamped_report_paths(tmp_path, "eval", now)
+
+    assert second_json != first_json
+    assert second_md != first_md
+    assert second_json.name == "eval-20261206T053000Z-1.json"
+
+
 def test_timestamped_report_paths():
     now = datetime(2026, 12, 6, 5, 30, tzinfo=UTC)
 

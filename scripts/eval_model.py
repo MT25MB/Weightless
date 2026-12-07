@@ -57,9 +57,21 @@ def utc_timestamp() -> str:
 def timestamped_report_paths(
     directory: Path, prefix: str, now: datetime | None = None
 ) -> tuple[Path, Path]:
-    """Return (json, markdown) paths stamped with the UTC run time."""
+    """Return (json, markdown) paths stamped with the UTC run time.
+
+    A second run finishing in the same second gets a numeric suffix instead
+    of overwriting the first report.
+    """
     stamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
-    return directory / f"{prefix}-{stamp}.json", directory / f"{prefix}-{stamp}.md"
+    suffix = ""
+    attempt = 0
+    while True:
+        json_path = directory / f"{prefix}-{stamp}{suffix}.json"
+        md_path = directory / f"{prefix}-{stamp}{suffix}.md"
+        if not json_path.exists() and not md_path.exists():
+            return json_path, md_path
+        attempt += 1
+        suffix = f"-{attempt}"
 
 
 def stamped(payload: dict, mock: bool = False) -> dict:
