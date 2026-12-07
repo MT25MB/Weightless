@@ -50,6 +50,19 @@ def test_extract_prompt_field_priority_and_alpaca_input():
     assert sl.extract_prompt({"nope": 1}) is None
 
 
+def test_extract_prompt_reads_conversations():
+    record = {
+        "conversations": [
+            {"from": "system", "value": "be brief"},
+            {"from": "human", "value": "List open ports"},
+            {"from": "gpt", "value": "ss -ltn"},
+        ]
+    }
+
+    assert sl.extract_prompt(record) == "List open ports"
+    assert sl.extract_prompt({"messages": [{"role": "user", "content": "hi"}]}) == "hi"
+
+
 def test_normalize_records_maps_task_provenance_and_dedupes():
     records = [
         {"instruction": "List files"},

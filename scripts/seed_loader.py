@@ -98,7 +98,11 @@ def fetch_hf_dataset(
 
 
 def extract_prompt(record: dict) -> str | None:
-    """Pick the instruction-like text from a record, keeping an Alpaca-style input."""
+    """Pick the instruction-like text from a record, keeping an Alpaca-style input.
+
+    Conversational datasets (OpenHermes, FineTome, Hermes) are supported by
+    taking the first human turn.
+    """
     for field in PROMPT_FIELDS:
         value = record.get(field)
         if not isinstance(value, str) or not value.strip():
@@ -112,6 +116,21 @@ def extract_prompt(record: dict) -> str | None:
     value = record.get("input")
     if isinstance(value, str) and value.strip():
         return value.strip()
+    for field in ("conversations", "conversation", "messages"):
+        turns = record.get(field)
+        if not isinstance(turns, list):
+            continue
+        for turn in turns:
+            if not isinstance(turn, dict):
+                continue
+            role = turn.get("from") or turn.get("role")
+            content = turn.get("value") or turn.get("content")
+            if (
+                role in {"human", "user"}
+                and isinstance(content, str)
+                and content.strip()
+            ):
+                return content.strip()
     return None
 
 
