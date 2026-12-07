@@ -39,6 +39,13 @@ reports/
 *.tar.gz
 *.tar.xz
 
+# External seed datasets and model caches
+*.parquet
+*.jsonl
+!tests/fixtures/**/*.jsonl
+.hf_cache/
+hf-cache/
+
 # Secrets and local environment
 .env
 .env.*

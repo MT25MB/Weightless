@@ -37,6 +37,7 @@ from scripts.filter_data import (
     classify_reason,
     normalize_prompt,
 )
+from scripts.seed_loader import load_seed_rows
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
@@ -893,11 +894,26 @@ def generate_dataset(
     max_attempts: int = MAX_ATTEMPTS,
     rejected_path: Path | None = None,
     extra_seeds: list[str] | None = None,
+    extra_seed_rows: list[dict] | None = None,
+    include_config_seeds: bool = True,
     progress_fn: Callable[[str], None] | None = None,
 ) -> GenerationSummary:
     """Append new rows to out_path, skipping prompts already accepted or rejected."""
     max_tokens = response_token_budget(config, max_tokens)
-    seeds = list(config.seed_prompts) + list(extra_seeds or [])
+    seed_entries = [
+        (
+            row["prompt"],
+            {key: row[key] for key in ("source", "license") if row.get(key)},
+        )
+        for row in (extra_seed_rows or [])
+        if isinstance(row.get("prompt"), str) and row["prompt"].strip()
+    ]
+    seeds = (
+        (list(config.seed_prompts) if include_config_seeds else [])
+        + list(extra_seeds or [])
+        + [prompt for prompt, _ in seed_entries]
+    )
+    seed_meta = {normalize_prompt(prompt): meta for prompt, meta in seed_entries}
     base_prompts = expand_seed_prompts(seeds, count, seed)
     prompts = list(base_prompts)
     if paraphrases:
@@ -1094,6 +1110,9 @@ def generate_dataset(
                 }
                 if samples > 1:
                     row["sample_agreement"] = round(agreement, 3)
+                metadata = seed_meta.get(normalize_prompt(prompt))
+                if metadata:
+                    row.update(metadata)
                 if validator is not None:
                     reason = validator.validate(row)
                     if reason is not None:
@@ -1251,6 +1270,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="extra seed prompt for expansion, repeatable",
     )
     parser.add_argument(
+        "--seed-file",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="JSONL",
+        help="normalized seed rows from seed_loader.py, repeatable",
+    )
+    parser.add_argument(
+        "--no-default-seeds",
+        action="store_true",
+        help="use only --seed-prompt/--seed-file prompts, not the task's own seeds",
+    )
+    parser.add_argument(
         "--num-ctx",
         type=int,
         default=None,
@@ -1328,6 +1360,9 @@ def main(argv: list[str] | None = None) -> int:
     for path in args.mine_failures:
         if not path.is_file():
             parser.error(f"failure file not found: {path}")
+    for path in args.seed_file:
+        if not path.is_file():
+            parser.error(f"seed file not found: {path}")
     configs = (
         [load_task_config(path) for path in ALL_TASK_CONFIGS]
         if args.all_tasks
@@ -1401,6 +1436,8 @@ def main(argv: list[str] | None = None) -> int:
         "consistency_threshold": args.consistency_threshold,
         "max_attempts": args.max_attempts,
         "extra_seeds": args.seed_prompt,
+        "extra_seed_rows": load_seed_rows(args.seed_file) if args.seed_file else None,
+        "include_config_seeds": not args.no_default_seeds,
     }
 
     out_path: Path | None
