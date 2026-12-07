@@ -35,6 +35,18 @@ from scripts.filter_data import normalize_prompt
 TASKS = ("cli_helper", "json_formatter", "regex_builder")
 PROMPT_FIELDS = ("prompt", "instruction", "question", "text")
 SEED_FIELDS = ("prompt", "task", "source", "license")
+# Dataset-specific field mappings, confirmed against pulled samples.
+SOURCE_ADAPTERS = {
+    "westenfelder/NL2SH-ALFA": {"prompt": "nl", "response": "bash"},
+    "AnishJoshi/nl2bash-custom": {"prompt": "nl_command", "response": "bash_code"},
+}
+
+
+def adapter_for(name: str | None) -> dict:
+    """Field mapping for a known source, or an empty mapping."""
+    if not name:
+        return {}
+    return SOURCE_ADAPTERS.get(name, {})
 
 
 def module_available(name: str) -> bool:
@@ -97,18 +109,21 @@ def fetch_hf_dataset(
     return [dict(row) for row in dataset]
 
 
-def extract_prompt(record: dict) -> str | None:
+def extract_prompt(record: dict, field: str | None = None) -> str | None:
     """Pick the instruction-like text from a record, keeping an Alpaca-style input.
 
-    Conversational datasets (OpenHermes, FineTome, Hermes) are supported by
-    taking the first human turn.
+    An explicit field wins. Conversational datasets (OpenHermes, FineTome,
+    Hermes) are supported by taking the first human turn.
     """
-    for field in PROMPT_FIELDS:
+    if field is not None:
         value = record.get(field)
+        return value.strip() if isinstance(value, str) and value.strip() else None
+    for name in PROMPT_FIELDS:
+        value = record.get(name)
         if not isinstance(value, str) or not value.strip():
             continue
         prompt = value.strip()
-        if field == "instruction":
+        if name == "instruction":
             extra = record.get("input")
             if isinstance(extra, str) and extra.strip():
                 prompt = f"{prompt}\n{extra.strip()}"
@@ -116,8 +131,8 @@ def extract_prompt(record: dict) -> str | None:
     value = record.get("input")
     if isinstance(value, str) and value.strip():
         return value.strip()
-    for field in ("conversations", "conversation", "messages"):
-        turns = record.get(field)
+    for name in ("conversations", "conversation", "messages"):
+        turns = record.get(name)
         if not isinstance(turns, list):
             continue
         for turn in turns:
@@ -134,6 +149,14 @@ def extract_prompt(record: dict) -> str | None:
     return None
 
 
+def extract_response(record: dict, field: str | None = None) -> str | None:
+    """Read a paired answer from a record when a response field is configured."""
+    if field is None:
+        return None
+    value = record.get(field)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 def normalize_records(
     records: list[dict],
     *,
@@ -142,6 +165,8 @@ def normalize_records(
     license: str | None = None,
     limit: int | None = None,
     dedupe: bool = True,
+    prompt_field: str | None = None,
+    response_field: str | None = None,
 ) -> tuple[list[dict], int]:
     """Map records to seed rows, returning (rows, skipped)."""
     if task not in TASKS:
@@ -153,7 +178,7 @@ def normalize_records(
         if not isinstance(record, dict):
             skipped += 1
             continue
-        prompt = extract_prompt(record)
+        prompt = extract_prompt(record, prompt_field)
         if prompt is None:
             skipped += 1
             continue
@@ -163,6 +188,9 @@ def normalize_records(
             continue
         seen.add(key)
         row = {"prompt": prompt, "task": task, "source": source}
+        response = extract_response(record, response_field)
+        if response is not None:
+            row["response"] = response
         if license:
             row["license"] = license
         rows.append(row)
@@ -273,6 +301,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", required=True, type=Path, help="normalized JSONL")
     parser.add_argument("--limit", type=int, help="maximum rows to keep")
     parser.add_argument("--license", help="license recorded on every normalized row")
+    parser.add_argument(
+        "--prompt-field", help="record field holding the prompt (overrides detection)"
+    )
+    parser.add_argument(
+        "--response-field", help="record field holding a paired answer, if any"
+    )
     parser.add_argument("--no-dedupe", action="store_true")
     parser.add_argument(
         "--balance", action="store_true", help="interleave tasks so each is even"
@@ -300,16 +334,19 @@ def main(argv: list[str] | None = None) -> int:
     if not args.source and not args.hf_dataset:
         parser.error("provide --source and/or --hf-dataset")
 
-    collected: list[tuple[list[dict], str, str]] = []
+    collected: list[tuple[list[dict], str, str, str | None, str | None]] = []
     try:
         for spec in args.source:
             task, raw_path = parse_source_spec(spec, args.task)
             path = Path(raw_path)
             if not path.is_file():
                 parser.error(f"seed source not found: {path}")
-            collected.append((read_local(path), str(path), task))
+            collected.append(
+                (read_local(path), str(path), task, args.prompt_field, args.response_field)
+            )
         for spec in args.hf_dataset:
             task, name = parse_source_spec(spec, args.task)
+            adapter = adapter_for(name)
             collected.append(
                 (
                     fetch_hf_dataset(
@@ -317,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
                     ),
                     f"hf:{name}/{args.hf_split}",
                     task,
+                    args.prompt_field or adapter.get("prompt"),
+                    args.response_field or adapter.get("response"),
                 )
             )
     except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
@@ -325,13 +364,15 @@ def main(argv: list[str] | None = None) -> int:
 
     rows: list[dict] = []
     skipped = 0
-    for records, source, task in collected:
+    for records, source, task, prompt_field, response_field in collected:
         normalized, misses = normalize_records(
             records,
             task=task,
             source=source,
             license=args.license,
             dedupe=False,
+            prompt_field=prompt_field,
+            response_field=response_field,
         )
         rows.extend(normalized)
         skipped += misses

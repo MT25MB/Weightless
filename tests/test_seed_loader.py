@@ -50,6 +50,39 @@ def test_extract_prompt_field_priority_and_alpaca_input():
     assert sl.extract_prompt({"nope": 1}) is None
 
 
+def test_source_adapters_cover_task_datasets():
+    assert sl.adapter_for("westenfelder/NL2SH-ALFA") == {
+        "prompt": "nl",
+        "response": "bash",
+    }
+    assert sl.adapter_for("AnishJoshi/nl2bash-custom") == {
+        "prompt": "nl_command",
+        "response": "bash_code",
+    }
+    assert sl.adapter_for("unknown/dataset") == {}
+    assert sl.adapter_for(None) == {}
+
+
+def test_normalize_records_uses_field_overrides():
+    rows, skipped = sl.normalize_records(
+        [{"nl": "list files", "bash": "ls"}, {"nl": "", "bash": "pwd"}],
+        task="cli_helper",
+        source="fixture",
+        prompt_field="nl",
+        response_field="bash",
+    )
+
+    assert rows == [
+        {
+            "prompt": "list files",
+            "task": "cli_helper",
+            "source": "fixture",
+            "response": "ls",
+        }
+    ]
+    assert skipped == 1
+
+
 def test_extract_prompt_reads_conversations():
     record = {
         "conversations": [
