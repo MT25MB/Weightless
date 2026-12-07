@@ -4,13 +4,13 @@ window.weightlessResults = {
   "status": "synced",
   "generated_by": "scripts/sync_site.py",
   "sources": [
-    "artifacts\\benchmarks\\benchmark-20261206T214820Z.json"
+    "artifacts\\benchmarks\\http-real\\benchmark-20261207T000619Z.json"
   ],
   "ingestion": [
     {
-      "path": "artifacts\\benchmarks\\benchmark-20261206T214820Z.json",
+      "path": "artifacts\\benchmarks\\http-real\\benchmark-20261207T000619Z.json",
       "kind": "benchmark",
-      "generated_at": "2026-12-06T21:48:33Z",
+      "generated_at": "2026-12-07T00:06:32Z",
       "measured": true,
       "mock": false
     }
@@ -22,11 +22,11 @@ window.weightlessResults = {
       "description": "Developer workstation with a local GPU or ample RAM; teacher and student both run locally.",
       "artifact_bytes": 397807584,
       "artifact_human": "379.4 MiB",
-      "peak_rss_bytes": 214097920,
-      "peak_rss_human": "204.2 MiB",
+      "peak_rss_bytes": 195936256,
+      "peak_rss_human": "186.9 MiB",
       "test_rows": 6,
-      "p95_latency_ms": 1171.8347500063828,
-      "tokens_per_second": 42.6574368783195,
+      "p95_latency_ms": 1064.1983000095934,
+      "tokens_per_second": 46.751137126356625,
       "tps_drop_pct": null,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
@@ -41,8 +41,8 @@ window.weightlessResults = {
         "tps_drop": true
       },
       "passed": false,
-      "cold_latency_ms": 1128.749900002731,
-      "mean_latency_ms": 867.3751333335531,
+      "cold_latency_ms": 1788.4233000077074,
+      "mean_latency_ms": 791.4246000048782,
       "budgets": {
         "ram_gb": 32.0,
         "vram_gb": 8.0,
@@ -59,11 +59,11 @@ window.weightlessResults = {
       "description": "Local Ryzen 9 5900X workstation: 12 cores / 24 threads, 32 GB system RAM, 8 GB GPU VRAM.",
       "artifact_bytes": 397807584,
       "artifact_human": "379.4 MiB",
-      "peak_rss_bytes": 214097920,
-      "peak_rss_human": "204.2 MiB",
+      "peak_rss_bytes": 195936256,
+      "peak_rss_human": "186.9 MiB",
       "test_rows": 6,
-      "p95_latency_ms": 1171.8347500063828,
-      "tokens_per_second": 42.6574368783195,
+      "p95_latency_ms": 1064.1983000095934,
+      "tokens_per_second": 46.751137126356625,
       "tps_drop_pct": null,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
@@ -78,8 +78,8 @@ window.weightlessResults = {
         "tps_drop": true
       },
       "passed": false,
-      "cold_latency_ms": 1128.749900002731,
-      "mean_latency_ms": 867.3751333335531,
+      "cold_latency_ms": 1788.4233000077074,
+      "mean_latency_ms": 791.4246000048782,
       "budgets": {
         "ram_gb": 32.0,
         "vram_gb": 8.0,
@@ -96,11 +96,11 @@ window.weightlessResults = {
       "description": "CPU-only laptop or small VM with a 2 GB RAM ceiling.",
       "artifact_bytes": 397807584,
       "artifact_human": "379.4 MiB",
-      "peak_rss_bytes": 214097920,
-      "peak_rss_human": "204.2 MiB",
+      "peak_rss_bytes": 195936256,
+      "peak_rss_human": "186.9 MiB",
       "test_rows": 6,
-      "p95_latency_ms": 1171.8347500063828,
-      "tokens_per_second": 42.6574368783195,
+      "p95_latency_ms": 1064.1983000095934,
+      "tokens_per_second": 46.751137126356625,
       "tps_drop_pct": null,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
@@ -115,8 +115,8 @@ window.weightlessResults = {
         "tps_drop": true
       },
       "passed": false,
-      "cold_latency_ms": 1128.749900002731,
-      "mean_latency_ms": 867.3751333335531,
+      "cold_latency_ms": 1788.4233000077074,
+      "mean_latency_ms": 791.4246000048782,
       "budgets": {
         "ram_gb": 2.0,
         "vram_gb": 0.0,
@@ -133,11 +133,11 @@ window.weightlessResults = {
       "description": "Embedded or highly constrained edge device; 512 MB RAM ceiling.",
       "artifact_bytes": 397807584,
       "artifact_human": "379.4 MiB",
-      "peak_rss_bytes": 214097920,
-      "peak_rss_human": "204.2 MiB",
+      "peak_rss_bytes": 195936256,
+      "peak_rss_human": "186.9 MiB",
       "test_rows": 6,
-      "p95_latency_ms": 1171.8347500063828,
-      "tokens_per_second": 42.6574368783195,
+      "p95_latency_ms": 1064.1983000095934,
+      "tokens_per_second": 46.751137126356625,
       "tps_drop_pct": null,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
@@ -152,8 +152,8 @@ window.weightlessResults = {
         "tps_drop": true
       },
       "passed": false,
-      "cold_latency_ms": 1128.749900002731,
-      "mean_latency_ms": 867.3751333335531,
+      "cold_latency_ms": 1788.4233000077074,
+      "mean_latency_ms": 791.4246000048782,
       "budgets": {
         "ram_gb": 0.5,
         "vram_gb": 0.0,
@@ -169,8 +169,8 @@ window.weightlessResults = {
   "artifacts": [],
   "system": {
     "cpu_logical_cores": 24,
-    "available_ram_bytes": 1149575168,
-    "available_ram_human": "1.1 GiB",
+    "available_ram_bytes": 141586432,
+    "available_ram_human": "135.0 MiB",
     "gpu_vram_bytes": null,
     "gpu_vram_human": null,
     "runtime_backend": "cpu"
