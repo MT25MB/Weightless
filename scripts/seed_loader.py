@@ -40,6 +40,12 @@ SOURCE_ADAPTERS = {
     "westenfelder/NL2SH-ALFA": {"prompt": "nl", "response": "bash"},
     "AnishJoshi/nl2bash-custom": {"prompt": "nl_command", "response": "bash_code"},
     "argilla/Synth-APIGen-v0.1": {"prompt": "query", "response": "answers"},
+    "ise-uiuc/Magicoder-OSS-Instruct-75K": {"prompt": "problem", "response": "solution"},
+    "ise-uiuc/Magicoder-Evol-Instruct-110K": {
+        "prompt": "instruction",
+        "response": "response",
+    },
+    "glaiveai/glaive-code-assistant-v2": {"prompt": "question", "response": "answer"},
 }
 
 

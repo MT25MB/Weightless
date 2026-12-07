@@ -63,6 +63,18 @@ def test_source_adapters_cover_task_datasets():
         "prompt": "query",
         "response": "answers",
     }
+    assert sl.adapter_for("ise-uiuc/Magicoder-OSS-Instruct-75K") == {
+        "prompt": "problem",
+        "response": "solution",
+    }
+    assert sl.adapter_for("ise-uiuc/Magicoder-Evol-Instruct-110K") == {
+        "prompt": "instruction",
+        "response": "response",
+    }
+    assert sl.adapter_for("glaiveai/glaive-code-assistant-v2") == {
+        "prompt": "question",
+        "response": "answer",
+    }
     assert sl.adapter_for("unknown/dataset") == {}
     assert sl.adapter_for(None) == {}
 
