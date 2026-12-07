@@ -98,7 +98,9 @@ def first_token(command: str) -> str:
 
 
 def _format_reason(response: str, rules: ValidationRules) -> str | None:
-    """Checks shared by every task: think leaks, one line, no fences, length."""
+    """Checks shared by every task: emptiness, think leaks, one line, fences, length."""
+    if not response.strip():
+        return "empty_response"
     if THINK_RESIDUE_RE.search(response):
         return "thinking_leak"
     if rules.single_line and ("\n" in response or "\r" in response):

@@ -68,9 +68,16 @@ def test_dangerous_commands_rejected(validator, response):
     assert reason is not None and reason.startswith("blocked_substring")
 
 
-@pytest.mark.parametrize("response", ["sudo find . -name x", "echo hello", ""])
-def test_disallowed_first_command_token_rejected(validator, response):
-    assert validator.validate(make_row("prompt", response)) == "disallowed_first_token"
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        ("sudo find . -name x", "disallowed_first_token"),
+        ("echo hello", "disallowed_first_token"),
+        ("", "empty_response"),
+    ],
+)
+def test_disallowed_first_command_token_rejected(validator, response, reason):
+    assert validator.validate(make_row("prompt", response)) == reason
 
 
 def test_response_over_max_chars_rejected(validator):
@@ -631,6 +638,20 @@ def test_summary_out_writes_metrics_json(tmp_path):
     # category, including the zeroes, so downstream tooling can rely on it.
     assert set(payload["dedup"]) == set(fd.DEDUP_REASONS)
     assert set(payload["triage"]) == set(fd.TRIAGE_CATEGORIES)
+
+
+@pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
+def test_empty_response_rejected_for_every_task(config_name):
+    config = load_task_config(TASKS_DIR / config_name)
+    validator = fd.RowValidator(config)
+    row = {
+        "prompt": VALID_PROMPTS[config_name],
+        "response": "   ",
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    assert validator.validate(row) == "empty_response"
 
 
 @pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
