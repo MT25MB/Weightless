@@ -28,6 +28,29 @@ def write_split(path: Path, prompts: list[str]) -> None:
     )
 
 
+def test_generalization_summary_flags_a_large_gap():
+    assert ts.generalization_summary(1.0, 1.5) == {
+        "generalization_gap": 0.5,
+        "overfitting_warning": False,
+    }
+    flagged = ts.generalization_summary(1.0, 3.0)
+    assert flagged["generalization_gap"] == 2.0
+    assert flagged["overfitting_warning"] is True
+    assert ts.generalization_summary(None, 2.0) == {
+        "generalization_gap": None,
+        "overfitting_warning": False,
+    }
+
+
+def test_collect_metrics_reports_generalization_gap():
+    history = [{"loss": 1.0, "epoch": 1}, {"eval_loss": 2.5, "epoch": 1}]
+
+    metrics = ts.collect_metrics(history, {"eval_loss": 2.5})
+
+    assert metrics["generalization_gap"] == 1.5
+    assert metrics["overfitting_warning"] is True
+
+
 def test_dry_run_validates_splits_and_writes_nothing(tmp_path, capsys):
     train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
     write_split(train_path, ["prompt one", "prompt two"])

@@ -221,6 +221,21 @@ def build_training_kwargs(plan: TrainingPlan, use_cpu: bool, eval_key: str) -> d
     }
 
 
+def generalization_summary(
+    train_loss: float | None, eval_loss: float | None, threshold: float = 1.0
+) -> dict:
+    """Compare validation loss with training loss to flag overfitting."""
+    gap = (
+        None
+        if train_loss is None or eval_loss is None
+        else round(eval_loss - train_loss, 6)
+    )
+    return {
+        "generalization_gap": gap,
+        "overfitting_warning": gap is not None and gap > threshold,
+    }
+
+
 def collect_metrics(log_history: list[dict], eval_metrics: dict) -> dict:
     """Summarize Trainer history into train and validation metrics."""
     train_history = [
@@ -256,6 +271,9 @@ def collect_metrics(log_history: list[dict], eval_metrics: dict) -> dict:
             else None
         ),
         "epochs_completed": int(epochs[-1]) if epochs else 0,
+        **generalization_summary(
+            train_losses[-1] if train_losses else None, final_loss
+        ),
     }
 
 
@@ -370,6 +388,15 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
     )
     metrics = collect_metrics(list(trainer.state.log_history), eval_metrics)
     metrics["device"] = plan.resolved_device
+    # Checkpoint promotion is validation-driven: these record what won.
+    metrics["best_checkpoint"] = trainer.state.best_model_checkpoint
+    metrics["best_eval_loss"] = trainer.state.best_metric
+    if metrics["overfitting_warning"]:
+        print(
+            "warning: validation loss exceeds training loss by more than 1.0; "
+            "check for overfitting",
+            file=sys.stderr,
+        )
     (plan.output_dir / "training_metrics.json").write_text(
         json.dumps(metrics, indent=2) + "\n", encoding="utf-8"
     )
@@ -460,6 +487,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     for problem in problems:
         print(f"warning: skipped row {problem}", file=sys.stderr)
+    overlap = sum(1 for problem in problems if "duplicate_" in problem)
+    if overlap:
+        print(
+            f"warning: dropped {overlap} row(s) overlapping an earlier split",
+            file=sys.stderr,
+        )
     if not train_rows or not val_rows:
         print("error: no valid rows in train and val splits", file=sys.stderr)
         return 1

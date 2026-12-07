@@ -26,4 +26,11 @@
 - Only non-mock runs on real hardware count as measured results. Mock-mode figures are placeholders and are never presented as measurements.
 - Keep unavailable numbers explicitly pending rather than estimating them.
 - The site lives in `docs/` and deploys through `.github/workflows/pages.yml`; asset URLs are version-stamped at deploy time, so no manual cache busting is needed.
+## Anti-overfitting and dataset hygiene
+Every training or dataset run must:
+- Deduplicate records across sources and splits before splitting into train, validation and held-out evaluation sets, and keep the held-out set isolated from training and validation tuning.
+- Track validation loss and task accuracy alongside training loss. Promote checkpoints by validation performance, never by training loss alone.
+- Check for large train-vs-eval gaps or template memorization; when one appears, add data, tighten filtering or train fewer epochs.
+- Keep caches, datasets, checkpoints and `.gguf` artifacts on `D:\Weightless\v0.1.0`. `C:` stays untouched and large weights or datasets never enter Git.
+
 - Before committing, run `python -m pytest` and `python scripts/check_quality.py`. After committing, push to `main`.
