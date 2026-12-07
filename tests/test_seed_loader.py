@@ -178,6 +178,95 @@ def test_external_only_seeds_skip_task_defaults(tmp_path):
     assert [row["prompt"] for row in rows] == ["Only this prompt"]
 
 
+def test_parse_source_spec_selects_task():
+    assert sl.parse_source_spec("cli_helper=seeds.jsonl", "regex_builder") == (
+        "cli_helper",
+        "seeds.jsonl",
+    )
+    assert sl.parse_source_spec(r"D:\data\seeds.jsonl", "regex_builder") == (
+        "regex_builder",
+        r"D:\data\seeds.jsonl",
+    )
+
+
+def test_multi_source_merge_dedupes_across_sources(tmp_path):
+    one = write(
+        tmp_path / "one.jsonl",
+        json.dumps({"prompt": "shared"}) + "\n" + json.dumps({"prompt": "only one"}) + "\n",
+    )
+    two = write(
+        tmp_path / "two.jsonl",
+        json.dumps({"prompt": "shared"}) + "\n" + json.dumps({"prompt": "only two"}) + "\n",
+    )
+    out = tmp_path / "seeds.jsonl"
+
+    code = sl.main(
+        [
+            "--source",
+            f"cli_helper={one}",
+            "--source",
+            f"json_formatter={two}",
+            "--out",
+            str(out),
+        ]
+    )
+
+    assert code == 0
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert [row["prompt"] for row in rows] == ["shared", "only one", "only two"]
+    assert rows[0]["task"] == "cli_helper"
+    assert rows[2]["task"] == "json_formatter"
+
+
+def test_balance_interleaves_tasks():
+    rows = [
+        {"task": "cli_helper", "prompt": "a1"},
+        {"task": "cli_helper", "prompt": "a2"},
+        {"task": "json_formatter", "prompt": "b1"},
+    ]
+
+    assert [row["prompt"] for row in sl.balance_rows(rows)] == ["a1", "b1", "a2"]
+
+
+def test_eval_split_is_disjoint_and_deterministic():
+    rows = [{"task": "cli_helper", "prompt": str(n)} for n in range(10)]
+
+    train_a, eval_a = sl.split_train_eval(rows, 0.2, 42)
+    train_b, eval_b = sl.split_train_eval(rows, 0.2, 42)
+
+    assert [row["prompt"] for row in eval_a] == [row["prompt"] for row in eval_b]
+    assert [row["prompt"] for row in train_a] == [row["prompt"] for row in train_b]
+    assert len(eval_a) == 2 and len(train_a) == 8
+    assert not {row["prompt"] for row in train_a} & {row["prompt"] for row in eval_a}
+
+
+def test_cli_writes_eval_split(tmp_path):
+    source = write(
+        tmp_path / "s.jsonl",
+        "\n".join(json.dumps({"prompt": f"p{n}"}) for n in range(5)) + "\n",
+    )
+    train, held = tmp_path / "train.jsonl", tmp_path / "eval.jsonl"
+
+    code = sl.main(
+        ["--source", str(source), "--out", str(train), "--eval-ratio", "0.2",
+         "--eval-out", str(held)]
+    )
+
+    assert code == 0
+    assert len(train.read_text(encoding="utf-8").splitlines()) == 4
+    assert len(held.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_eval_ratio_requires_eval_out(tmp_path):
+    source = write(tmp_path / "s.jsonl", json.dumps({"prompt": "p"}) + "\n")
+
+    with pytest.raises(SystemExit):
+        sl.main(
+            ["--source", str(source), "--out", str(tmp_path / "o.jsonl"),
+             "--eval-ratio", "0.2"]
+        )
+
+
 def test_generation_carries_seed_metadata(tmp_path):
     from weightless.task_schema import load_task_config
 

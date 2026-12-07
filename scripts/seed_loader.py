@@ -20,6 +20,7 @@ import argparse
 import csv
 import importlib.util
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -166,6 +167,43 @@ def dedupe_rows(rows: list[dict]) -> tuple[list[dict], int]:
     return unique, dropped
 
 
+def parse_source_spec(spec: str, default_task: str) -> tuple[str, str]:
+    """Split an optional TASK= prefix from a source path or dataset name."""
+    prefix, separator, rest = spec.partition("=")
+    if separator and prefix in TASKS and rest:
+        return prefix, rest
+    return default_task, spec
+
+
+def balance_rows(rows: list[dict]) -> list[dict]:
+    """Interleave tasks so each is represented as evenly as the data allows."""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        groups.setdefault(row["task"], []).append(row)
+    order = [task for task in TASKS if task in groups]
+    balanced: list[dict] = []
+    index = 0
+    while any(index < len(groups[task]) for task in order):
+        for task in order:
+            if index < len(groups[task]):
+                balanced.append(groups[task][index])
+        index += 1
+    return balanced
+
+
+def split_train_eval(
+    rows: list[dict], eval_ratio: float, seed: int = 42
+) -> tuple[list[dict], list[dict]]:
+    """Shuffle deterministically and hold out a share for evaluation."""
+    shuffled = list(rows)
+    random.Random(seed).shuffle(shuffled)
+    if eval_ratio <= 0 or len(shuffled) < 2:
+        return shuffled, []
+    eval_count = max(1, round(len(shuffled) * eval_ratio))
+    eval_count = min(eval_count, len(shuffled) - 1)
+    return shuffled[eval_count:], shuffled[:eval_count]
+
+
 def load_seed_rows(paths: list[Path]) -> list[dict]:
     """Read normalized seed rows (prompt plus optional provenance) for generation."""
     rows: list[dict] = []
@@ -195,10 +233,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--source",
         action="append",
         default=[],
-        type=Path,
-        help="local JSONL/JSON/CSV/Parquet file (repeatable)",
+        metavar="[TASK=]PATH",
+        help="local JSONL/JSON/CSV/Parquet file, repeatable, optional task prefix",
     )
-    parser.add_argument("--hf-dataset", help="Hugging Face dataset name to load")
+    parser.add_argument(
+        "--hf-dataset",
+        action="append",
+        default=[],
+        metavar="[TASK=]NAME",
+        help="Hugging Face dataset name, repeatable, optional task prefix",
+    )
     parser.add_argument("--hf-config", help="Hugging Face dataset configuration")
     parser.add_argument("--hf-split", default="train")
     parser.add_argument(
@@ -211,6 +255,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, help="maximum rows to keep")
     parser.add_argument("--license", help="license recorded on every normalized row")
     parser.add_argument("--no-dedupe", action="store_true")
+    parser.add_argument(
+        "--balance", action="store_true", help="interleave tasks so each is even"
+    )
+    parser.add_argument(
+        "--eval-ratio",
+        type=float,
+        default=0.0,
+        help="held-out share for evaluation (0 disables)",
+    )
+    parser.add_argument("--eval-out", type=Path, help="JSONL for held-out rows")
+    parser.add_argument("--seed", type=int, default=42, help="held-out shuffle seed")
     return parser
 
 
@@ -219,22 +274,30 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be >= 1")
+    if not 0 <= args.eval_ratio < 1:
+        parser.error("--eval-ratio must be in [0, 1)")
+    if args.eval_ratio > 0 and args.eval_out is None:
+        parser.error("--eval-out is required with --eval-ratio")
     if not args.source and not args.hf_dataset:
         parser.error("provide --source and/or --hf-dataset")
 
-    collected: list[tuple[list[dict], str]] = []
+    collected: list[tuple[list[dict], str, str]] = []
     try:
-        for path in args.source:
+        for spec in args.source:
+            task, raw_path = parse_source_spec(spec, args.task)
+            path = Path(raw_path)
             if not path.is_file():
                 parser.error(f"seed source not found: {path}")
-            collected.append((read_local(path), str(path)))
-        if args.hf_dataset:
+            collected.append((read_local(path), str(path), task))
+        for spec in args.hf_dataset:
+            task, name = parse_source_spec(spec, args.task)
             collected.append(
                 (
                     fetch_hf_dataset(
-                        args.hf_dataset, args.hf_split, args.hf_config, args.cache_dir
+                        name, args.hf_split, args.hf_config, args.cache_dir
                     ),
-                    f"hf:{args.hf_dataset}/{args.hf_split}",
+                    f"hf:{name}/{args.hf_split}",
+                    task,
                 )
             )
     except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
@@ -243,28 +306,43 @@ def main(argv: list[str] | None = None) -> int:
 
     rows: list[dict] = []
     skipped = 0
-    for records, source in collected:
+    for records, source, task in collected:
         normalized, misses = normalize_records(
             records,
-            task=args.task,
+            task=task,
             source=source,
             license=args.license,
-            dedupe=not args.no_dedupe,
+            dedupe=False,
         )
         rows.extend(normalized)
         skipped += misses
+        print(
+            f"source={source} task={task} records={len(records)} "
+            f"normalized={len(normalized)}"
+        )
     if not args.no_dedupe:
         rows, dropped = dedupe_rows(rows)
         skipped += dropped
+    if args.balance:
+        rows = balance_rows(rows)
     if args.limit is not None:
         rows = rows[: args.limit]
+
+    held_out: list[dict] = []
+    if args.eval_ratio > 0:
+        rows, held_out = split_train_eval(rows, args.eval_ratio, args.seed)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8", newline="\n") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    if held_out and args.eval_out is not None:
+        args.eval_out.parent.mkdir(parents=True, exist_ok=True)
+        with args.eval_out.open("w", encoding="utf-8", newline="\n") as handle:
+            for row in held_out:
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     print(
-        f"task={args.task} sources={len(collected)} normalized={len(rows)} "
+        f"sources={len(collected)} normalized={len(rows)} held_out={len(held_out)} "
         f"skipped={skipped} out={args.out}"
     )
     return 0
