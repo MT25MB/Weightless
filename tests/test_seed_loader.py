@@ -59,6 +59,10 @@ def test_source_adapters_cover_task_datasets():
         "prompt": "nl_command",
         "response": "bash_code",
     }
+    assert sl.adapter_for("argilla/Synth-APIGen-v0.1") == {
+        "prompt": "query",
+        "response": "answers",
+    }
     assert sl.adapter_for("unknown/dataset") == {}
     assert sl.adapter_for(None) == {}
 

@@ -39,6 +39,7 @@ SEED_FIELDS = ("prompt", "task", "source", "license")
 SOURCE_ADAPTERS = {
     "westenfelder/NL2SH-ALFA": {"prompt": "nl", "response": "bash"},
     "AnishJoshi/nl2bash-custom": {"prompt": "nl_command", "response": "bash_code"},
+    "argilla/Synth-APIGen-v0.1": {"prompt": "query", "response": "answers"},
 }
 
 
