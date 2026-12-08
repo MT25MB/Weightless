@@ -173,6 +173,7 @@ A practical note about the hardware: on Windows with an AMD card there is no CUD
 
 ```
 AGENTS.md                         agent workflow and conventions
+CHANGELOG.md                      release notes
 .github/workflows/pages.yml       deploys docs/ to GitHub Pages
 .github/workflows/ci.yml          runs pytest plus the site and config checks
 configs/                          teacher, student, targets and task definitions
