@@ -394,6 +394,11 @@ def make_shell_row(prompt: str, response: str = "find . -type f") -> dict:
     }
 
 
+def test_normalize_prompt_collapses_variant_suffixes():
+    assert fd.normalize_prompt("List files [variant 2]") == fd.normalize_prompt("List files")
+    assert fd.normalize_prompt("List files [variant 2]") == "list files"
+
+
 def test_near_duplicate_prompts_are_rejected():
     validator = fd.RowValidator(load_task_config())
 

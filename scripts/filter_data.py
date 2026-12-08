@@ -86,9 +86,17 @@ THINK_RESIDUE_RE = re.compile(
 RowT = TypeVar("RowT")
 
 
+VARIANT_SUFFIX_RE = re.compile(r"\s*\[variant \d+\]\s*$")
+
+
 def normalize_prompt(prompt: str) -> str:
-    """Canonical form for deduplication: NFKC, casefold, collapse whitespace."""
-    return " ".join(unicodedata.normalize("NFKC", prompt).casefold().split())
+    """Canonical form for deduplication: NFKC, casefold, collapse whitespace.
+
+    A generation variant suffix ("[variant 2]") is dropped: it is a repeat of
+    the same prompt, not a different one.
+    """
+    text = " ".join(unicodedata.normalize("NFKC", prompt).casefold().split())
+    return VARIANT_SUFFIX_RE.sub("", text).strip()
 
 
 def first_token(command: str) -> str:
