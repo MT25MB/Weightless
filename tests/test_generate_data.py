@@ -986,7 +986,7 @@ def test_teacher_request_is_bounded_and_non_thinking():
 
     assert url == "http://localhost:11434/api/chat"
     assert payload["options"]["num_ctx"] == 2048
-    assert payload["options"]["num_predict"] == 128
+    assert payload["options"]["num_predict"] == 192
     assert payload["options"]["top_p"] == pytest.approx(0.8)
     assert payload["options"]["presence_penalty"] == pytest.approx(1.5)
     assert payload["think"] is False
@@ -1269,13 +1269,13 @@ def test_request_completion_hints_when_teacher_is_down(monkeypatch):
     [
         ("cli_helper.yaml", 96),
         ("json_formatter.yaml", 128),
-        ("regex_builder.yaml", 96),
+        ("regex_builder.yaml", 160),
     ],
 )
 def test_response_token_budget_by_task(config_name, expected):
     config = load_task_config(TASKS_DIR / config_name)
 
-    assert gd.response_token_budget(config, 128) == expected
+    assert gd.response_token_budget(config, 192) == expected
     assert gd.response_token_budget(config, 32) == 32
     assert gd.response_token_budget(config, None) == expected
 

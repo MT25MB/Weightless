@@ -12,6 +12,9 @@ import pytest
 from scripts import train_student as ts
 from weightless.task_schema import load_task_config
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TASKS_DIR = REPO_ROOT / "configs" / "tasks"
+
 
 def write_split(path: Path, prompts: list[str]) -> None:
     rows = [
@@ -91,6 +94,53 @@ def test_duplicate_prompt_across_splits_is_reported(tmp_path):
     assert len(train_rows) == 1
     assert val_rows == []
     assert any("duplicate_prompt_normalized" in problem for problem in problems)
+
+
+def test_multi_task_splits_validate_per_task(tmp_path):
+    configs = [
+        load_task_config(TASKS_DIR / name)
+        for name in ("cli_helper.yaml", "json_formatter.yaml")
+    ]
+    cli_row = {
+        "task_id": "cli_helper_v1",
+        "teacher_model": "t",
+        "prompt": "list files",
+        "response": "find . -type f",
+    }
+    json_row = {
+        "task_id": "json_formatter_v1",
+        "teacher_model": "t",
+        "prompt": "parse this note",
+        "response": '{"event": "x", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}',
+    }
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    for path, rows in ((train_path, [cli_row, json_row]), (val_path, [dict(cli_row, prompt="another cli")])):
+        path.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+        )
+
+    train_rows, val_rows, problems = ts.load_splits(
+        train_path, val_path, {config.task_id: ts.RowValidator(config) for config in configs}
+    )
+
+    assert problems == []
+    assert [row["task_id"] for row in train_rows] == ["cli_helper_v1", "json_formatter_v1"]
+    assert len(val_rows) == 1
+
+
+def test_unknown_task_is_reported(tmp_path):
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    train_path.write_text(
+        json.dumps({"task_id": "other_v1", "prompt": "p", "response": "r"}) + "\n",
+        encoding="utf-8",
+    )
+    val_path.write_text("", encoding="utf-8")
+
+    _, _, problems = ts.load_splits(
+        train_path, val_path, {"cli_helper_v1": ts.RowValidator(load_task_config())}
+    )
+
+    assert any("unknown_task" in problem for problem in problems)
 
 
 def test_run_training_uses_injected_backend(tmp_path):

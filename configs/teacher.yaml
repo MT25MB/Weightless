@@ -27,7 +27,9 @@ top_k: 20
 presence_penalty: 1.5
 # Answers are one short line, so cap the completion: Ollama num_predict,
 # OpenAI-compatible max_tokens. This bounds latency on a 27B teacher.
-max_tokens: 128
+# Per-task budgets in generate_data.py cap this further (shell 96, JSON 128,
+# regex 160 - a full IPv4-style pattern needs more than 96 tokens).
+max_tokens: 192
 checkpoint_every: 25
 
 # Instruct-style generation. Qwen3 models can emit chain-of-thought blocks;

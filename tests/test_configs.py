@@ -56,7 +56,7 @@ def test_teacher_config_defaults_are_local_and_conservative():
     assert teacher.endpoint == "http://localhost:11434"
     assert teacher.model == "qwen3.8:27b"
     assert teacher.num_ctx == 2048
-    assert teacher.max_tokens == 128
+    assert teacher.max_tokens == 192
     assert teacher.temperature == pytest.approx(0.7)
     assert teacher.top_p == pytest.approx(0.8)
     assert teacher.top_k == 20

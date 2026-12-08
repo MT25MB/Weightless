@@ -166,11 +166,24 @@ def build_example(
 
 
 def load_splits(
-    train_path: Path, val_path: Path, validator: RowValidator
+    train_path: Path,
+    val_path: Path,
+    validators: RowValidator | dict[str, RowValidator],
 ) -> tuple[list[dict], list[dict], list[str]]:
-    """Load and re-validate both splits with one validator (dedup across splits)."""
+    """Load and re-validate both splits (dedup across splits).
+
+    A single validator applies to every row. A mapping is selected by the
+    row's task_id, so multi-task datasets are checked against their own
+    task rules instead of being dropped as mismatched.
+    """
     problems: list[str] = []
     splits: list[list[dict]] = []
+    if isinstance(validators, RowValidator):
+        by_task: dict[str, RowValidator] = {}
+        fallback: RowValidator | None = validators
+    else:
+        by_task = validators
+        fallback = None
     for label, path in (("train", train_path), ("val", val_path)):
         if not path.is_file():
             raise FileNotFoundError(f"{label} split not found: {path}")
@@ -184,6 +197,13 @@ def load_splits(
                 row = json.loads(line)
             except json.JSONDecodeError:
                 problems.append(f"{label}:{line_number}: invalid_json")
+                continue
+            task_id = row.get("task_id") if isinstance(row, dict) else None
+            validator = (
+                by_task.get(task_id) if isinstance(task_id, str) else None
+            ) or fallback
+            if validator is None:
+                problems.append(f"{label}:{line_number}: unknown_task")
                 continue
             reason = validator.validate(row)
             if reason is not None:
@@ -423,7 +443,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="LoRA/SFT fine-tune a small base model.")
     parser.add_argument("--train-data", required=True, type=Path, help="filtered train JSONL")
     parser.add_argument("--val-data", required=True, type=Path, help="filtered val JSONL")
-    parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
+    parser.add_argument(
+        "--task-config",
+        action="append",
+        default=[],
+        type=Path,
+        help="task config, repeatable for multi-task datasets",
+    )
     parser.add_argument(
         "--student-config",
         type=Path,
@@ -477,14 +503,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.learning_rate <= 0:
         parser.error("--learning-rate must be > 0")
 
-    config = load_task_config(args.task_config)
+    configs = (
+        [load_task_config(path) for path in args.task_config]
+        if args.task_config
+        else [load_task_config(DEFAULT_TASK_CONFIG_PATH)]
+    )
     registry = load_student_registry(args.student_config)
     try:
         model_id, student = resolve_student(args, registry)
     except KeyError as exc:
         parser.error(str(exc))
     train_rows, val_rows, problems = load_splits(
-        args.train_data, args.val_data, RowValidator(config)
+        args.train_data,
+        args.val_data,
+        {config.task_id: RowValidator(config) for config in configs},
     )
     for problem in problems:
         print(f"warning: skipped row {problem}", file=sys.stderr)
@@ -505,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         train_rows=len(train_rows),
         val_rows=len(val_rows),
-        task_id=config.task_id,
+        task_id=configs[0].task_id if len(configs) == 1 else "multi-task",
         device=args.device,
         max_seq_len=(
             args.max_seq_len

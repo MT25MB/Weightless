@@ -59,7 +59,7 @@ ALL_TASK_CONFIGS = (
 MAX_ATTEMPTS = 3
 # Single-turn answers are short: cap completions per task type so a 27B
 # teacher cannot ramble (an explicit lower --max-tokens still wins).
-TASK_TOKEN_BUDGETS = {"shell": 96, "json": 128, "regex": 96}
+TASK_TOKEN_BUDGETS = {"shell": 96, "json": 128, "regex": 160}
 BACKOFF_BASE_SECONDS = 0.25
 DEFAULT_TIMEOUT = 120.0  # a 32B teacher on first token can be slow on CPU offload
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
