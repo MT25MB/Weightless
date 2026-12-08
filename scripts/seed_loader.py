@@ -46,6 +46,7 @@ SOURCE_ADAPTERS = {
         "response": "response",
     },
     "glaiveai/glaive-code-assistant-v2": {"prompt": "question", "response": "answer"},
+    "aelhalili/bash-commands-dataset": {"prompt": "prompt", "response": "response"},
 }
 
 

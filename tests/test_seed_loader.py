@@ -75,6 +75,10 @@ def test_source_adapters_cover_task_datasets():
         "prompt": "question",
         "response": "answer",
     }
+    assert sl.adapter_for("aelhalili/bash-commands-dataset") == {
+        "prompt": "prompt",
+        "response": "response",
+    }
     assert sl.adapter_for("unknown/dataset") == {}
     assert sl.adapter_for(None) == {}
 
