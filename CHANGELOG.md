@@ -42,6 +42,8 @@ experimental run and are labelled as such.
 
 ### Fixed
 
+- Generation variant suffixes ("[variant 2]") are collapsed during prompt
+  normalization, so a repeated prompt can no longer sit in both train and val.
 - Mock benchmark and evaluation reports are never marked as measured on the
   site; they produce a labelled `mock` status instead.
 - The tokens/sec drop gate counts baseline tokens from baseline outputs.
@@ -51,6 +53,8 @@ experimental run and are labelled as such.
 - Unclosed reasoning blocks are stripped, and empty answers report an explicit
   `empty_response` reason.
 - Directory report ingestion breaks timestamp ties deterministically.
+- Every GGUF quantization label (`q8_0`, `iq4_xs`, `iq2_m`, ...) is recognized
+  in candidate metadata.
 
 ### Notes
 
