@@ -132,7 +132,7 @@ python scripts/generate_data.py --all-tasks --out data/raw --count 200
 
 ## Hardware tiers
 
-The tiers describe where Weightless is meant to run. They are envelopes, and one small experimental artifact has been measured against them so far; the site shows that run and its limits. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
+The tiers describe where Weightless is meant to run. They are envelopes, and one small experimental artifact has been measured against them so far; the site shows that run and its limits. The latest measured artifact (the multi-task student at `Q4_K_M`) reports p95 776.6 ms, 58.6 tokens per second and 206 MiB peak RSS on the development workstation. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
 
 | Tier | RAM ceiling | Runtime / quantization | Accuracy gate | p95 gate |
 | --- | ---: | --- | ---: | ---: |
