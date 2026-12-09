@@ -92,6 +92,10 @@ class WeightlessRouter:
         max_attempts: int = 2,
     ) -> str:
         """Generate, then clean and validate; retry until valid or exhausted."""
+        if task not in TASKS:
+            raise ValueError(f"unknown task: {task}")
+        if quant not in QUANTS:
+            raise ValueError(f"unknown quant: {quant}")
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
         generate = self.generator or self._http_generate

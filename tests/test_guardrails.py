@@ -68,3 +68,8 @@ def test_control_characters_are_rejected():
     assert check_cli("find .\t-type f") is None  # tab stays a plain separator
     with pytest.raises(GuardrailError):
         validate("cli_helper", "find ." + chr(7))
+
+
+def test_multiline_regex_is_rejected():
+    assert check_regex("^a$" + chr(10) + "^b$") == "multi_line"
+    assert check_regex("^a$") is None

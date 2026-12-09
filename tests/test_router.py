@@ -147,3 +147,12 @@ def test_cli_rejects_bad_schema():
         wc.main(
             ["--task", "json_formatter", "--prompt", "x", "--schema", "not-json", "--mock"]
         )
+
+
+def test_generate_rejects_unknown_task_and_quant():
+    router = WeightlessRouter(generator=lambda task, quant, prompt: "mkdir -p build")
+
+    with pytest.raises(ValueError, match="unknown task"):
+        router.generate("nope", "p", "Q4_K_M")
+    with pytest.raises(ValueError, match="unknown quant"):
+        router.generate("cli_helper", "p", "Q2_K")

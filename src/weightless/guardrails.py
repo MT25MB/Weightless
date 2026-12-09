@@ -151,6 +151,8 @@ def check_regex(
         return "empty_response"
     if CONTROL_CHARS_RE.search(answer):
         return "control_character"
+    if "\n" in answer or "\r" in answer:
+        return "multi_line"
     for shape in (r"(.*)+", r"(.+)+"):
         if shape in answer:
             return f"blocked_pattern:{shape}"
