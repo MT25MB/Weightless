@@ -56,6 +56,7 @@ def minimal_report() -> dict:
         "peak_rss_human": "1 B",
         "test_rows": 1,
         "p95_latency_ms": 1.0,
+        "mean_latency_ms": 1.0,
         "tokens_per_second": 1.0,
         "verifier_pass_rate": 0.5,
         "exact_match_rate": 0.5,
@@ -93,6 +94,19 @@ def test_validate_report_flags_schema_drift():
     assert "passed does not match its gates" in problems
     assert "verifier_pass_rate must be in [0, 1]" in problems
     assert "mock must be a boolean" in problems
+
+
+def test_validate_report_flags_bad_timing_fields():
+    report = minimal_report()
+    report["tiers"][0]["p95_latency_ms"] = -1
+    report["tiers"][0]["tokens_per_second"] = "fast"
+    report["tiers"][0]["cold_latency_ms"] = -5
+
+    problems = " ".join(bt.validate_report(report))
+
+    assert "p95_latency_ms must be >= 0" in problems
+    assert "tokens_per_second must be a number" in problems
+    assert "cold_latency_ms must be a non-negative number" in problems
 
 
 def test_written_reports_satisfy_the_validator(tmp_path, targets, rows, config):

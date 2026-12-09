@@ -461,6 +461,19 @@ def validate_report(payload: object) -> list[str]:
                 problems.append(f"tier[{index}] {name} must be a number")
             elif not 0 <= value <= 1:
                 problems.append(f"tier[{index}] {name} must be in [0, 1]")
+        for name in ("p95_latency_ms", "mean_latency_ms", "tokens_per_second"):
+            value = tier.get(name)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                problems.append(f"tier[{index}] {name} must be a number")
+            elif value < 0:
+                problems.append(f"tier[{index}] {name} must be >= 0")
+        cold = tier.get("cold_latency_ms")
+        if cold is not None and (
+            not isinstance(cold, (int, float)) or isinstance(cold, bool) or cold < 0
+        ):
+            problems.append(
+                f"tier[{index}] cold_latency_ms must be a non-negative number"
+            )
     if tiers and payload.get("all_tiers_pass") != all(
         tier.get("passed") for tier in tiers if isinstance(tier, dict)
     ):
