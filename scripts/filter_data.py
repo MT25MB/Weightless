@@ -265,6 +265,31 @@ CHECKERS: dict[str, type[ShellCommandChecker | JsonOutputChecker | RegexPatternC
 }
 
 
+def split_overlap(splits: dict[str, list[str]]) -> dict:
+    """Pairwise overlap report for named prompt lists.
+
+    Each pair gets its exact overlap count and the highest similarity ratio,
+    so a near-duplicate that escaped exact dedupe is visible too.
+    """
+    normalized = {
+        name: [normalize_prompt(prompt) for prompt in prompts]
+        for name, prompts in splits.items()
+    }
+    report: dict[str, dict] = {}
+    names = list(normalized)
+    for index, first in enumerate(names):
+        for second in names[index + 1 :]:
+            nearest = 0.0
+            for left in normalized[first]:
+                for right in normalized[second]:
+                    nearest = max(nearest, SequenceMatcher(None, left, right).ratio())
+            report[f"{first} & {second}"] = {
+                "exact": len(set(normalized[first]) & set(normalized[second])),
+                "nearest": round(nearest, 3),
+            }
+    return report
+
+
 class RowValidator:
     """Applies the task config's deterministic rules and tracks prompt duplicates.
 

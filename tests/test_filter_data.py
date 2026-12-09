@@ -431,6 +431,25 @@ def test_normalize_prompt_collapses_variant_suffixes():
     assert fd.normalize_prompt("List files [variant 2]") == "list files"
 
 
+def test_split_overlap_reports_exact_and_nearest():
+    report = fd.split_overlap(
+        {
+            "train": ["List files", "Count lines"],
+            "val": ["list files [variant 1]", "Show ports"],
+        }
+    )
+
+    assert report["train & val"]["exact"] == 1
+    assert report["train & val"]["nearest"] == 1.0
+
+
+def test_split_overlap_flags_near_duplicates():
+    report = fd.split_overlap({"train": ["alpha beta"], "eval": ["alpha betas"]})
+
+    assert report["train & eval"]["exact"] == 0
+    assert 0.9 <= report["train & eval"]["nearest"] < 1.0
+
+
 def test_near_duplicate_prompts_are_rejected():
     validator = fd.RowValidator(load_task_config())
 
