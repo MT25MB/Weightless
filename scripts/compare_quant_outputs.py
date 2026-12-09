@@ -207,11 +207,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"shared prompts: {len(set(q8) & set(q4))}")
         return 0
 
-    summary = {"source": source, "tasks": compare(q8, q4, tasks)}
+    task_summary = compare(q8, q4, tasks)
+    summary = {"source": source, "tasks": task_summary}
     args.output_dir.mkdir(parents=True, exist_ok=True)
     out = args.output_dir / "quant-output-comparison.json"
     out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    for task, stats in summary["tasks"].items():
+    for task, stats in task_summary.items():
         print(
             f"{task:<15} prompts={stats['prompts']:>3} exact={stats['exact_match_rate']:.1%} "
             f"normalized={stats['normalized_match_rate']:.1%} "
