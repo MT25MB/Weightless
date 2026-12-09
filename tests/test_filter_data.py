@@ -691,6 +691,35 @@ def test_empty_response_rejected_for_every_task(config_name):
     assert validator.validate(row) == "empty_response"
 
 
+def test_case_varied_dangerous_command_rejected(validator):
+    assert validator.validate(make_row("wipe", "RM -RF /")) == "blocked_substring:rm -rf /"
+
+
+def test_regex_advanced_syntax_accepted(regex_validator):
+    assert regex_validator.validate(make_regex_row(r"(?<=file: )\d+")) is None
+
+
+def test_json_unicode_values_accepted(json_validator):
+    row = make_json_row(
+        '{"event": "ünïcode", "user": "用户", "ip": "10.0.0.5", "timestamp": "t"}'
+    )
+
+    assert json_validator.validate(row) is None
+
+
+@pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
+def test_dangling_closing_think_tag_rejected(config_name):
+    config = load_task_config(TASKS_DIR / config_name)
+    row = {
+        "prompt": VALID_PROMPTS[config_name],
+        "response": VALID_RESPONSES[config_name] + " " + chr(60) + "/think" + chr(62),
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    assert fd.RowValidator(config).validate(row) == "thinking_leak"
+
+
 @pytest.mark.parametrize("config_name", sorted(VALID_RESPONSES))
 def test_leaked_think_block_rejected_for_every_task(config_name):
     config = load_task_config(TASKS_DIR / config_name)

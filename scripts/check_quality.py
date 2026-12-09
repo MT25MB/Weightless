@@ -190,8 +190,9 @@ def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
                             f"{name}: sample entry has {field_name}",
                         )
                     )
-        elif not measured:
-            # A placeholder must stay empty whatever the payload's status is.
+        elif status == "synced" and not measured:
+            # In a mixed payload a placeholder must stay empty. Mock and smoke
+            # payloads are exempt: every number there is already labelled mock.
             for field_name in MEASUREMENT_FIELDS:
                 if entry.get(field_name) is not None:
                     findings.append(

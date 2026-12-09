@@ -242,6 +242,17 @@ def test_unmeasured_entry_with_numbers_is_flagged_in_synced_payload(tmp_path):
     assert "unmeasured entry has p95_latency_ms" in messages
 
 
+def test_mock_payload_may_show_mock_numbers(tmp_path):
+    payload = {
+        "status": "mock",
+        "note": "Mock run reports: the figures are not model measurements.",
+        "tiers": [{"tier": "tier1", "measured": False, "p95_latency_ms": 0.1}],
+    }
+    write_site_data(tmp_path, payload)
+
+    assert cq.check_site_assets(tmp_path) == []
+
+
 def test_js_payload_mismatch_is_flagged(tmp_path):
     write_site_data(
         tmp_path, SAMPLE_BENCHMARKS, js_payload={**SAMPLE_BENCHMARKS, "status": "synced"}

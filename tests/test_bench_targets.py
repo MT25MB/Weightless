@@ -113,6 +113,30 @@ def test_written_reports_satisfy_the_validator(tmp_path, targets, rows, config):
     assert bt.validate_report(payload) == []
 
 
+def test_reports_for_both_quant_targets_pass_the_schema(tmp_path, targets, rows, config):
+    for name in ("student-q8_0.gguf", "student-q4_k_m.gguf"):
+        artifact = tmp_path / name
+        artifact.write_bytes(b"x")
+        result = bt.benchmark_tier(
+            "tier1_constrained_cpu",
+            targets.tiers["tier1_constrained_cpu"],
+            config,
+            rows,
+            lambda prompt: "find . -type f",
+            artifact_bytes=artifact.stat().st_size,
+            peak_rss_bytes=1024**2,
+        )
+        json_path = tmp_path / f"{name}.json"
+        bt.write_reports(
+            [result], artifact, json_path, tmp_path / f"{name}.md", mock=True
+        )
+
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        assert bt.validate_report(payload) == []
+        assert payload["mock"] is True
+        assert name in payload["model_path"]
+
+
 def test_artifact_size_and_human_size(tmp_path):
     (tmp_path / "a.bin").write_bytes(b"x" * 1024)
     (tmp_path / "b.bin").write_bytes(b"y" * 1024)
