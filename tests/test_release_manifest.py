@@ -184,3 +184,61 @@ def test_cli_reports_missing_artifact(tmp_path, capsys):
 
     assert code == 1
     assert "artifact not found" in capsys.readouterr().err
+
+
+def benchmark_payload(model_path: str, mock: bool = False) -> dict:
+    return {
+        "mock": mock,
+        "model_path": model_path,
+        "tiers": [
+            {
+                "tier": "tier0_local_rig",
+                "p95_latency_ms": 776.5,
+                "tokens_per_second": 58.6,
+                "peak_rss_bytes": 206 * 1024**2,
+            }
+        ],
+    }
+
+
+def test_benchmarks_are_listed_and_matched_by_quant(tmp_path, artifact):
+    bench = tmp_path / "benchmarks"
+    bench.mkdir()
+    (bench / "q4.json").write_text(
+        json.dumps(benchmark_payload("D:/Weightless/v0.1.0/student-q4_k_m.gguf")),
+        encoding="utf-8",
+    )
+    (bench / "q8.json").write_text(
+        json.dumps(benchmark_payload("student-q8_0.gguf")), encoding="utf-8"
+    )
+    (bench / "mock.json").write_text(
+        json.dumps(benchmark_payload("student-q4_k_m.gguf", mock=True)), encoding="utf-8"
+    )
+    task = write_task_config(tmp_path / "task.yaml")
+
+    manifest = rm.build_manifest(artifact, task_configs=[task], benchmark_dir=bench)
+
+    benchmarks = manifest["benchmarks"]
+    assert len(benchmarks) == 2  # the mock report is skipped
+    by_quant = {entry["quant"]: entry for entry in benchmarks}
+    assert by_quant["q4_k_m"]["matches_artifact"] is True
+    assert by_quant["q8_0"]["matches_artifact"] is False
+    assert by_quant["q4_k_m"]["tier"] == "tier0_local_rig"
+
+
+def test_weights_are_only_hashed_on_request(tmp_path, artifact):
+    task = write_task_config(tmp_path / "task.yaml")
+
+    default = rm.build_manifest(artifact, task_configs=[task])
+    hashed = rm.build_manifest(artifact, task_configs=[task], hash_weights=True)
+
+    assert default["weights"] == []
+    by_name = {Path(entry["path"]).name: entry for entry in hashed["weights"]}
+    assert by_name["model.gguf"]["bytes"] == 128
+    assert by_name["model.gguf"]["sha256"] == hashlib.sha256(b"w" * 128).hexdigest()
+    assert "adapter.safetensors" in by_name
+
+
+def test_benchmark_quant_reads_the_model_path():
+    assert rm.benchmark_quant("x/student-Q4_K_M.gguf") == "q4_k_m"
+    assert rm.benchmark_quant("qwen2.5:7b") is None

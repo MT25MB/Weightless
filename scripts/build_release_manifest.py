@@ -2,9 +2,10 @@
 """Build a release manifest for an exported Weightless artifact.
 
 Records the model identity, teacher and base student, quantization format,
-task configs, and SHA-256 checksums of metadata/manifests. Heavy weights
-(GGUF, safetensors, checkpoints) are listed as excluded, never hashed, and
-the manifest repeats that they stay out of Git unless explicitly released.
+task configs, and SHA-256 checksums of metadata/manifests. Measured benchmark
+entries are listed with the quant they used, and heavy weights can be hashed
+on request (--hash-weights) without ever being copied. The manifest repeats
+that weights stay out of Git unless explicitly released.
 
 Usage:
     python scripts/build_release_manifest.py --artifact-dir artifacts/student-q4 \
@@ -33,6 +34,7 @@ from weightless.task_schema import (
 
 SCHEMA_VERSION = 1
 TASK_CONFIG_DIR = REPO_ROOT / "configs" / "tasks"
+DEFAULT_BENCHMARK_DIR = REPO_ROOT / "artifacts" / "benchmarks"
 WEIGHTS_REMINDER = (
     "Heavy local weights and GGUF files stay out of Git unless explicitly "
     "released. This manifest covers metadata and manifests only; publish "
@@ -93,6 +95,70 @@ def read_export_manifest(artifact_dir: Path) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+def collect_weights(artifact_dir: Path) -> list[dict]:
+    """Checksums and sizes of heavy weight files, only on explicit request."""
+    entries = []
+    for path in sorted(artifact_dir.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        reason = classify_file(path)
+        if reason is None:
+            continue
+        entries.append(
+            {
+                "path": display_path(path),
+                "reason": reason,
+                "sha256": sha256_file(path),
+                "bytes": path.stat().st_size,
+            }
+        )
+    return entries
+
+
+def benchmark_quant(model_path: str) -> str | None:
+    """The quantization label a benchmark's model path names, if any."""
+    lowered = model_path.casefold()
+    for label in ("q8_0", "q4_k_m", "q4_k_s", "q5_k_m", "f16"):
+        if label in lowered:
+            return label
+    return None
+
+
+def collect_benchmarks(report_dir: Path, quant: str | None = None) -> list[dict]:
+    """Measured (non-mock) benchmark entries, flagged when they match the artifact."""
+    if not report_dir.is_dir():
+        return []
+    wanted = (quant or "").casefold() or None
+    entries = []
+    for path in sorted(report_dir.rglob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not (
+            isinstance(payload, dict)
+            and payload.get("tiers")
+            and payload.get("mock") is False
+        ):
+            continue
+        tier = payload["tiers"][0]
+        model = str(payload.get("model_path", ""))
+        entry_quant = benchmark_quant(model)
+        entries.append(
+            {
+                "report": display_path(path),
+                "model_path": model,
+                "quant": entry_quant,
+                "matches_artifact": wanted is not None and entry_quant == wanted,
+                "tier": tier.get("tier"),
+                "p95_latency_ms": tier.get("p95_latency_ms"),
+                "tokens_per_second": tier.get("tokens_per_second"),
+                "peak_rss_bytes": tier.get("peak_rss_bytes"),
+            }
+        )
+    return entries
+
+
 def collect_checksums(
     root: Path, *, skip: set[Path] | None = None
 ) -> tuple[list[dict], list[dict]]:
@@ -135,6 +201,8 @@ def build_manifest(
     quant_type: str | None = None,
     task_configs: list[Path] | None = None,
     out_path: Path | None = None,
+    benchmark_dir: Path | None = None,
+    hash_weights: bool = False,
 ) -> dict:
     """Assemble the release manifest without writing it."""
     if not artifact_dir.exists():
@@ -177,6 +245,10 @@ def build_manifest(
         "artifact_dir": display_path(artifact_dir),
         "checksums": checksums,
         "excluded_files": excluded,
+        "weights": collect_weights(artifact_dir) if hash_weights else [],
+        "benchmarks": collect_benchmarks(
+            benchmark_dir or DEFAULT_BENCHMARK_DIR, quantization
+        ),
         "weights_reminder": WEIGHTS_REMINDER,
     }
 
@@ -215,6 +287,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", type=Path, default=Path("release-manifest.json"), help="manifest path"
     )
     parser.add_argument(
+        "--benchmark-dir",
+        type=Path,
+        default=DEFAULT_BENCHMARK_DIR,
+        help="measured benchmark reports to list in the manifest",
+    )
+    parser.add_argument(
+        "--hash-weights",
+        action="store_true",
+        help="also record GGUF/weight checksums and sizes (slow; never copies them)",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true", help="print the manifest without writing it"
     )
     return parser
@@ -232,6 +315,8 @@ def main(argv: list[str] | None = None) -> int:
             quant_type=args.quant_type,
             task_configs=args.task_config,
             out_path=args.out,
+            benchmark_dir=args.benchmark_dir,
+            hash_weights=args.hash_weights,
         )
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
