@@ -364,6 +364,32 @@ def test_regex_builder_rejects_invalid_syntax(regex_validator):
     assert regex_validator.validate(make_regex_row("[unclosed")) == "invalid_regex"
 
 
+def test_regex_blocked_catastrophic_shapes(regex_validator):
+    assert regex_validator.validate(make_regex_row("(.*)+")) == "blocked_substring:(.*)+"
+    assert regex_validator.validate(make_regex_row("(.+)+")) == "blocked_substring:(.+)+"
+
+
+def test_regex_unanchored_pattern_fails_negative_case(regex_validator):
+    # \d+ also matches inside the forbidden example, so the negative case catches it.
+    assert regex_validator.validate(make_regex_row(r"\d+")) == (
+        "test_case_failed:zz9-plural-q-0000"
+    )
+
+
+def test_json_nested_value_violates_declared_string_type(json_validator):
+    row = make_json_row(
+        '{"event": {"x": 1}, "user": "a", "ip": "1.2.3.4", "timestamp": "t"}'
+    )
+
+    assert json_validator.validate(row) == "wrong_type:event"
+
+
+def test_shell_quoted_path_accepted(validator):
+    row = make_shell_row("search my documents", 'find "/home/My Documents" -type f')
+
+    assert validator.validate(row) is None
+
+
 def test_regex_builder_rejects_code_shaped_output(regex_validator):
     row = make_regex_row('regex_replace(text, "(?i)[^@]+@[^@.]+", ".*")')
 
