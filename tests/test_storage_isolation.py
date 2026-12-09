@@ -26,10 +26,20 @@ def test_teacher_storage_paths_resolve_predictably():
             assert resolved == REPO_ROOT / configured
 
 
-def test_absolute_d_drive_path_is_preserved(tmp_path):
-    target = Path(r"D:\Weightless\v0.1.0\checkpoints")
+def test_absolute_path_is_preserved(tmp_path):
+    target = (tmp_path / "checkpoints").resolve()
 
     assert gd.resolve_storage_path(target) == target
+
+
+def test_drive_path_follows_platform_semantics():
+    target = Path(r"D:\Weightless\v0.1.0\checkpoints")
+    resolved = gd.resolve_storage_path(target)
+
+    if target.is_absolute():  # Windows: a real drive path
+        assert resolved == target
+    else:  # POSIX: it is just a relative name
+        assert resolved == REPO_ROOT / target
 
 
 def test_relative_path_anchors_at_the_repo_root():
