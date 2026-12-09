@@ -49,7 +49,12 @@ BASE_CASES: dict[str, tuple[str, str]] = {
 }
 
 
-def mutators() -> tuple[tuple[str, object], ...]:
+from collections.abc import Callable
+
+Mutator = Callable[[str, str], tuple[str, str]]
+
+
+def mutators() -> tuple[tuple[str, Mutator], ...]:
     """Named prompt/response mutations, applied in a deterministic order."""
     return (
         ("identity", lambda prompt, response: (prompt, response)),

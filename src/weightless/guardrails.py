@@ -35,6 +35,8 @@ BLOCKED_SUBSTRINGS = (
     "> /dev/sda",
 )
 CHAIN_MARKERS = (";", "&&", "||", "`", "$(")
+# A quantified group whose body is itself quantified, e.g. (a+)+ or (.*)*.
+NESTED_QUANTIFIER_RE = re.compile(r"\([^()]*[*+][^()]*\)[*+]")
 
 JSON_TYPES: dict[str, type | tuple[type, ...]] = {
     "str": str,
@@ -49,6 +51,29 @@ JSON_TYPES: dict[str, type | tuple[type, ...]] = {
 
 class GuardrailError(ValueError):
     """Raised when a model answer fails a deterministic check."""
+
+
+class DuplicateKey(ValueError):
+    """Raised while parsing JSON that repeats a key."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"duplicate key: {key}")
+        self.key = key
+
+
+def unique_object(pairs: list[tuple[str, object]]) -> dict:
+    """object_pairs_hook that rejects repeated keys instead of last-wins."""
+    payload: dict = {}
+    for key, value in pairs:
+        if key in payload:
+            raise DuplicateKey(key)
+        payload[key] = value
+    return payload
+
+
+def reject_constant(value: str) -> None:
+    """parse_constant hook: NaN/Infinity are not valid JSON."""
+    raise ValueError(f"invalid JSON constant: {value}")
 
 
 def strip_reasoning(text: str) -> str:
@@ -69,6 +94,8 @@ def check_cli(answer: str) -> str | None:
     """Safe single command: allow-listed first token, no chaining or bombs."""
     if not answer:
         return "empty_response"
+    if "\n" in answer or "\r" in answer:
+        return "multi_line"
     lowered = answer.casefold()
     for blocked in BLOCKED_SUBSTRINGS:
         if blocked.casefold() in lowered:
@@ -85,7 +112,11 @@ def check_cli(answer: str) -> str | None:
 def check_json(answer: str, schema: dict[str, str] | None = None) -> str | None:
     """Strictly parse one JSON object and check declared key types."""
     try:
-        payload = json.loads(answer)
+        payload = json.loads(
+            answer, parse_constant=reject_constant, object_pairs_hook=unique_object
+        )
+    except DuplicateKey as exc:
+        return f"duplicate_key:{exc.key}"
     except ValueError:
         return "invalid_json"
     if not isinstance(payload, dict):
@@ -115,6 +146,8 @@ def check_regex(
     for shape in (r"(.*)+", r"(.+)+"):
         if shape in answer:
             return f"blocked_pattern:{shape}"
+    if NESTED_QUANTIFIER_RE.search(answer):
+        return "catastrophic_backtracking"
     try:
         pattern = re.compile(answer)
     except re.error:

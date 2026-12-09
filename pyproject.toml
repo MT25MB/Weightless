@@ -24,6 +24,18 @@ weightless = "weightless.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+weightless = ["py.typed"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
+
+# Optional inference/search dependencies ship no type stubs.
+[[tool.mypy.overrides]]
+module = ["yaml", "torch_directml", "llama_cpp", "datasets", "pyarrow", "psutil"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]

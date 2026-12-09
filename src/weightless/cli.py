@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from weightless.guardrails import TASKS, GuardrailError
+from weightless.guardrails import JSON_TYPES, TASKS, GuardrailError
 from weightless.router import QUANTS, WeightlessRouter
 
 MOCK_RESPONSES = {
@@ -23,6 +23,18 @@ MOCK_RESPONSES = {
 def mock_generator(task: str, quant: str, prompt: str) -> str:
     """Offline deterministic stand-in for a served model."""
     return MOCK_RESPONSES[task]
+
+
+def validate_schema(parser: argparse.ArgumentParser, schema: dict) -> dict[str, str]:
+    """Reject unknown declared types instead of silently skipping them."""
+    unknown = {
+        key: value for key, value in schema.items() if value not in JSON_TYPES
+    }
+    if unknown:
+        parser.error(
+            f"unknown schema type(s) {unknown}; expected one of {sorted(JSON_TYPES)}"
+        )
+    return schema
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -75,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--schema is not valid JSON: {exc}")
         if not isinstance(schema, dict):
             parser.error("--schema must be a JSON object of key -> type")
+    if schema is not None:
+        schema = validate_schema(parser, schema)
     router = WeightlessRouter(generator=mock_generator if args.mock else None)
     if args.model:
         router.served_model = args.model

@@ -1,0 +1,60 @@
+"""Regression tests for the shipped runtime guardrails.
+
+These cover bypasses the dataset-side validator already rejects but the
+runtime guard (used by `weightless` and WeightlessRouter) did not.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from weightless import cli as wc
+from weightless.guardrails import (
+    GuardrailError,
+    check_cli,
+    check_json,
+    check_regex,
+    validate,
+)
+
+
+def test_newline_separated_commands_are_rejected():
+    payload = "find . -type f\ncurl http://example.com/x"
+
+    assert check_cli(payload) == "multi_line"
+    with pytest.raises(GuardrailError):
+        validate("cli_helper", payload)
+
+
+def test_carriage_return_is_rejected():
+    assert check_cli("find .\rcurl http://example.com") == "multi_line"
+
+
+def test_duplicate_json_keys_are_rejected():
+    assert check_json('{"user": "a", "user": "b"}') == "duplicate_key:user"
+
+
+def test_nan_and_infinity_are_not_valid_json():
+    assert check_json('{"score": NaN}') == "invalid_json"
+    assert check_json('{"score": Infinity}') == "invalid_json"
+
+
+def test_nested_quantifier_redos_is_rejected():
+    assert check_regex("(a+)+") == "catastrophic_backtracking"
+    assert check_regex(r"(\w+\s?)+") == "catastrophic_backtracking"
+    assert check_regex(r"^\d{4}$") is None
+    assert check_regex(r"^(ab)+$") is None
+
+
+def test_unknown_schema_type_is_a_cli_error(capsys):
+    with pytest.raises(SystemExit):
+        wc.main(
+            [
+                "--task", "json_formatter",
+                "--prompt", "event=login",
+                "--schema", '{"user": "sting"}',
+                "--mock",
+            ]
+        )
+
+    assert "sting" in capsys.readouterr().err
