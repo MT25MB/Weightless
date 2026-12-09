@@ -159,6 +159,72 @@ def test_http_predictor_passes_num_ctx(monkeypatch):
     assert captured["options"]["num_ctx"] == 2048
 
 
+def test_repair_instruction_is_task_specific():
+    assert "JSON" in em.repair_instruction("json", "invalid_json")
+    assert "regular expression" in em.repair_instruction("regex", "invalid_regex")
+    assert "shell command" in em.repair_instruction("shell", "multi_line")
+    assert "multi_line" in em.repair_instruction("shell", "multi_line")
+
+
+def test_evaluate_rows_retries_once_and_recovers():
+    config = load_task_config()
+    rows = [
+        {
+            "prompt": "list files",
+            "response": "find . -type f",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        }
+    ]
+    attempts = []
+
+    def flaky(prompt):
+        attempts.append(prompt)
+        return "rm -rf /" if len(attempts) == 1 else "find . -type f"
+
+    result = em.evaluate_rows(
+        rows, config, lambda prompt: "find . -type f", flaky, "base", "student",
+        max_retries=1,
+    )
+
+    assert result.student.verifier_pass == 1
+    example = result.per_example[0]
+    assert example["student_first_pass"] is False
+    assert example["student_recovered"] is True
+    assert example["student_attempts"] == 2
+    assert "rejected with" in attempts[1]
+    assert result.recovery["student"] == {
+        "first_pass": 0,
+        "after_retry": 1,
+        "recovered": 1,
+        "attempts": 2,
+    }
+
+
+def test_evaluate_rows_rejects_after_repeated_failures():
+    config = load_task_config()
+    rows = [
+        {
+            "prompt": "wipe",
+            "response": "find . -type f",
+            "task_id": config.task_id,
+            "teacher_model": "t",
+        }
+    ]
+
+    result = em.evaluate_rows(
+        rows, config, lambda prompt: "rm -rf /", lambda prompt: "rm -rf /",
+        "base", "student", max_retries=1,
+    )
+
+    example = result.per_example[0]
+    assert result.student.verifier_pass == 0
+    assert example["student_recovered"] is False
+    assert example["student_attempts"] == 2
+    assert result.recovery["student"]["recovered"] == 0
+    assert result.recovery["student"]["after_retry"] == 0
+
+
 def test_reports_are_written_as_json_and_markdown(tmp_path, config, rows, stub_predictors):
     result = em.evaluate_rows(rows, config, *stub_predictors, "base", "student")
     json_path = tmp_path / "reports" / "eval.json"

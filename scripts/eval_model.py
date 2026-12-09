@@ -966,6 +966,7 @@ class EvalResult:
     baseline: Metrics
     student: Metrics
     per_example: list[dict]
+    recovery: dict = field(default_factory=dict)
 
     @property
     def delta(self) -> dict[str, float]:
@@ -992,6 +993,7 @@ class EvalResult:
             "baseline": self.baseline.to_dict(),
             "student": self.student.to_dict(),
             "delta_percentage_points": self.delta,
+            "recovery": self.recovery,
             "per_example": self.per_example,
         }
 
@@ -1031,7 +1033,39 @@ class EvalResult:
                 "",
             ]
         )
+        for role, summary in self.recovery.items():
+            lines.append(
+                f"- {role}: first pass {summary['first_pass']}/{self.test_rows}, "
+                f"after retry {summary['after_retry']}/{self.test_rows}, "
+                f"recovered {summary['recovered']}"
+            )
+        if self.recovery:
+            lines.append("")
         return "\n".join(lines)
+
+
+REPAIR_INSTRUCTIONS = {
+    "shell": (
+        "Return exactly one safe shell command on a single line, starting with an "
+        "allowed command such as mkdir, find or grep. Do not chain commands with "
+        ";, &&, || or $()."
+    ),
+    "json": (
+        "Return exactly one complete JSON object on a single line with the keys "
+        "event, user, ip and timestamp, all strings. Close every brace and quote."
+    ),
+    "regex": (
+        "Return exactly one Python regular expression on a single line. Escape "
+        "metacharacters, close every group and character class, and avoid nested "
+        "quantifiers."
+    ),
+}
+
+
+def repair_instruction(task_type: str, reason: str) -> str:
+    """Task-specific repair request appended to a failed prompt."""
+    base = REPAIR_INSTRUCTIONS.get(task_type, REPAIR_INSTRUCTIONS["shell"])
+    return f"{base}\nThe previous answer was rejected with: {reason}. Fix that and answer again."
 
 
 def evaluate_rows(
@@ -1041,6 +1075,7 @@ def evaluate_rows(
     student_predictor: Predictor,
     baseline_model: str,
     student_model: str,
+    max_retries: int = 0,
 ) -> EvalResult:
     """Score every row with both predictors using the task's deterministic rules."""
     verifier = RowValidator(config, dedupe=False)
@@ -1060,6 +1095,10 @@ def evaluate_rows(
             "safety_compliant": 0,
         },
     }
+    recovery = {
+        role: {"first_pass": 0, "after_retry": 0, "recovered": 0, "attempts": 0}
+        for role in ("baseline", "student")
+    }
     per_example: list[dict] = []
 
     for row in rows:
@@ -1074,8 +1113,28 @@ def evaluate_rows(
             except Exception as exc:  # noqa: BLE001 - a broken predictor must not abort the report
                 print(f"warning: {name} predictor failed: {exc}", file=sys.stderr)
                 prediction = ""
+            first_reason = verifier.validate({**row, "response": prediction})
+            reason = first_reason
+            attempts = 1
+            while reason is not None and attempts <= max_retries:
+                repair_prompt = (
+                    row["prompt"] + "\n\n" + repair_instruction(config.task_type, reason)
+                )
+                try:
+                    prediction = predictor(repair_prompt)
+                except Exception as exc:  # noqa: BLE001 - retry must not abort the report
+                    print(f"warning: {name} retry failed: {exc}", file=sys.stderr)
+                    prediction = ""
+                reason = verifier.validate({**row, "response": prediction})
+                attempts += 1
             example[name] = prediction
-            reason = verifier.validate({**row, "response": prediction})
+            example[f"{name}_first_pass"] = first_reason is None
+            example[f"{name}_attempts"] = attempts
+            example[f"{name}_recovered"] = first_reason is not None and reason is None
+            recovery[name]["first_pass"] += first_reason is None
+            recovery[name]["after_retry"] += reason is None
+            recovery[name]["recovered"] += first_reason is not None and reason is None
+            recovery[name]["attempts"] += attempts
             example[f"{name}_verifier_pass"] = reason is None
             example[f"{name}_verifier_reason"] = reason
             example[f"{name}_exact_match"] = (
@@ -1106,6 +1165,7 @@ def evaluate_rows(
         baseline=Metrics(baseline_model, total, **counters["baseline"]),
         student=Metrics(student_model, total, **counters["student"]),
         per_example=per_example,
+        recovery=recovery,
     )
 
 
@@ -1328,6 +1388,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out-json", type=Path)
     parser.add_argument("--out-md", type=Path)
     parser.add_argument("--mock", action="store_true", help="use offline stub predictors")
+    parser.add_argument(
+        "--max-retries",
+        type=int,
+        default=0,
+        help="repair retries for an answer that fails its gate (default: 0)",
+    )
     parser.add_argument(
         "--compare",
         action="store_true",
@@ -1736,6 +1802,7 @@ def run_split_evaluation(
         student_predictor,
         baseline_model,
         student_model,
+        max_retries=args.max_retries,
     )
     json_path, md_path = resolve_report_paths(args, "eval")
     write_reports(result, json_path, md_path, mock=args.mock)
