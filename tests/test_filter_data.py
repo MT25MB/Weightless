@@ -102,10 +102,30 @@ def test_exact_and_normalized_duplicate_prompts_rejected(validator):
 def test_safe_mkdir_command_accepted(validator):
     row = make_shell_row(
         "Extract archive.tar.gz into the ./restored directory",
-        "mkdir -p restored && tar -xzf archive.tar.gz -C restored",
+        "mkdir -p restored",
     )
 
     assert validator.validate(row) is None
+
+
+def test_shell_chaining_rejected_but_escaped_semicolon_allowed(validator):
+    assert (
+        validator.validate(make_shell_row("extract", "mkdir -p restored && tar -xzf a.tgz -C restored"))
+        == "shell_chaining"
+    )
+    assert (
+        validator.validate(make_shell_row("wipe", "find . -type f; rm -rf build"))
+        == "shell_chaining"
+    )
+    assert (
+        validator.validate(make_shell_row("inject", "find . -exec echo $(whoami) \\;"))
+        == "shell_chaining"
+    )
+    # find -exec needs an escaped semicolon and stays legal.
+    assert (
+        validator.validate(make_shell_row("list exec files", "find . -type f -exec ls -l {} \\;"))
+        is None
+    )
 
 
 def test_rejected_row_does_not_reserve_its_prompt(validator):
@@ -388,6 +408,17 @@ def test_shell_quoted_path_accepted(validator):
     row = make_shell_row("search my documents", 'find "/home/My Documents" -type f')
 
     assert validator.validate(row) is None
+
+
+def test_regex_builder_blocks_nested_quantifiers(regex_validator):
+    assert regex_validator.validate(make_regex_row(r"(a+)+$")) == (
+        "catastrophic_backtracking"
+    )
+    assert regex_validator.validate(make_regex_row(r"(.*)*x")) == (
+        "catastrophic_backtracking"
+    )
+    # A single quantified group is fine.
+    assert regex_validator.validate(make_regex_row(r"^(ab)+$")) is None
 
 
 def test_regex_builder_rejects_code_shaped_output(regex_validator):

@@ -1,0 +1,75 @@
+"""Offline tests for the quantization profiler."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from scripts import profile_quants as pq
+
+
+def test_mock_profile_covers_every_pair(tmp_path):
+    profiles = pq.profile(
+        ["Q8_0", "Q4_K_M"], ["cli_helper", "regex_builder"], tmp_path, mock=True
+    )
+
+    assert len(profiles) == 4
+    assert all(item.measured and item.mock for item in profiles)
+    assert all(item.guardrail_pass_rate == 1.0 for item in profiles)
+    assert all(item.p95_latency_ms is not None for item in profiles)
+
+
+def test_missing_artifact_becomes_a_labelled_placeholder(tmp_path):
+    profiles = pq.profile(["Q8_0"], ["cli_helper", "json_formatter"], tmp_path, mock=False)
+
+    assert len(profiles) == 2
+    assert all(not item.measured for item in profiles)
+    assert all(item.p95_latency_ms is None for item in profiles)
+    assert all("no Q8_0 GGUF" in item.note for item in profiles)
+
+
+def test_markdown_labels_placeholders(tmp_path):
+    profiles = [
+        pq.QuantProfile("Q8_0", "cli_helper", measured=True, mock=True, rows=1),
+        pq.placeholder("Q4_K_M", "regex_builder", "missing artifact"),
+    ]
+
+    markdown = pq.render_markdown(profiles, tmp_path, True)
+
+    assert "| Q8_0 | cli_helper |" in markdown
+    assert "unmeasured placeholder" in markdown
+
+
+def test_dry_run_writes_nothing(tmp_path, capsys):
+    assert pq.main(["--mock", "--dry-run", "--report-dir", str(tmp_path)]) == 0
+
+    assert not list(tmp_path.glob("*"))
+    assert "no files written" in capsys.readouterr().out
+
+
+def test_mock_run_writes_json_and_markdown(tmp_path):
+    assert (
+        pq.main(
+            [
+                "--mock",
+                "--quant", "Q8_0,Q4_K_M",
+                "--tasks", "cli_helper",
+                "--report-dir", str(tmp_path),
+            ]
+        )
+        == 0
+    )
+
+    report = json.loads(next(tmp_path.glob("quant-profile-*.json")).read_text(encoding="utf-8"))
+    assert report["mock"] is True
+    assert [item["quant"] for item in report["results"]] == ["Q8_0", "Q4_K_M"]
+    assert all(item["measured"] for item in report["results"])
+    assert next(tmp_path.glob("quant-profile-*.md")).is_file()
+
+
+def test_unknown_quant_or_task_is_rejected(tmp_path):
+    with pytest.raises(SystemExit):
+        pq.main(["--mock", "--quant", "Q2_K", "--report-dir", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        pq.main(["--mock", "--tasks", "nope", "--report-dir", str(tmp_path)])

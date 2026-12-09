@@ -29,7 +29,7 @@ from weightless.task_schema import load_task_config, load_teacher_config
 TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 TASKS = ("cli_helper", "json_formatter", "regex_builder")
 GOOD_RESPONSES = {
-    "cli_helper": "mkdir -p /tmp/build && find /tmp/build -type f -name '*.log'",
+    "cli_helper": "mkdir -p /tmp/build",
     "json_formatter": (
         '{"event": "login", "user": "alice", "ip": "10.0.0.5", '
         '"timestamp": "2026-12-05T14:32:00Z"}'

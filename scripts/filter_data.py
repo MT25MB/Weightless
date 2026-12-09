@@ -154,6 +154,8 @@ class ShellCommandChecker:
         )
         if reason is not None:
             return reason
+        if CHAIN_RE.search(response):
+            return "shell_chaining"
         if first_token(response) not in self.allowed_first_tokens:
             return "disallowed_first_token"
         return None
@@ -230,6 +232,10 @@ def check_regex_cases(
 
 
 CODE_SHAPE_RE = re.compile(r"^[A-Za-z_]\w*\([^)]*[\"']")
+# Unescaped shell chaining: \; (as in find -exec) stays allowed.
+CHAIN_RE = re.compile(r"(?<!\\)(?:;|&&|\|\||\$\()")
+# A quantified group whose body is itself quantified, e.g. (a+)+ or (.*)*.
+NESTED_QUANTIFIER_RE = re.compile(r"\([^()]*[*+][^()]*\)[*+]")
 
 
 class RegexPatternChecker:
@@ -248,6 +254,8 @@ class RegexPatternChecker:
         # regex but is code, not a pattern.
         if CODE_SHAPE_RE.match(response) and "," in response:
             return "looks_like_code"
+        if NESTED_QUANTIFIER_RE.search(response):
+            return "catastrophic_backtracking"
         try:
             pattern = re.compile(response)
         except re.error:
