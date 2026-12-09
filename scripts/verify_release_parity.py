@@ -148,8 +148,6 @@ def check_artifacts(
             f"{task}:{quant}": {
                 "status": "mock",
                 "label": "unmeasured: mock artifact (no file read)",
-                "bytes": 1024,
-                "sha256": hashlib.sha256(f"{task}:{quant}".encode()).hexdigest(),
             }
             for task in tasks
             for quant in quants
