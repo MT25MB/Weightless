@@ -84,7 +84,10 @@ def cluster(rows: list[dict], top: int = MAX_EXAMPLES) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Cluster eval failures by reason.")
     parser.add_argument("--report", required=True, type=Path)
-    parser.add_argument("--top", type=int, default=MAX_EXAMPLES, help="examples per cluster")
+    parser.add_argument(
+        "--top", "--top-k", dest="top", type=int, default=MAX_EXAMPLES,
+        help="examples per cluster",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     return parser

@@ -65,19 +65,64 @@ def test_budget_file_is_validated(tmp_path):
     assert budget["tiers"] == {"t": {"tokens_per_second": 5}}
 
 
-def test_violation_sets_exit_code_and_dry_run_does_not(tmp_path, capsys):
+def test_breach_sets_exit_code_only_with_the_flag(tmp_path, capsys):
     path = write_json(tmp_path / "r.json", report(tier0={"p95_latency_ms": 9999.0}))
     budget = write_json(tmp_path / "budget.json", {"p95_latency_ms": 100})
 
-    assert cpb.main(["--report", str(path), "--budget-file", str(budget)]) == 1
-    assert cpb.main(["--report", str(path), "--budget-file", str(budget), "--dry-run"]) == 0
+    assert cpb.main(["--report", str(path), "--budget-file", str(budget)]) == 0
+    assert cpb.main(["--report", str(path), "--budget-file", str(budget), "--fail-on-breach"]) == 1
+    assert cpb.main(["--report", str(path), "--budget-file", str(budget), "--fail-on-breach", "--dry-run"]) == 0
 
     out = capsys.readouterr().out
     assert "OVER" in out
     assert "[dry-run]" in out
 
 
-def test_default_budget_uses_the_readme_tier0_gate(tmp_path):
+def test_targets_config_thresholds_map_onto_report_metrics(tmp_path):
+    targets = tmp_path / "targets.yaml"
+    targets.write_text(
+        "tiers:\n"
+        "  tier0_local_rig:\n"
+        "    memory_envelope:\n"
+        "      ram_gb: 32\n"
+        "    benchmark_thresholds:\n"
+        "      max_p95_latency_ms: 1500\n"
+        "      min_task_accuracy: 0.95\n"
+        "      max_tokens_per_second_drop_pct: 10\n",
+        encoding="utf-8",
+    )
+    path = write_json(
+        tmp_path / "r.json",
+        report(
+            tier0_local_rig={
+                "p95_latency_ms": 776.0,
+                "tokens_per_second": 58.0,
+                "peak_rss_mib": 206,
+            }
+        ),
+    )
+
+    code = cpb.main(["--report", str(path), "--targets-config", str(targets), "--fail-on-breach", "--json"])
+
+    assert code == 0
+
+
+def test_targets_config_breach_is_caught(tmp_path):
+    targets = tmp_path / "targets.yaml"
+    targets.write_text(
+        "tiers:\n  tier0_local_rig:\n    benchmark_thresholds:\n      max_p95_latency_ms: 100\n",
+        encoding="utf-8",
+    )
+    path = write_json(tmp_path / "r.json", report(tier0_local_rig={"p95_latency_ms": 101.0}))
+
+    assert cpb.main(["--report", str(path), "--targets-config", str(targets), "--fail-on-breach"]) == 1
+
+
+def test_missing_targets_config_falls_back_to_the_readme_gate(tmp_path):
     path = write_json(tmp_path / "r.json", report(tier0={"p95_latency_ms": 1499.0}))
 
-    assert cpb.main(["--report", str(path)]) == 0
+    code = cpb.main(
+        ["--report", str(path), "--targets-config", str(tmp_path / "missing.yaml"), "--fail-on-breach"]
+    )
+
+    assert code == 0

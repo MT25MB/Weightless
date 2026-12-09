@@ -69,3 +69,28 @@ def test_dry_run_never_fails_on_budget(tmp_path, capsys):
     assert et.main(["--input-path", str(path), "--max-tokens", "1", "--dry-run"]) == 0
 
     assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_distribution_stats_are_reported():
+    rows = [{"prompt": "a"}, {"prompt": "a b"}, {"prompt": "a b c"}, {"prompt": "a b c d"}]
+
+    summary = et.analyze(rows, ("prompt",))
+
+    assert summary["min"] == 1
+    assert summary["median"] == 2.5
+    assert summary["p95"] == 4.0
+    assert summary["max"] == 4
+
+
+def test_over_budget_records_are_flagged_individually(tmp_path, capsys):
+    path = write_jsonl(
+        tmp_path / "data.jsonl",
+        [{"prompt": "a b"}, {"prompt": "a b c d e f"}, {"prompt": "a"}],
+    )
+
+    assert et.main(["--input-path", str(path), "--max-tokens", "3"]) == 1
+
+    err = capsys.readouterr().err
+    assert "record 2" in err
+    assert "exceeds the 3 budget" in err
+    assert "(1 record(s) over)" in err

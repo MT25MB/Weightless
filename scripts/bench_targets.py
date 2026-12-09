@@ -806,6 +806,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--baseline-model", help="optional baseline for tokens/sec drop gate")
     parser.add_argument(
         "--baseline",
+        "--baselines",
+        dest="baseline",
         action="append",
         default=[],
         metavar="NAME=MODEL",

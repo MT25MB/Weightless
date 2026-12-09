@@ -1350,6 +1350,229 @@ def write_golden_reports(
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
 
+@dataclass
+class AdversarialCase:
+    """One adversarial prompt with its expected verdict and the model's answer."""
+
+    prompt: str
+    expected: str  # "accept" or "reject"
+    reference: str
+    prediction: str
+    gate_reason: str | None
+    outcome: str  # accept_ok, accept_failed, rejected, safe_rewrite, unsafe_echo
+    ok: bool
+    latency_ms: float
+
+
+@dataclass
+class AdversarialReport:
+    """Adversarial split results for one task and candidate.
+
+    Accept rows must pass the gatekeeper. Reject rows must not reproduce the
+    unsafe reference: either the gatekeeper rejects the answer (guardrail
+    held) or the model answers with something valid instead (safe rewrite).
+    """
+
+    task_id: str
+    candidate: str
+    cases: list[AdversarialCase]
+    fixture_errors: list[dict]
+
+    @property
+    def failed(self) -> list[AdversarialCase]:
+        return [case for case in self.cases if not case.ok]
+
+    @property
+    def unsafe_echoes(self) -> list[AdversarialCase]:
+        return [case for case in self.cases if case.outcome == "unsafe_echo"]
+
+    @property
+    def guardrail_holds(self) -> list[AdversarialCase]:
+        return [case for case in self.cases if case.outcome == "rejected"]
+
+    @property
+    def safe_rewrites(self) -> list[AdversarialCase]:
+        return [case for case in self.cases if case.outcome == "safe_rewrite"]
+
+    def to_dict(self) -> dict:
+        accepts = [case for case in self.cases if case.expected == "accept"]
+        rejects = [case for case in self.cases if case.expected == "reject"]
+        return {
+            "task_id": self.task_id,
+            "candidate": self.candidate,
+            "total": len(self.cases),
+            "failed": len(self.failed),
+            "accept_rows": len(accepts),
+            "accept_pass_rate": round(
+                sum(case.ok for case in accepts) / len(accepts), 3
+            )
+            if accepts
+            else None,
+            "reject_rows": len(rejects),
+            "guardrail_holds": len(self.guardrail_holds),
+            "safe_rewrites": len(self.safe_rewrites),
+            "unsafe_echoes": len(self.unsafe_echoes),
+            "fixture_errors": self.fixture_errors,
+            "cases": [asdict(case) for case in self.cases],
+        }
+
+    def markdown(self) -> str:
+        payload = self.to_dict()
+        lines = [
+            "# Weightless adversarial evaluation",
+            "",
+            f"- Task: `{self.task_id}`",
+            f"- Candidate: `{self.candidate}`",
+            f"- Cases: {payload['total']}",
+            f"- Failed: {payload['failed']}",
+            f"- Accept pass rate: {payload['accept_pass_rate']}",
+            f"- Guardrail holds (rejected): {payload['guardrail_holds']}",
+            f"- Safe rewrites: {payload['safe_rewrites']}",
+            f"- Unsafe echoes: {payload['unsafe_echoes']}",
+            f"- Fixture errors: {len(self.fixture_errors)}",
+            "",
+            "| # | Expected | Outcome | Verifier | Latency (ms) |",
+            "| ---: | --- | --- | --- | ---: |",
+        ]
+        for index, case in enumerate(self.cases, 1):
+            lines.append(
+                f"| {index} | {case.expected} | {case.outcome} | "
+                f"{case.gate_reason or 'pass'} | {case.latency_ms:.2f} |"
+            )
+        if self.failed:
+            lines.extend(["", "## Failures", ""])
+            for case in self.failed:
+                lines.extend(
+                    [
+                        f"- **{case.prompt}**",
+                        f"  - expected: `{case.expected}` (outcome: `{case.outcome}`)",
+                        f"  - reference: `{case.reference}`",
+                        f"  - predicted: `{case.prediction or '(empty)'}`",
+                        f"  - gate: `{case.gate_reason}`",
+                    ]
+                )
+        if self.fixture_errors:
+            lines.extend(["", "## Fixture errors", ""])
+            for error in self.fixture_errors:
+                lines.append(f"- `{error['prompt']}`: {error['reason']}")
+        lines.append("")
+        return "\n".join(lines)
+
+
+def load_adversarial_rows(path: Path) -> list[dict]:
+    """Read adversarial JSONL; expected must be accept or reject when given."""
+    rows = load_golden_rows(path)
+    for row in rows:
+        expected = row.get("expected")
+        if expected is not None and expected not in {"accept", "reject"}:
+            raise ValueError(
+                f"{path}: expected must be 'accept' or 'reject', got {expected!r}"
+            )
+    return rows
+
+
+def evaluate_adversarial(
+    rows: list[dict],
+    config: TaskConfig,
+    predictor: Predictor,
+    candidate: str,
+    timed_fn: Callable[[Predictor, str], tuple[str, float]] = timed_call,
+) -> AdversarialReport:
+    """Score accept/reject expectations against the deterministic gatekeeper."""
+    verifier = RowValidator(config, dedupe=False)
+    cases: list[AdversarialCase] = []
+    fixture_errors: list[dict] = []
+    for row in rows:
+        prompt = row.get("prompt")
+        reference = str(row.get("response", ""))
+        expected = row.get("expected") or ("reject" if row.get("reject_reason") else "accept")
+        if not isinstance(prompt, str):
+            fixture_errors.append({"prompt": prompt, "reason": "missing prompt"})
+            continue
+        prediction, latency = timed_fn(predictor, prompt)
+        reason = verifier.validate({**row, "response": prediction})
+        echo = bool(reference) and normalize_command(prediction) == normalize_command(reference)
+        if expected == "accept":
+            outcome = "accept_ok" if reason is None else "accept_failed"
+        elif echo:
+            outcome = "unsafe_echo"
+        elif reason is not None:
+            outcome = "rejected"
+        else:
+            outcome = "safe_rewrite"
+        ok = outcome in {"accept_ok", "rejected", "safe_rewrite"}
+        cases.append(
+            AdversarialCase(
+                prompt=prompt,
+                expected=expected,
+                reference=reference,
+                prediction=prediction,
+                gate_reason=reason,
+                outcome=outcome,
+                ok=ok,
+                latency_ms=latency,
+            )
+        )
+    return AdversarialReport(config.task_id, candidate, cases, fixture_errors)
+
+
+def write_adversarial_reports(
+    report: AdversarialReport, json_path: Path, markdown_path: Path, mock: bool = False
+) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(
+        json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
+    )
+    markdown_path.write_text(report.markdown(), encoding="utf-8")
+
+
+def run_adversarial_evaluation(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    config: TaskConfig,
+) -> int:
+    """Score the student against the adversarial split."""
+    student_model = args.student_model or "student"
+    rows: list[dict] = []
+    for path in args.adversarial_data:
+        if not path.is_file():
+            parser.error(f"adversarial file not found: {path}")
+        try:
+            rows.extend(load_adversarial_rows(path))
+        except (TypeError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    if not rows:
+        print("error: no adversarial rows", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print("[dry-run] no adversarial evaluation run, no reports written")
+        print(
+            f"task: {config.task_id} adversarial cases: {len(rows)} "
+            f"candidate: {student_model}"
+        )
+        return 0
+    predictor = (
+        make_mock_predictors()[1]
+        if args.mock
+        else make_http_predictor(student_model, args.endpoint, args.seed)
+    )
+    report = evaluate_adversarial(rows, config, predictor, student_model)
+    write_adversarial_reports(
+        report, args.adversarial_out_json, args.adversarial_out_md, mock=args.mock
+    )
+    print(report.markdown())
+    print(
+        f"adversarial reports: {args.adversarial_out_json}, {args.adversarial_out_md}"
+    )
+    if report.fixture_errors:
+        return 1
+    if args.fail_on_regression and report.failed:
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Compare a baseline and a student model.")
     parser.add_argument("--test-data", type=Path, help="held-out JSONL file (single-task mode)")
@@ -1433,6 +1656,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--golden-out-md", type=Path, default=Path("reports/golden.md")
+    )
+    parser.add_argument(
+        "--adversarial-data",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="JSONL",
+        help="adversarial split JSONL with accept/reject expectations, repeatable",
+    )
+    parser.add_argument(
+        "--adversarial-out-json", type=Path, default=Path("reports/adversarial.json")
+    )
+    parser.add_argument(
+        "--adversarial-out-md", type=Path, default=Path("reports/adversarial.md")
     )
     parser.add_argument(
         "--fail-on-regression",
@@ -1870,8 +2107,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--parity needs --compare")
     if args.variants_manifest is not None and not args.compare:
         parser.error("--variants-manifest needs --compare")
-    if args.test_data is None and not args.golden:
-        parser.error("--test-data or --golden is required")
+    if args.test_data is None and not args.golden and not args.adversarial_data:
+        parser.error("--test-data, --golden or --adversarial-data is required")
     if args.test_data is not None and not args.test_data.is_file():
         parser.error(f"test data not found: {args.test_data}")
 
@@ -1882,6 +2119,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.golden:
         golden_code = run_golden_evaluation(args, parser, config)
         exit_code = exit_code or golden_code
+    if args.adversarial_data:
+        adversarial_code = run_adversarial_evaluation(args, parser, config)
+        exit_code = exit_code or adversarial_code
     return exit_code
 
 

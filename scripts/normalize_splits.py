@@ -40,10 +40,16 @@ def read_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+def canonical_text(text: str) -> str:
+    """Canonical line endings (\n) with trailing whitespace removed."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(line.rstrip() for line in text.split("\n")).strip()
+
+
 def normalize_row(row: dict) -> dict | None:
     """Canonical prompt, think-free response; None when either is empty."""
-    prompt = normalize_prompt(str(row.get("prompt", "")))
-    response = strip_think_tags(str(row.get("response", "")))
+    prompt = normalize_prompt(canonical_text(str(row.get("prompt", ""))))
+    response = strip_think_tags(canonical_text(str(row.get("response", ""))))
     if not prompt or not response:
         return None
     return {**row, "prompt": prompt, "response": response}

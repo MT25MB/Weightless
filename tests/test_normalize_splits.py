@@ -98,3 +98,13 @@ def test_dry_run_writes_nothing_and_never_fails(tmp_path, capsys):
     assert code == 0
     assert not out.exists()
     assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_line_endings_and_trailing_whitespace_are_canonicalized():
+    row = {"task_id": "cli_helper_v1", "prompt": "List  Files\r\n", "response": "ls   \r\n"}
+
+    normalized = ns.normalize_row(row)
+
+    assert normalized["prompt"] == "list files"
+    assert normalized["response"] == "ls"
+    assert "\r" not in normalized["response"]
