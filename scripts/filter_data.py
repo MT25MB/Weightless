@@ -262,7 +262,7 @@ class RegexPatternChecker:
             return "catastrophic_backtracking"
         try:
             pattern = re.compile(response)
-        except re.error:
+        except (re.error, OverflowError):
             return "invalid_regex"
         return check_regex_cases(
             pattern, [(case.input, case.match) for case in self.rules.test_cases]

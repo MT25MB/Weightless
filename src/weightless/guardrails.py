@@ -160,7 +160,7 @@ def check_regex(
         return "catastrophic_backtracking"
     try:
         pattern = re.compile(answer)
-    except re.error:
+    except (re.error, OverflowError):
         return "invalid_regex"
     for sample in positive:
         if not pattern.search(sample):

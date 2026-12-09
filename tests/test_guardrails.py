@@ -73,3 +73,7 @@ def test_control_characters_are_rejected():
 def test_multiline_regex_is_rejected():
     assert check_regex("^a$" + chr(10) + "^b$") == "multi_line"
     assert check_regex("^a$") is None
+
+
+def test_huge_repetition_number_is_invalid_not_a_crash():
+    assert check_regex("a{999999999999999999999}") == "invalid_regex"
