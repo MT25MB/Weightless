@@ -1,0 +1,99 @@
+"""Console entrypoint: weightless --task ... --quant ... --prompt ..."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from weightless.guardrails import TASKS, GuardrailError
+from weightless.router import QUANTS, WeightlessRouter
+
+MOCK_RESPONSES = {
+    "cli_helper": "find . -type f",
+    "json_formatter": (
+        '{"event": "mock", "user": "mock", "ip": "127.0.0.1", '
+        '"timestamp": "1970-01-01T00:00:00Z"}'
+    ),
+    "regex_builder": r"^[a-z]+$",
+}
+
+
+def mock_generator(task: str, quant: str, prompt: str) -> str:
+    """Offline deterministic stand-in for a served model."""
+    return MOCK_RESPONSES[task]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="weightless",
+        description="Run the distilled Weightless student with deterministic guardrails.",
+    )
+    parser.add_argument("--task", required=True, choices=TASKS)
+    parser.add_argument("--quant", default="Q4_K_M", choices=QUANTS)
+    parser.add_argument("--prompt", required=True)
+    parser.add_argument("--model", help="served Ollama model name")
+    parser.add_argument("--schema", help='JSON schema as {"key": "type"}')
+    parser.add_argument(
+        "--schema-file",
+        type=Path,
+        help="read the schema JSON from a file (PowerShell 5.1-safe)",
+    )
+    parser.add_argument(
+        "--positive", action="append", default=[], help="string the regex must match"
+    )
+    parser.add_argument(
+        "--negative", action="append", default=[], help="string the regex must not match"
+    )
+    parser.add_argument("--max-attempts", type=int, default=2)
+    parser.add_argument(
+        "--mock", action="store_true", help="offline deterministic generator"
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.max_attempts < 1:
+        parser.error("--max-attempts must be >= 1")
+    schema = None
+    if args.schema and args.schema_file is not None:
+        parser.error("use --schema or --schema-file, not both")
+    if args.schema_file is not None:
+        try:
+            schema = json.loads(args.schema_file.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            parser.error(f"--schema-file is not readable JSON: {exc}")
+        if not isinstance(schema, dict):
+            parser.error("--schema must be a JSON object of key -> type")
+    elif args.schema:
+        try:
+            schema = json.loads(args.schema)
+        except ValueError as exc:
+            parser.error(f"--schema is not valid JSON: {exc}")
+        if not isinstance(schema, dict):
+            parser.error("--schema must be a JSON object of key -> type")
+    router = WeightlessRouter(generator=mock_generator if args.mock else None)
+    if args.model:
+        router.served_model = args.model
+    try:
+        answer = router.generate(
+            args.task,
+            args.prompt,
+            args.quant,
+            schema=schema,
+            positive=args.positive,
+            negative=args.negative,
+            max_attempts=args.max_attempts,
+        )
+    except (GuardrailError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(answer)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

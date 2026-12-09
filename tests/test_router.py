@@ -1,0 +1,149 @@
+"""Offline tests for the router, guardrails and CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from weightless import cli as wc
+from weightless.guardrails import (
+    GuardrailError,
+    check_cli,
+    check_json,
+    check_regex,
+    strip_reasoning,
+)
+from weightless.router import WeightlessRouter
+
+THINK_OPEN = chr(60) + "think" + chr(62)
+THINK_CLOSE = chr(60) + "/think" + chr(62)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    for quant in ("q8_0", "q4_k_m"):
+        directory = tmp_path / "artifacts" / "student-multi-v6" / quant
+        directory.mkdir(parents=True)
+        (directory / f"student-multi-v6.{quant}.gguf").write_bytes(b"gguf")
+        (directory / "student-multi-v6.f16.gguf").write_bytes(b"gguf")
+    return tmp_path
+
+
+def test_model_path_routes_by_quant(home):
+    router = WeightlessRouter(home=home)
+
+    assert router.model_path("cli_helper", "Q8_0").name == "student-multi-v6.q8_0.gguf"
+    assert (
+        router.model_path("json_formatter", "Q4_K_M").name
+        == "student-multi-v6.q4_k_m.gguf"
+    )
+
+
+def test_model_path_rejects_unknown_task(home):
+    with pytest.raises(ValueError, match="unknown task"):
+        WeightlessRouter(home=home).model_path("nope", "Q8_0")
+
+
+def test_model_path_rejects_unknown_quant(home):
+    with pytest.raises(ValueError, match="unknown quant"):
+        WeightlessRouter(home=home).model_path("cli_helper", "Q2_K")
+
+
+def test_model_path_missing_artifact(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        WeightlessRouter(home=tmp_path).model_path("cli_helper", "Q8_0")
+
+
+def test_strip_reasoning_removes_blocks_and_fences():
+    assert (
+        strip_reasoning(THINK_OPEN + "plan" + THINK_CLOSE + "```bash\nfind . -type f\n```")
+        == "find . -type f"
+    )
+    assert strip_reasoning('```\n{"a": 1}\n```') == '{"a": 1}'
+    assert strip_reasoning(THINK_OPEN + "unclosed") == ""
+    assert strip_reasoning("`df -h`") == "df -h"
+
+
+def test_cli_guardrail_accepts_safe_and_rejects_unsafe():
+    assert check_cli("mkdir -p build") is None
+    assert check_cli("find . -type f") is None
+    assert check_cli("rm -rf /") == "blocked_substring:rm -rf /"
+    assert check_cli("find . -type f; rm x") == "shell_chaining:;"
+    assert check_cli("sudo find .") == "disallowed_first_token"
+    assert check_cli("") == "empty_response"
+
+
+def test_json_guardrail_checks_schema():
+    schema = {"event": "str", "ip": "str"}
+
+    assert check_json('{"event": "login", "ip": "10.0.0.5"}', schema) is None
+    assert check_json('{"event": "login"}', schema) == "missing_key:ip"
+    assert check_json('{"event": 1, "ip": "10.0.0.5"}', schema) == "wrong_type:event"
+    assert check_json("not json", schema) == "invalid_json"
+    assert check_json("[1, 2]", schema) == "json_not_object"
+
+
+def test_regex_guardrail_blocks_bombs_and_checks_samples():
+    assert check_regex(r"^[a-z]+$", positive=["abc"], negative=["123"]) is None
+    assert check_regex("(.*)+") == "blocked_pattern:(.*)+"
+    assert check_regex("[unclosed") == "invalid_regex"
+    assert check_regex(r"^[a-z]+$", positive=["123"]) == "positive_sample_failed:123"
+    assert check_regex(r"^[a-z]+$", negative=["abc"]) == "negative_sample_matched:abc"
+
+
+def test_generate_retries_until_valid():
+    answers = iter(["rm -rf /", "find . -type f"])
+    router = WeightlessRouter(home=Path("."), generator=lambda *args: next(answers))
+
+    assert router.generate("cli_helper", "list files") == "find . -type f"
+
+
+def test_generate_raises_after_exhausted_attempts():
+    router = WeightlessRouter(home=Path("."), generator=lambda *args: "rm -rf /")
+
+    with pytest.raises(GuardrailError, match="2 attempt"):
+        router.generate("cli_helper", "wipe", max_attempts=2)
+
+
+def test_cli_mock_invocation(capsys):
+    assert (
+        wc.main(
+            ["--task", "json_formatter", "--quant", "Q8_0", "--prompt", "note", "--mock"]
+        )
+        == 0
+    )
+
+    assert json.loads(capsys.readouterr().out)["event"] == "mock"
+
+
+def test_cli_guardrail_failure_returns_one(capsys, monkeypatch):
+    monkeypatch.setattr(wc, "mock_generator", lambda task, quant, prompt: "rm -rf /")
+
+    assert wc.main(["--task", "cli_helper", "--prompt", "wipe", "--mock"]) == 1
+
+    assert "blocked_substring" in capsys.readouterr().err
+
+
+def test_cli_reads_schema_from_file(tmp_path, capsys):
+    schema = tmp_path / "schema.json"
+    # PowerShell 5.1 writes a BOM with -Encoding utf8.
+    schema.write_text(json.dumps({"event": "str"}), encoding="utf-8-sig")
+
+    assert (
+        wc.main(
+            ["--task", "json_formatter", "--prompt", "x",
+             "--schema-file", str(schema), "--mock"]
+        )
+        == 0
+    )
+
+    assert json.loads(capsys.readouterr().out)["event"] == "mock"
+
+
+def test_cli_rejects_bad_schema():
+    with pytest.raises(SystemExit):
+        wc.main(
+            ["--task", "json_formatter", "--prompt", "x", "--schema", "not-json", "--mock"]
+        )

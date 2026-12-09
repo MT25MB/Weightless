@@ -130,6 +130,28 @@ Generation can run all three task configs in one seeded batch, with a separate r
 python scripts/generate_data.py --all-tasks --out data/raw --count 200
 ```
 
+## Python SDK and CLI
+
+The package exposes the guarded router and a `weightless` command (`python -m weightless` works without installing the script). `--mock` is fully offline; live runs use a local Ollama endpoint.
+
+```powershell
+python -m weightless --task cli_helper --quant Q4_K_M --prompt "list log files" --mock
+# PowerShell 5.1 strips inner double quotes from native arguments, so pass the
+# schema as a file there (--schema works in shells that preserve quoting):
+'{"event": "str", "ip": "str"}' | Set-Content schema.json
+python -m weightless --task json_formatter --quant Q8_0 --prompt "event=login user=a ip=10.0.0.5" `
+  --schema-file schema.json --mock
+```
+
+```python
+from weightless.router import WeightlessRouter
+
+router = WeightlessRouter()   # WEIGHTLESS_HOME defaults to D:\Weightless\v0.1.0
+answer = router.generate("cli_helper", "list log files", "Q4_K_M")
+```
+
+Every answer is stripped of think blocks and fences, then checked: one allow-listed CLI command with no shell chaining, strict JSON (optionally against a key/type schema), or a regex that compiles and matches the given samples. Invalid answers are retried up to `max_attempts`, then `GuardrailError` is raised.
+
 ## Hardware tiers
 
 The tiers describe where Weightless is meant to run. They are envelopes, and one small experimental artifact has been measured against them so far; the site shows that run and its limits. The latest measured artifact (the multi-task student at `Q4_K_M`) reports p95 776.6 ms, 58.6 tokens per second and 206 MiB peak RSS on the development workstation. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.

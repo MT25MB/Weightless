@@ -18,6 +18,9 @@ dev = [
     "pytest>=8.0",
 ]
 
+[project.scripts]
+weightless = "weightless.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
