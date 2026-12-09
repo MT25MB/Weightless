@@ -364,6 +364,12 @@ def test_regex_builder_rejects_invalid_syntax(regex_validator):
     assert regex_validator.validate(make_regex_row("[unclosed")) == "invalid_regex"
 
 
+def test_regex_builder_rejects_code_shaped_output(regex_validator):
+    row = make_regex_row('regex_replace(text, "(?i)[^@]+@[^@.]+", ".*")')
+
+    assert regex_validator.validate(row) == "looks_like_code"
+
+
 def test_regex_builder_rejects_failed_task_assertions(regex_validator):
     # The task requires the pattern not to match the empty string.
     assert regex_validator.validate(make_regex_row(".*")) == "test_case_failed:"

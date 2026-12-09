@@ -229,6 +229,9 @@ def check_regex_cases(
     return None
 
 
+CODE_SHAPE_RE = re.compile(r"^[A-Za-z_]\w*\([^)]*[\"']")
+
+
 class RegexPatternChecker:
     """One-line regex that compiles and satisfies the task's example cases."""
 
@@ -241,6 +244,10 @@ class RegexPatternChecker:
         )
         if reason is not None:
             return reason
+        # A call such as regex_replace(text, "pattern", ".*") compiles as a
+        # regex but is code, not a pattern.
+        if CODE_SHAPE_RE.match(response) and "," in response:
+            return "looks_like_code"
         try:
             pattern = re.compile(response)
         except re.error:
