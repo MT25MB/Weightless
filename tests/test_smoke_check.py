@@ -8,7 +8,7 @@ from scripts import smoke_check as sc
 def test_smoke_checks_all_pass():
     checks = sc.run_smoke()
 
-    assert len(checks) == 8
+    assert len(checks) == 10
     assert all(check["ok"] for check in checks), [
         check for check in checks if not check["ok"]
     ]
@@ -33,7 +33,7 @@ def test_main_reports_and_exits_zero(capsys):
     assert sc.main([]) == 0
 
     printed = capsys.readouterr().out
-    assert "8 passed, 0 failed" in printed
+    assert "10 passed, 0 failed" in printed
     assert "PASS  cli_helper: good output accepted" in printed
 
 

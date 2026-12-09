@@ -23,8 +23,8 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
         sys.path.insert(0, _path)
 
 from scripts.filter_data import RowValidator
-from scripts.generate_data import strip_think_tags
-from weightless.task_schema import load_task_config
+from scripts.generate_data import build_request, strip_think_tags
+from weightless.task_schema import load_task_config, load_teacher_config
 
 TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 TASKS = ("cli_helper", "json_formatter", "regex_builder")
@@ -77,6 +77,36 @@ def run_smoke() -> list[dict]:
     checks.append(check("closed think block stripped", stripped == "df -h", stripped))
     stripped = strip_think_tags("answer " + open_tag + "unclosed")
     checks.append(check("unclosed think block stripped", stripped == "answer", stripped))
+
+    teacher = load_teacher_config()
+    _, payload = build_request(
+        teacher.endpoint,
+        teacher.model,
+        "smoke",
+        teacher.seed,
+        num_ctx=teacher.num_ctx,
+        temperature=teacher.temperature,
+        top_p=teacher.top_p,
+        top_k=teacher.top_k,
+        presence_penalty=teacher.presence_penalty,
+        max_tokens=teacher.max_tokens,
+        enable_thinking=teacher.enable_thinking,
+    )
+    options = payload["options"]
+    checks.append(
+        check(
+            "teacher request uses num_ctx 2048",
+            options["num_ctx"] == 2048,
+            str(options["num_ctx"]),
+        )
+    )
+    checks.append(
+        check(
+            "teacher request disables thinking",
+            payload.get("think") is False,
+            str(payload.get("think")),
+        )
+    )
     return checks
 
 
