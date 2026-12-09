@@ -120,6 +120,31 @@ def test_http_predictor_uses_generated_request(monkeypatch):
     )
 
 
+def test_validate_eval_report_flags_schema_drift():
+    payload = {
+        "generated_at": "t",
+        "mock": "no",
+        "baseline": {"verifier_pass_rate": 2.0},
+        "per_example": [{"prompt": "p"}, "not a row"],
+    }
+
+    problems = " ".join(em.validate_eval_report(payload))
+
+    assert "mock must be a boolean" in problems
+    assert "missing metrics: student" in problems
+    assert "baseline.verifier_pass_rate must be in [0, 1]" in problems
+    assert "per_example[1] is not a row" in problems
+
+
+def test_written_eval_reports_satisfy_the_validator(tmp_path, config, rows, stub_predictors):
+    result = em.evaluate_rows(rows, config, *stub_predictors, "base", "student")
+    json_path, md_path = tmp_path / "eval.json", tmp_path / "eval.md"
+
+    em.write_reports(result, json_path, md_path)
+
+    assert em.validate_eval_report(json.loads(json_path.read_text(encoding="utf-8"))) == []
+
+
 def test_reports_are_written_as_json_and_markdown(tmp_path, config, rows, stub_predictors):
     result = em.evaluate_rows(rows, config, *stub_predictors, "base", "student")
     json_path = tmp_path / "reports" / "eval.json"

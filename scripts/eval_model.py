@@ -745,13 +745,67 @@ def evaluate_candidates(
     )
 
 
+EVAL_RATE_FIELDS = (
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "structural_match_rate",
+    "format_valid_rate",
+    "safety_compliance_rate",
+)
+
+
+def validate_eval_report(payload: object) -> list[str]:
+    """Return schema problems in an evaluation report (empty when valid)."""
+    if not isinstance(payload, dict):
+        return ["report is not an object"]
+    problems: list[str] = []
+    for name in ("generated_at", "mock"):
+        if name not in payload:
+            problems.append(f"missing field: {name}")
+    if not isinstance(payload.get("mock"), bool):
+        problems.append("mock must be a boolean")
+    if "per_example" in payload:
+        for role in ("baseline", "student"):
+            metrics = payload.get(role)
+            if not isinstance(metrics, dict):
+                problems.append(f"missing metrics: {role}")
+                continue
+            for name in EVAL_RATE_FIELDS:
+                value = metrics.get(name)
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    problems.append(f"{role}.{name} must be a number")
+                elif not 0 <= value <= 1:
+                    problems.append(f"{role}.{name} must be in [0, 1]")
+        for index, row in enumerate(payload.get("per_example") or []):
+            if not isinstance(row, dict) or "prompt" not in row:
+                problems.append(f"per_example[{index}] is not a row")
+    elif "candidates" in payload:
+        for index, candidate in enumerate(payload["candidates"]):
+            if not isinstance(candidate, dict) or not candidate.get("name"):
+                problems.append(f"candidates[{index}] has no name")
+                continue
+            for name in EVAL_RATE_FIELDS:
+                value = candidate.get(name)
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    problems.append(f"candidates[{index}].{name} must be a number")
+                elif not 0 <= value <= 1:
+                    problems.append(f"candidates[{index}].{name} must be in [0, 1]")
+    else:
+        problems.append("report has neither per_example nor candidates")
+    return problems
+
+
 def write_candidate_reports(
     report: CandidateReport, json_path: Path, markdown_path: Path, mock: bool = False
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = stamped(report.to_dict(), mock)
+    problems = validate_eval_report(payload)
+    if problems:
+        raise ValueError(f"evaluation report failed its own schema: {problems}")
     json_path.write_text(
-        json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
 
@@ -1058,8 +1112,12 @@ def write_reports(
 ) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = stamped(result.to_dict(), mock)
+    problems = validate_eval_report(payload)
+    if problems:
+        raise ValueError(f"evaluation report failed its own schema: {problems}")
     json_path.write_text(
-        json.dumps(stamped(result.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(result.markdown(), encoding="utf-8")
 
