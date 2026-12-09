@@ -16,8 +16,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
+import urllib.request
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -132,6 +134,24 @@ def detect_runtime_backend() -> str:
         return "llama_cpp"
     except ImportError:
         return "none"
+
+
+def ollama_model_size(model: str, endpoint: str) -> int | None:
+    """Bytes of a served Ollama model, read from its tags listing."""
+    base = endpoint.rstrip("/").split("/v1", 1)[0].rstrip("/")
+    base = base.removesuffix("/api")
+    try:
+        with urllib.request.urlopen(f"{base}/api/tags", timeout=5) as response:
+            payload = json.loads(response.read().decode("utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    for item in payload.get("models") or []:
+        name = str(item.get("name") or "")
+        if name == model or name.split(":")[0] == model:
+            size = item.get("size")
+            if isinstance(size, int):
+                return size
+    return None
 
 
 def detect_system_info(
@@ -785,6 +805,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="local inference endpoint")
     parser.add_argument("--baseline-model", help="optional baseline for tokens/sec drop gate")
     parser.add_argument(
+        "--baseline",
+        action="append",
+        default=[],
+        metavar="NAME=MODEL",
+        help="served baseline to benchmark on the same rows, repeatable",
+    )
+    parser.add_argument(
+        "--target-group",
+        help="only benchmark tiers whose name starts with this prefix",
+    )
+    parser.add_argument(
+        "--num-ctx",
+        type=int,
+        default=2048,
+        help="context window for served baselines (default: 2048)",
+    )
+    parser.add_argument(
         "--report-dir",
         type=Path,
         default=em.DEFAULT_REPORT_DIR,
@@ -811,6 +848,15 @@ def main(argv: list[str] | None = None) -> int:
 
     task_config = load_task_config(args.task_config)
     targets = load_targets_config(args.targets_config)
+    tiers = targets.tiers
+    if args.target_group:
+        tiers = {
+            name: tier
+            for name, tier in tiers.items()
+            if name.startswith(args.target_group)
+        }
+        if not tiers:
+            parser.error(f"no tiers match --target-group {args.target_group!r}")
     rows = load_test_rows(args.test_data, task_config)
     if not rows:
         print("error: no valid test rows", file=sys.stderr)
@@ -838,7 +884,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"artifact: {name} role={em.infer_candidate_role(name)} -> {path}"
                 )
-            print(f"tiers: {', '.join(targets.tiers)}")
+            print(f"tiers: {', '.join(tiers)}")
             return 0
         for name, path in artifacts:
             if not path.exists():
@@ -850,13 +896,13 @@ def main(argv: list[str] | None = None) -> int:
                 str(path), args.endpoint
             )
         comparisons = compare_artifacts(
-            artifacts, targets.tiers, task_config, rows, predictor_factory
+            artifacts, tiers, task_config, rows, predictor_factory
         )
         system = detect_system_info()
         json_path, md_path = em.resolve_report_paths(args, "artifact-comparison")
         write_comparison_reports(
             comparisons,
-            len(targets.tiers),
+            len(tiers),
             len(rows),
             json_path,
             md_path,
@@ -865,7 +911,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(
             render_comparison_markdown(
-                comparisons, len(targets.tiers), len(rows), system
+                comparisons, len(tiers), len(rows), system
             )
         )
         print(f"reports: {json_path}, {md_path}")
@@ -875,15 +921,74 @@ def main(argv: list[str] | None = None) -> int:
             else 1
         )
 
+    if args.baseline:
+        specs: list[tuple[str, str]] = []
+        for spec in args.baseline:
+            name, separator, model = spec.partition("=")
+            if not separator:
+                name = model = spec
+            if not name.strip() or not model.strip():
+                parser.error(f"invalid baseline spec (expected NAME=MODEL): {spec!r}")
+            specs.append((name.strip(), model.strip()))
+        if args.dry_run:
+            print("[dry-run] no benchmark run, no reports written")
+            for name, model in specs:
+                print(f"baseline: {name} -> {model}")
+            print(f"tiers: {', '.join(tiers)}")
+            return 0
+        system = detect_system_info()
+        for name, model in specs:
+            predict = (
+                em.make_mock_predictors()[1]
+                if args.mock
+                else em.make_http_predictor(
+                    model, args.endpoint, num_ctx=args.num_ctx
+                )
+            )
+            artifact_bytes = (
+                0
+                if args.mock
+                else (ollama_model_size(model, args.endpoint) or 0)
+            )
+            cold_ms, predictions, latencies = measure_cold_and_warm(
+                predict, [row["prompt"] for row in rows], time.perf_counter
+            )
+            peak_rss = current_peak_rss_bytes()
+            results = [
+                benchmark_tier(
+                    tier_name,
+                    tier,
+                    task_config,
+                    rows,
+                    predict,
+                    artifact_bytes,
+                    peak_rss,
+                    measurements=(predictions, latencies),
+                    cold_latency_ms=cold_ms,
+                )
+                for tier_name, tier in tiers.items()
+            ]
+            slug = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-") or "baseline"
+            json_path, md_path = em.timestamped_report_paths(
+                args.report_dir, f"benchmark-{slug}"
+            )
+            write_reports(
+                results, Path(model), json_path, md_path, system=system, mock=args.mock
+            )
+            print(f"baseline {name}: {json_path}, {md_path}")
+        return 0
+
     if args.model_path is None:
-        parser.error("--model-path is required unless --artifact is given")
+        parser.error(
+            "--model-path is required unless --artifact or --baseline is given"
+        )
 
     json_path, md_path = em.resolve_report_paths(args, "benchmark")
 
     if args.dry_run:
         print("[dry-run] no benchmark run, no reports written")
         print(f"model: {args.model_path}")
-        print(f"tiers: {', '.join(targets.tiers)}")
+        print(f"tiers: {', '.join(tiers)}")
         return 0
 
     if args.mock:
@@ -918,7 +1023,7 @@ def main(argv: list[str] | None = None) -> int:
             measurements=(predictions, latencies),
             cold_latency_ms=cold_ms,
         )
-        for name, tier in targets.tiers.items()
+        for name, tier in tiers.items()
     ]
     write_reports(
         results, args.model_path, json_path, md_path, system=system, mock=args.mock

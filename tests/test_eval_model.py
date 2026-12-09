@@ -145,6 +145,20 @@ def test_written_eval_reports_satisfy_the_validator(tmp_path, config, rows, stub
     assert em.validate_eval_report(json.loads(json_path.read_text(encoding="utf-8"))) == []
 
 
+def test_http_predictor_passes_num_ctx(monkeypatch):
+    captured = {}
+
+    def fake_request(url, payload, timeout=None):
+        captured.update(payload)
+        return {"response": "df -h"}
+
+    monkeypatch.setattr(gd, "request_completion", fake_request)
+    predictor = em.make_http_predictor("m", "http://localhost:11434", num_ctx=2048)
+
+    assert predictor("disk") == "df -h"
+    assert captured["options"]["num_ctx"] == 2048
+
+
 def test_reports_are_written_as_json_and_markdown(tmp_path, config, rows, stub_predictors):
     result = em.evaluate_rows(rows, config, *stub_predictors, "base", "student")
     json_path = tmp_path / "reports" / "eval.json"

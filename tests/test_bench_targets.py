@@ -151,6 +151,112 @@ def test_reports_for_both_quant_targets_pass_the_schema(tmp_path, targets, rows,
         assert name in payload["model_path"]
 
 
+def write_test_rows(tmp_path, rows):
+    path = tmp_path / "test.jsonl"
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+    return path
+
+
+def test_baseline_mode_writes_one_report_per_model(tmp_path, rows):
+    data = write_test_rows(tmp_path, rows)
+
+    code = bt.main(
+        [
+            "--test-data", str(data), "--mock",
+            "--baseline", "base=qwen-base",
+            "--baseline", "teacher=qwen-teacher",
+            "--report-dir", str(tmp_path),
+        ]
+    )
+
+    assert code == 0
+    reports = sorted(tmp_path.glob("benchmark-*.json"))
+    assert len(reports) == 2
+    payloads = [json.loads(path.read_text(encoding="utf-8")) for path in reports]
+    assert {payload["model_path"] for payload in payloads} == {
+        "qwen-base",
+        "qwen-teacher",
+    }
+    assert {payload["mock"] for payload in payloads} == {True}
+    assert all(bt.validate_report(payload) == [] for payload in payloads)
+
+
+def test_baseline_dry_run_writes_nothing(tmp_path, rows, capsys):
+    data = write_test_rows(tmp_path, rows)
+
+    code = bt.main(
+        ["--test-data", str(data), "--mock", "--baseline", "base=qwen-base",
+         "--dry-run", "--report-dir", str(tmp_path)]
+    )
+
+    assert code == 0
+    assert "base -> qwen-base" in capsys.readouterr().out
+    assert not list(tmp_path.glob("benchmark-*"))
+
+
+def test_target_group_limits_tiers(tmp_path, rows):
+    data = write_test_rows(tmp_path, rows)
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x")
+
+    code = bt.main(
+        ["--test-data", str(data), "--model-path", str(artifact), "--mock",
+         "--target-group", "tier0", "--report-dir", str(tmp_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(
+        min(tmp_path.glob("benchmark-*.json")).read_text(encoding="utf-8")
+    )
+    assert {tier["tier"] for tier in payload["tiers"]} == {
+        "tier0_local_rig",
+        "tier0_ryzen5900x_32gb_8gbvram",
+    }
+
+
+def test_unknown_target_group_is_rejected(tmp_path, rows):
+    data = write_test_rows(tmp_path, rows)
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x")
+
+    with pytest.raises(SystemExit):
+        bt.main(
+            ["--test-data", str(data), "--model-path", str(artifact), "--mock",
+             "--target-group", "nope"]
+        )
+
+
+def test_ollama_model_size_matches_tags(monkeypatch):
+    payload = {
+        "models": [
+            {"name": "qwen2.5:7b", "size": 123},
+            {"name": "qwen3.8:27b", "size": 456},
+        ]
+    }
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode()
+
+    monkeypatch.setattr(
+        bt.urllib.request, "urlopen", lambda url, timeout: FakeResponse()
+    )
+
+    assert bt.ollama_model_size("qwen2.5:7b", "http://localhost:11434") == 123
+    assert bt.ollama_model_size("qwen3.8", "http://localhost:11434") == 456
+    assert bt.ollama_model_size("missing:1b", "http://localhost:11434") is None
+
+
 def test_artifact_size_and_human_size(tmp_path):
     (tmp_path / "a.bin").write_bytes(b"x" * 1024)
     (tmp_path / "b.bin").write_bytes(b"y" * 1024)

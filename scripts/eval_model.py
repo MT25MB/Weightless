@@ -116,12 +116,14 @@ def structural_match(prediction: str, reference: str) -> bool:
     return True
 
 
-def make_http_predictor(model: str, endpoint: str, seed: int = DEFAULT_SEED) -> Predictor:
+def make_http_predictor(
+    model: str, endpoint: str, seed: int = DEFAULT_SEED, num_ctx: int | None = None
+) -> Predictor:
     """Predict with an OpenAI-compatible or Ollama local endpoint."""
 
     def predict(prompt: str) -> str:
         url, payload = gd.build_request(
-            endpoint, model, format_student_prompt(prompt), seed
+            endpoint, model, format_student_prompt(prompt), seed, num_ctx=num_ctx
         )
         return gd.clean_response(gd.extract_response(gd.request_completion(url, payload)))
 
