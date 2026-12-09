@@ -190,6 +190,18 @@ def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
                             f"{name}: sample entry has {field_name}",
                         )
                     )
+        elif not measured:
+            # A placeholder must stay empty whatever the payload's status is.
+            for field_name in MEASUREMENT_FIELDS:
+                if entry.get(field_name) is not None:
+                    findings.append(
+                        Finding(
+                            "labels",
+                            "error",
+                            str(path),
+                            f"{name}: unmeasured entry has {field_name}",
+                        )
+                    )
         if status in {"smoke", "mock"} and measured:
             findings.append(
                 Finding("labels", "error", str(path), f"{name}: {status} entry marked measured")

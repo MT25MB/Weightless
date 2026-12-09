@@ -405,6 +405,69 @@ def render_markdown(
     return "\n".join(lines)
 
 
+REQUIRED_TIER_FIELDS = (
+    "tier",
+    "artifact_bytes",
+    "artifact_human",
+    "peak_rss_bytes",
+    "peak_rss_human",
+    "test_rows",
+    "p95_latency_ms",
+    "tokens_per_second",
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "format_valid_rate",
+    "safety_compliance_rate",
+    "gates",
+    "passed",
+    "budgets",
+)
+RATE_FIELDS = (
+    "verifier_pass_rate",
+    "exact_match_rate",
+    "format_valid_rate",
+    "safety_compliance_rate",
+)
+
+
+def validate_report(payload: object) -> list[str]:
+    """Return schema problems in a benchmark report (empty when valid)."""
+    if not isinstance(payload, dict):
+        return ["report is not an object"]
+    problems: list[str] = []
+    for name in ("generated_at", "mock", "model_path", "all_tiers_pass", "tiers"):
+        if name not in payload:
+            problems.append(f"missing field: {name}")
+    if not isinstance(payload.get("mock"), bool):
+        problems.append("mock must be a boolean")
+    tiers = payload.get("tiers")
+    if not isinstance(tiers, list):
+        return [*problems, "tiers must be a list"]
+    for index, tier in enumerate(tiers):
+        if not isinstance(tier, dict):
+            problems.append(f"tier[{index}] is not an object")
+            continue
+        for name in REQUIRED_TIER_FIELDS:
+            if name not in tier:
+                problems.append(f"tier[{index}] missing field: {name}")
+        gates = tier.get("gates")
+        if not isinstance(gates, dict) or not gates:
+            problems.append(f"tier[{index}] gates must be a non-empty object")
+        elif tier.get("passed") != all(bool(value) for value in gates.values()):
+            problems.append(f"tier[{index}] passed does not match its gates")
+        for name in RATE_FIELDS:
+            value = tier.get(name)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                problems.append(f"tier[{index}] {name} must be a number")
+            elif not 0 <= value <= 1:
+                problems.append(f"tier[{index}] {name} must be in [0, 1]")
+    if tiers and payload.get("all_tiers_pass") != all(
+        tier.get("passed") for tier in tiers if isinstance(tier, dict)
+    ):
+        problems.append("all_tiers_pass does not match the tiers")
+    return problems
+
+
 def write_reports(
     results: list[TierResult],
     model_path: Path,
@@ -424,6 +487,9 @@ def write_reports(
         "system": system.to_dict() if system is not None else None,
         "tiers": [result.to_dict() for result in results],
     }
+    problems = validate_report(summary)
+    if problems:
+        raise ValueError(f"benchmark report failed its own schema: {problems}")
     json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown(results, model_path, system), encoding="utf-8")
 

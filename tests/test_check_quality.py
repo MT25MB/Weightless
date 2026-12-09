@@ -229,6 +229,19 @@ def test_mock_status_needs_a_label_and_unmeasured_entries(tmp_path):
     assert "mock data must say it is not a model measurement" in messages
 
 
+def test_unmeasured_entry_with_numbers_is_flagged_in_synced_payload(tmp_path):
+    payload = {
+        "status": "synced",
+        "note": "Synced from report files.",
+        "tiers": [{"tier": "tier1", "measured": False, "p95_latency_ms": 12.5}],
+    }
+    write_site_data(tmp_path, payload)
+
+    messages = " ".join(finding.message for finding in cq.check_site_assets(tmp_path))
+
+    assert "unmeasured entry has p95_latency_ms" in messages
+
+
 def test_js_payload_mismatch_is_flagged(tmp_path):
     write_site_data(
         tmp_path, SAMPLE_BENCHMARKS, js_payload={**SAMPLE_BENCHMARKS, "status": "synced"}

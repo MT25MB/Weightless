@@ -47,6 +47,72 @@ def rows(prompts):
     return [make_row(prompt) for prompt in prompts]
 
 
+def minimal_report() -> dict:
+    tier = {
+        "tier": "t",
+        "artifact_bytes": 1,
+        "artifact_human": "1 B",
+        "peak_rss_bytes": 1,
+        "peak_rss_human": "1 B",
+        "test_rows": 1,
+        "p95_latency_ms": 1.0,
+        "tokens_per_second": 1.0,
+        "verifier_pass_rate": 0.5,
+        "exact_match_rate": 0.5,
+        "format_valid_rate": 0.5,
+        "safety_compliance_rate": 0.5,
+        "gates": {"a": True},
+        "passed": True,
+        "budgets": {},
+    }
+    return {
+        "generated_at": "t",
+        "mock": True,
+        "model_path": "m",
+        "all_tiers_pass": True,
+        "tiers": [tier],
+    }
+
+
+def test_validate_report_accepts_a_complete_report():
+    assert bt.validate_report(minimal_report()) == []
+    assert bt.validate_report({**minimal_report(), "tiers": []}) == []
+
+
+def test_validate_report_flags_schema_drift():
+    report = minimal_report()
+    del report["tiers"][0]["p95_latency_ms"]
+    report["tiers"][0]["gates"] = {"a": False}
+    report["tiers"][0]["verifier_pass_rate"] = 1.5
+    report["mock"] = "yes"
+    report["all_tiers_pass"] = False
+
+    problems = " ".join(bt.validate_report(report))
+
+    assert "missing field: p95_latency_ms" in problems
+    assert "passed does not match its gates" in problems
+    assert "verifier_pass_rate must be in [0, 1]" in problems
+    assert "mock must be a boolean" in problems
+
+
+def test_written_reports_satisfy_the_validator(tmp_path, targets, rows, config):
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: "find . -type f",
+        artifact_bytes=1024,
+        peak_rss_bytes=1024**2,
+    )
+    json_path, md_path = tmp_path / "bench.json", tmp_path / "bench.md"
+
+    bt.write_reports([result], Path("artifact"), json_path, md_path, mock=True)
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert bt.validate_report(payload) == []
+
+
 def test_artifact_size_and_human_size(tmp_path):
     (tmp_path / "a.bin").write_bytes(b"x" * 1024)
     (tmp_path / "b.bin").write_bytes(b"y" * 1024)
