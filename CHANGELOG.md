@@ -61,3 +61,17 @@ experimental run and are labelled as such.
 - No trained weights are included in this repository.
 - The `v0.1.0` tag marks the first tagged release; later changes are listed
   above under Unreleased.
+
+## [0.2.0] - Planned
+
+- Serve the student with the same raw completion format it was trained on,
+  then re-measure held-out accuracy (the chat-template mismatch is the
+  dominant failure slice).
+- Expand held-out edge-case slices per task: quoted CLI paths and flag order,
+  nested JSON and wrong value types, anchored and backtracking regexes.
+- Benchmark additional hardware and runtime tiers; only one workstation has
+  been measured so far.
+- Train on the complete multi-source split once the scaled teacher run lands,
+  and sync a real evaluation report for all three tasks.
+- Strengthen verifiers beyond shape checks: semantic JSON value checks and
+  regex sanity beyond the example cases.
