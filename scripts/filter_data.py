@@ -59,7 +59,7 @@ def classify_reason(reason: str) -> str:
     base = reason.split(":", 1)[0]
     if base == "empty_response":
         return "empty"
-    if base in {"multi_line", "markdown_fence", "backtick", "too_long"}:
+    if base in {"multi_line", "markdown_fence", "backtick", "too_long", "control_character"}:
         return "format"
     if base == "thinking_leak":
         return "thinking_leak"
@@ -80,6 +80,8 @@ def classify_reason(reason: str) -> str:
         return "duplicate"
     return "other"
 FENCE_MARKERS = ("```", "~~~")
+# C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 THINK_RESIDUE_RE = re.compile(
     chr(60) + r"/?(?:think|thinking)" + chr(62), re.IGNORECASE
 )
@@ -109,6 +111,8 @@ def _format_reason(response: str, rules: ValidationRules) -> str | None:
     """Checks shared by every task: emptiness, think leaks, one line, fences, length."""
     if not response.strip():
         return "empty_response"
+    if CONTROL_CHARS_RE.search(response):
+        return "control_character"
     if THINK_RESIDUE_RE.search(response):
         return "thinking_leak"
     if rules.single_line and ("\n" in response or "\r" in response):

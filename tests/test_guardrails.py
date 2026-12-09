@@ -58,3 +58,13 @@ def test_unknown_schema_type_is_a_cli_error(capsys):
         )
 
     assert "sting" in capsys.readouterr().err
+
+
+def test_control_characters_are_rejected():
+    assert check_cli("find ." + chr(0)) == "control_character"
+    assert check_cli("find ." + chr(127)) == "control_character"
+    assert check_json('{"event": "a' + chr(127) + 'b"}') == "control_character"
+    assert check_regex("^a" + chr(1) + "$") == "control_character"
+    assert check_cli("find .\t-type f") is None  # tab stays a plain separator
+    with pytest.raises(GuardrailError):
+        validate("cli_helper", "find ." + chr(7))
