@@ -120,7 +120,13 @@ def newest_figures(benchmarks_dir: Path) -> dict[str, dict]:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        if not (isinstance(payload, dict) and payload.get("tiers") and payload.get("mock") is False):
+        if not (
+            isinstance(payload, dict)
+            and isinstance(payload.get("tiers"), list)
+            and payload["tiers"]
+            and isinstance(payload["tiers"][0], dict)
+            and payload.get("mock") is False
+        ):
             continue
         label = benchmark_quant(str(payload.get("model_path", "")))
         if label is None:

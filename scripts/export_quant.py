@@ -488,6 +488,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     files = list_files(args.checkpoint)
+    if not files:
+        print(f"error: checkpoint has no files: {args.checkpoint}", file=sys.stderr)
+        return 1
     size = sum(item.stat().st_size for item in files)
     if args.dry_run:
         planned_merge = bool(args.base_model) and (

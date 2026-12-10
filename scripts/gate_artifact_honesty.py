@@ -73,7 +73,9 @@ def measured_reports(benchmarks_dir: Path) -> list[dict]:
             continue
         if not (
             isinstance(payload, dict)
-            and payload.get("tiers")
+            and isinstance(payload.get("tiers"), list)
+            and payload["tiers"]
+            and isinstance(payload["tiers"][0], dict)
             and payload.get("mock") is False
         ):
             continue

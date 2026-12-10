@@ -137,7 +137,9 @@ def collect_benchmarks(report_dir: Path, quant: str | None = None) -> list[dict]
             continue
         if not (
             isinstance(payload, dict)
-            and payload.get("tiers")
+            and isinstance(payload.get("tiers"), list)
+            and payload["tiers"]
+            and isinstance(payload["tiers"][0], dict)
             and payload.get("mock") is False
         ):
             continue

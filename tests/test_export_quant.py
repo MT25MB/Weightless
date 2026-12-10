@@ -373,3 +373,15 @@ def test_adapter_gguf_plan_keeps_warning_note(tmp_path):
 
     assert manifest["quantization_status"] == "prepared"
     assert any("base-model" in note for note in manifest["notes"])
+
+
+def test_dry_run_on_an_empty_checkpoint_reports_an_error(tmp_path, capsys):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    code = eq.main(
+        ["--checkpoint", str(empty), "--out-dir", str(tmp_path / "out"), "--dry-run"]
+    )
+
+    assert code == 1
+    assert "checkpoint has no files" in capsys.readouterr().err

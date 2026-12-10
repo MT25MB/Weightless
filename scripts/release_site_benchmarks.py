@@ -48,7 +48,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
         sys.path.insert(0, _path)
 
 from scripts.audit_quant_manifest import audit_manifest
-from scripts.build_release_manifest import build_manifest
+from scripts.build_release_manifest import build_manifest, write_manifest
 from scripts.check_push_readiness import check_git
 from scripts.gate_golden_and_site import placeholder_section
 from scripts.run_live_quant_build import drive_problems
@@ -232,6 +232,7 @@ def manifest_stage(args: argparse.Namespace) -> dict:
             "artifact_dir": str(artifact_dir),
             "problems": [str(exc)],
         }
+    write_manifest(manifest, out_path)
     result = audit_manifest(manifest, None)
     return {
         "ok": result["ok"],

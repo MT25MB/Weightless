@@ -303,3 +303,28 @@ def test_an_invalid_quant_exits_2(capsys):
 
     assert code == 2
     assert "unknown quant" in capsys.readouterr().err
+
+
+def test_a_real_run_writes_the_release_manifest(tmp_path):
+    artifact_dir = tmp_path / "model" / "artifacts" / "student-multi-v6"
+    artifact_dir.mkdir(parents=True)
+    (artifact_dir / "config.json").write_text("{}", encoding="utf-8")
+    (artifact_dir / "student.q4_k_m.gguf").write_bytes(b"weights")
+    out = tmp_path / "out"
+    args = rsb.normalize(
+        args_for(
+            "--model-dir", str(tmp_path / "model"),
+            "--output-dir", str(out),
+        )
+    )
+
+    result = rsb.manifest_stage(args)
+
+    assert result["ok"] is True, result.get("problems")
+    manifest_path = out / "release-manifest.json"
+    assert manifest_path.is_file()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["weights"] == []
+    excluded = [entry["path"] for entry in manifest["excluded_files"]]
+    assert len(excluded) == 1 and excluded[0].endswith("student.q4_k_m.gguf")
+    assert not [entry for entry in manifest["checksums"] if entry["path"].endswith(".gguf")]

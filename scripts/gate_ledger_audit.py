@@ -116,7 +116,10 @@ def provenance(artifacts: dict, benchmarks: dict) -> dict:
             problems.append(f"{path.name}: report recorded but missing")
             continue
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        tier = (payload.get("tiers") or [{}])[0]
+        recorded_tiers = payload.get("tiers") if isinstance(payload, dict) else None
+        tier = next(
+            (row for row in recorded_tiers or [] if isinstance(row, dict)), {}
+        )
         rederived = all(
             tier.get(field) == entry.get(field) for field in PROVENANCE_FIELDS
         )
