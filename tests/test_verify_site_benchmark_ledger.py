@@ -95,7 +95,7 @@ def test_a_measured_row_no_report_supports_is_flagged():
     assert result["problems"] == ["tier:t0 is unsupported"]
 
 
-def test_the_real_site_payload_is_honest():
+def test_the_real_site_payload_is_honest(local_reports):
     payload = vsl.load_js_payload(vsl.DEFAULT_SITE_DATA)
     figures = vsl.report_figures(vsl.DEFAULT_BENCHMARKS_DIR)
 

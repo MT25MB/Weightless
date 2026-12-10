@@ -102,10 +102,26 @@ def test_site_stage_only_checks_in_mock_mode():
     assert result["rows"][0]["step"] == "check"
 
 
-def test_site_stage_publishes_then_checks_in_a_real_run():
-    runner, calls = stub_runner(0)
+def test_site_stage_publishes_then_checks_in_a_real_run(tmp_path):
+    import json
 
-    result = psb.site_stage(parser_args(), runner)
+    runner, calls = stub_runner(0)
+    bench = tmp_path / "benchmarks"
+    bench.mkdir()
+    (bench / "q4.json").write_text(
+        json.dumps(
+            {
+                "mock": False,
+                "model_path": "student-q4_k_m.gguf",
+                "tiers": [{"tier": "tier0_local_rig", "artifact_bytes": 1024}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = parser_args()
+    args.benchmarks_dir = bench
+
+    result = psb.site_stage(args, runner)
 
     assert result["ok"] is True
     assert [row["step"] for row in result["rows"]] == ["publish", "check"]

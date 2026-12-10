@@ -68,7 +68,7 @@ def test_negative_artifact_bytes_is_a_problem():
     assert problems == ["r.json: t0 artifact_bytes=-1 is negative"]
 
 
-def test_real_reports_are_plausible():
+def test_real_reports_are_plausible(local_reports):
     result = gq4.plausibility_audit(gq4.DEFAULT_BENCHMARKS_DIR, mock=False)
 
     assert result["ok"] is True, result["problems"]
@@ -76,7 +76,7 @@ def test_real_reports_are_plausible():
     assert result["warnings"]  # historical 0-byte artifact sizes are surfaced
 
 
-def test_real_report_identity_is_clean():
+def test_real_report_identity_is_clean(local_reports):
     result = gq4.identity_audit(gq4.DEFAULT_BENCHMARKS_DIR, ["Q8_0", "Q4_K_M"], mock=False)
 
     assert result["ok"] is True, result["problems"]

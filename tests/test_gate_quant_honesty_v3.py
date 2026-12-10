@@ -90,7 +90,7 @@ def test_mock_reports_are_exempt_from_metadata_checks(tmp_path):
     assert result["ok"] is True
 
 
-def test_real_reports_are_reproducible():
+def test_real_reports_are_reproducible(local_reports):
     result = gq3.audit_metadata(gq3.DEFAULT_BENCHMARKS_DIR, mock=False)
 
     assert result["ok"] is True, result["problems"]

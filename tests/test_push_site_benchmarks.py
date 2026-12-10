@@ -42,13 +42,18 @@ def test_placeholders_of_the_real_payloads_are_honest():
     assert result["ok"] is True, result["problems"]
 
 
-def test_sources_are_the_newest_benchmark_and_parity_report():
-    report = psb.sources_report(args_for())
+def test_sources_are_the_newest_benchmark_and_parity_report(tmp_path):
+    bench = tmp_path / "benchmarks"
+    write_quant_report(bench / "q4.json")
+    write_quant_report(bench / "compare.json", "q8_0", parity=True)
+    args = args_for()
+    args.benchmarks_dir = bench
+
+    report = psb.sources_report(args)
 
     assert report["ok"] is True
-    assert report["benchmark"] and Path(report["benchmark"]).is_file()
-    assert report["eval"] and "comparison" in report["eval"]
-    assert Path(report["eval"]).is_file()
+    assert report["benchmark"] == (bench / "q4.json").as_posix()
+    assert report["eval"] == (bench / "compare.json").as_posix()
     assert report["labels"] == []
 
 

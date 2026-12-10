@@ -75,7 +75,7 @@ def test_no_payload_labels_every_tier():
     assert all(value["status"] == "absent" for value in result["tiers"].values())
 
 
-def test_task_ids_in_real_reports_are_known():
+def test_task_ids_in_real_reports_are_known(local_reports):
     result = gsp.report_task_ids(gsp.DEFAULT_BENCHMARKS_DIR)
 
     assert result["ok"] is True, result["unknown"]

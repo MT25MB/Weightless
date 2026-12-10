@@ -116,7 +116,7 @@ def test_a_missing_label_is_a_warning():
     assert vlh.record_warnings("r.json", clean_report()) == []
 
 
-def test_real_benchmark_reports_are_consistent():
+def test_real_benchmark_reports_are_consistent(local_reports):
     result = vlh.audit_records(vlh.DEFAULT_BENCHMARKS_DIR, mock=False)
 
     assert result["ok"] is True, result["problems"]

@@ -101,7 +101,7 @@ def test_linkage_is_not_checked_in_mock_mode():
     assert result["label"].startswith("unmeasured:")
 
 
-def test_real_records_are_clean():
+def test_real_records_are_clean(local_reports):
     gate = gq2.build_gate(
         gq2.DEFAULT_MODEL_DIR, gq2.DEFAULT_BENCHMARKS_DIR,
         ["Q8_0", "Q4_K_M"], list(gq2.TASKS), mock=False,

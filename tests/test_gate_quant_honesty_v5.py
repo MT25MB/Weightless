@@ -68,7 +68,7 @@ def test_a_rate_without_counts_is_not_checked():
     assert gq5.arithmetic_problems("r.json", {"verifier_pass_rate": 0.42}, "tier") == []
 
 
-def test_real_reports_are_arithmetically_consistent():
+def test_real_reports_are_arithmetically_consistent(local_reports):
     result = gq5.arithmetic_audit(gq5.DEFAULT_BENCHMARKS_DIR, mock=False)
 
     assert result["ok"] is True, result["problems"]
