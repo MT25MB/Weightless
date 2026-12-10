@@ -535,11 +535,15 @@ def plan(args: argparse.Namespace) -> list[str]:
 
 
 def write_report(
-    report: dict, work_dir: Path, now: datetime | None = None
+    report: dict,
+    work_dir: Path,
+    now: datetime | None = None,
+    *,
+    prefix: str = REPORT_PREFIX,
 ) -> tuple[Path, Path]:
     """Write the JSON and Markdown reports under the work dir."""
     directory = work_dir / REPORT_SUBDIR
-    json_path, md_path = em.timestamped_report_paths(directory, REPORT_PREFIX, now)
+    json_path, md_path = em.timestamped_report_paths(directory, prefix, now)
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(markdown(report), encoding="utf-8")
@@ -706,7 +710,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def run(argv: list[str] | None = None, *, prefix: str = REPORT_PREFIX) -> int:
+    """The CLI body, with a pluggable report prefix for sibling entry points."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -715,13 +720,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(line)
             return 0
         report = build(args)
-        json_path, md_path = write_report(report, args.work_dir)
+        json_path, md_path = write_report(report, args.work_dir, prefix=prefix)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(markdown(report))
     print(f"reports: {json_path}, {md_path}")
     return 0 if report["ok"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run(argv)
 
 
 if __name__ == "__main__":
