@@ -49,6 +49,7 @@ hf-cache/
 # Secrets and local environment
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 secrets.yaml

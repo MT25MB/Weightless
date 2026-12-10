@@ -152,6 +152,16 @@ answer = router.generate("cli_helper", "list log files", "Q4_K_M")
 
 Every answer is stripped of think blocks and fences, then checked: one allow-listed CLI command with no shell chaining, strict JSON (optionally against a key/type schema), or a regex that compiles and matches the given samples. Invalid answers are retried up to `max_attempts`, then `GuardrailError` is raised.
 
+## Environment variables
+
+Weightless reads these from the process environment (see `.env.example`; it does not load `.env` files itself):
+
+| Variable | Used by | Default when unset |
+| --- | --- | --- |
+| `WEIGHTLESS_HOME` | `WeightlessRouter` | `D:\Weightless\v0.1.0` |
+| `WEIGHTLESS_OLLAMA` | `WeightlessRouter` | `http://127.0.0.1:11434` |
+| `LLAMA_CPP_DIR` | `export_quant.py` | unset (tools looked up on `PATH`) |
+
 ## Hardware tiers
 
 The tiers describe where Weightless is meant to run. They are envelopes, and one small experimental artifact has been measured against them so far; the site shows that run and its limits. The latest measured artifact (the multi-task student at `Q4_K_M`) reports p95 776.6 ms, 58.6 tokens per second and 206 MiB peak RSS on the development workstation. A side-by-side quantization profile (`scripts/profile_quants.py`) measured `Q4_K_M` at 811 ms p95, 57.6 tokens per second and 509 MiB peak process RSS versus `Q8_0` at 1046 ms, 41.4 tokens per second and 609 MiB for `cli_helper`; its JSON and Markdown reports are written under `artifacts/benchmarks/`. The teacher itself does not fit in the lower envelopes; it runs on the workstation while Weightless is the thing being squeezed.
