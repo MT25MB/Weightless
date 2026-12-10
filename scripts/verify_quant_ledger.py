@@ -134,9 +134,9 @@ def validate_ledger(ledger: dict) -> list[str]:
             value = entry.get(field)
             if not isinstance(value, int) or value < 0:
                 problems.append(f"gate {task}: {field} must be a non-negative int")
-        if isinstance(entry.get("cases"), int) and isinstance(entry.get("passed"), int):
-            if entry["passed"] > entry["cases"]:
-                problems.append(f"gate {task}: passed exceeds cases")
+        cases, passed = entry.get("cases"), entry.get("passed")
+        if isinstance(cases, int) and isinstance(passed, int) and passed > cases:
+            problems.append(f"gate {task}: passed exceeds cases")
     for entry in (ledger.get("benchmarks") or {}).get("measured", []):
         for field in ("report", "quant", "p95_latency_ms", "tokens_per_second"):
             if entry.get(field) is None:
