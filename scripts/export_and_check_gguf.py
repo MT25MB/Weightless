@@ -168,7 +168,12 @@ def main(argv: list[str] | None = None) -> int:
 
     artifacts = {} if args.mock else resolve_artifacts(args.model_dir, quants, tasks)
     problems = check_artifacts(artifacts) if artifacts else []
-    factory = mock_factory(rows_by_task) if args.mock else live_factory(args.endpoint)
+    if not args.mock and problems:
+        # Nothing to compare against: report the missing artifacts, never call the model.
+        parity_report: dict = {"skipped": "artifacts missing"}
+    else:
+        factory = mock_factory(rows_by_task) if args.mock else live_factory(args.endpoint)
+        parity_report = parity(rows_by_task, quants, factory)
     report = {
         "mock": args.mock,
         "model_dir": str(args.model_dir),
@@ -181,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
             for key, path in artifacts.items()
         },
         "problems": problems,
-        "parity": parity(rows_by_task, quants, factory),
+        "parity": parity_report,
     }
     report["ok"] = not problems
     text = json.dumps(report, indent=2)
