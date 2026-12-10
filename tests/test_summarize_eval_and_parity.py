@@ -157,3 +157,16 @@ def test_unknown_task_or_variant_is_rejected():
         sep.main(["--mock", "--tasks", "nope"])
     with pytest.raises(SystemExit):
         sep.main(["--mock", "--variants", "q2_k"])
+
+
+def test_the_newest_golden_report_wins(tmp_path):
+    import os
+
+    old = write_json(tmp_path / "old.json", golden_report())
+    new = write_json(tmp_path / "new.json", {**golden_report(), "verifier_failures": 5})
+    os.utime(old, (1000, 1000))
+    os.utime(new, (2000, 2000))
+
+    result = sep.golden_summaries(sep.read_reports(tmp_path), ["cli_helper"])
+
+    assert result["cli_helper"]["verifier_failures"] == 5

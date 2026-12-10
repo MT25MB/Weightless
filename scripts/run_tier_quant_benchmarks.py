@@ -158,6 +158,8 @@ def build(args: argparse.Namespace, runner=subprocess.run) -> dict:
         args.tasks = [item.strip() for item in str(args.tasks).split(",") if item.strip()]
     if not isinstance(args.variants, list):
         args.variants = [item.strip().casefold() for item in str(args.variants).split(",") if item.strip()]
+    if not isinstance(args.tiers, list):
+        args.tiers = [item.strip() for item in str(args.tiers).split(",") if item.strip()]
     commands = command_matrix(args)
     path_problems = drive_problems(args.model_dir) + drive_problems(args.ollama_dir)
     stages = {

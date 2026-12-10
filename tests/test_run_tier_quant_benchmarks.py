@@ -168,3 +168,12 @@ def test_unknown_task_variant_or_tier_is_rejected():
         rtq.main(["--mock", "--variants", "q2_k"])
     with pytest.raises(SystemExit):
         rtq.main(["--mock", "--tiers", "tier9"])
+
+
+def test_build_normalizes_raw_tiers():
+    args = args_for("--tiers", "tier0_local_rig")
+
+    report = rtq.build(args, stub_runner(0)[0])
+
+    assert report["tiers"] == ["tier0_local_rig"]
+    assert len(report["stages"]["bench"]["rows"]) == 1

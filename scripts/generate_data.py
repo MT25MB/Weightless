@@ -62,6 +62,8 @@ MAX_ATTEMPTS = 3
 TASK_TOKEN_BUDGETS = {"shell": 96, "json": 128, "regex": 160}
 BACKOFF_BASE_SECONDS = 0.25
 DEFAULT_TIMEOUT = 120.0  # a 32B teacher on first token can be slow on CPU offload
+# Local endpoints answer with small JSON; anything past this is a malfunction.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 # (keywords in prompt, safe deterministic command) — evaluated in order.
@@ -596,6 +598,14 @@ def build_request(
     return url, payload
 
 
+def _read_capped(response) -> bytes:
+    """Read a response body, refusing anything beyond MAX_RESPONSE_BYTES."""
+    body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise GenerationError(f"response exceeds MAX_RESPONSE_BYTES ({MAX_RESPONSE_BYTES})")
+    return body
+
+
 def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT) -> dict:
     """POST a completion request using only the standard library."""
     request = urllib.request.Request(
@@ -606,7 +616,7 @@ def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read().decode("utf-8-sig")
+            body = _read_capped(response).decode("utf-8-sig")
     except urllib.error.HTTPError as exc:
         retry_after: float | None = None
         raw_retry = exc.headers.get("Retry-After") if exc.headers else None
@@ -646,7 +656,7 @@ def list_teacher_models(endpoint: str, timeout: float = 5.0) -> list[str]:
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8-sig"))
+            payload = json.loads(_read_capped(response).decode("utf-8-sig"))
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise GenerationError(
             f"cannot reach the local teacher at {url}: {exc} "

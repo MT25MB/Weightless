@@ -60,7 +60,11 @@ def read_reports(benchmarks_dir: Path) -> list[tuple[str, dict]]:
     reports: list[tuple[str, dict]] = []
     if not benchmarks_dir.is_dir():
         return reports
-    for path in sorted(benchmarks_dir.rglob("*.json")):
+    # Oldest first: later summaries overwrite, so the newest report wins.
+    paths = sorted(
+        benchmarks_dir.rglob("*.json"), key=lambda path: (path.stat().st_mtime, path.name)
+    )
+    for path in paths:
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):

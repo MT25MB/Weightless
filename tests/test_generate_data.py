@@ -1405,7 +1405,7 @@ def test_list_teacher_models_parses_ollama_and_openai(monkeypatch):
         def __exit__(self, *args):
             return False
 
-        def read(self):
+        def read(self, size=-1):
             return json.dumps(self.payload).encode()
 
     def ollama_urlopen(request, timeout=None):
@@ -1512,3 +1512,21 @@ def test_precheck_rejects_bad_output_for_each_task(
     assert summary.generated == 0
     assert summary.rejected == 1
     assert expected_reason in rejected_path.read_text(encoding="utf-8")
+
+
+def test_an_oversized_completion_response_is_rejected(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b"x" * (limit if limit and limit != -1 else 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(gd, "MAX_RESPONSE_BYTES", 16, raising=False)
+    monkeypatch.setattr(gd.urllib.request, "urlopen", lambda request, timeout=None: FakeResponse())
+
+    with pytest.raises(gd.GenerationError, match="exceeds"):
+        gd.request_completion("http://127.0.0.1:1/api/generate", {})

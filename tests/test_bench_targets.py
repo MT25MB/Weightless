@@ -245,7 +245,7 @@ def test_ollama_model_size_matches_tags(monkeypatch):
         def __exit__(self, *args):
             return False
 
-        def read(self):
+        def read(self, size=-1):
             return json.dumps(payload).encode()
 
     monkeypatch.setattr(
@@ -899,3 +899,22 @@ def test_main_variants_manifest_comparison_mock(tmp_path, rows):
     ]
     assert all(item["role"] == "quantized" for item in payload["artifacts"])
     assert all(item["gguf_total_bytes"] == 1024 for item in payload["artifacts"])
+
+
+def test_an_oversized_tags_listing_is_ignored(monkeypatch):
+    body = json.dumps({"models": [{"name": "m", "size": 123}]}).encode()
+
+    class FakeResponse:
+        def read(self, limit=-1):
+            return body[:limit] if limit and limit != -1 else body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(bt, "MAX_RESPONSE_BYTES", 8, raising=False)
+    monkeypatch.setattr(bt.urllib.request, "urlopen", lambda url, timeout=None: FakeResponse())
+
+    assert bt.ollama_model_size("m", "http://127.0.0.1:1") is None

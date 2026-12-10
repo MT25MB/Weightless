@@ -136,13 +136,25 @@ def detect_runtime_backend() -> str:
         return "none"
 
 
+# Local endpoints answer with small JSON; anything past this is a malfunction.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+
+def _read_capped(response) -> bytes:
+    """Read a response body, refusing anything beyond MAX_RESPONSE_BYTES."""
+    body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise OSError(f"response exceeds MAX_RESPONSE_BYTES ({MAX_RESPONSE_BYTES})")
+    return body
+
+
 def ollama_model_size(model: str, endpoint: str) -> int | None:
     """Bytes of a served Ollama model, read from its tags listing."""
     base = endpoint.rstrip("/").split("/v1", 1)[0].rstrip("/")
     base = base.removesuffix("/api")
     try:
         with urllib.request.urlopen(f"{base}/api/tags", timeout=5) as response:
-            payload = json.loads(response.read().decode("utf-8-sig"))
+            payload = json.loads(_read_capped(response).decode("utf-8-sig"))
     except (OSError, ValueError):
         return None
     for item in payload.get("models") or []:

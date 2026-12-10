@@ -122,7 +122,7 @@ def test_llama_server_backend_posts_completion(monkeypatch, tmp_path):
         def __exit__(self, *args):
             return False
 
-        def read(self):
+        def read(self, size=-1):
             return json.dumps({"content": "df -h"}).encode()
 
     def fake_urlopen(request, timeout=None):
@@ -173,3 +173,21 @@ def test_resolve_backend_prefers_available_tools(monkeypatch, tmp_path):
     assert runner.resolve_backend(gguf, server_url="http://x") == "llama_server"
     assert runner.resolve_backend(gguf) == "llama_cpp"
     assert runner.resolve_backend(tmp_path) == "transformers"
+
+
+def test_an_oversized_server_response_is_rejected(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b"x" * (limit if limit and limit != -1 else 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(runner, "MAX_RESPONSE_BYTES", 16, raising=False)
+    monkeypatch.setattr(runner.urllib.request, "urlopen", lambda request, timeout=None: FakeResponse())
+
+    with pytest.raises(runner.RunnerError, match="exceeds"):
+        runner._llama_server_generate("http://127.0.0.1:1", "p", 8)

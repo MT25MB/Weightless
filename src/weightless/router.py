@@ -22,6 +22,16 @@ DEFAULT_HOME = r"D:\Weightless\v0.1.0"
 DEFAULT_OLLAMA = "http://127.0.0.1:11434"
 DEFAULT_SERVED_MODEL = "weightless-v6-q4"
 STUDENT_PROMPT = "Request: {prompt}\nCommand: "
+# Local endpoints answer with small JSON; anything past this is a malfunction.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+
+def _read_capped(response) -> bytes:
+    """Read a response body, refusing anything beyond MAX_RESPONSE_BYTES."""
+    body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise OSError(f"response exceeds MAX_RESPONSE_BYTES ({MAX_RESPONSE_BYTES})")
+    return body
 
 # task, quant, prompt -> raw model text
 Generator = Callable[[str, str, str], str]
@@ -77,7 +87,7 @@ class WeightlessRouter:
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=600) as response:
-            data = json.loads(response.read().decode("utf-8-sig"))
+            data = json.loads(_read_capped(response).decode("utf-8-sig"))
         return str(data.get("response", ""))
 
     def generate(

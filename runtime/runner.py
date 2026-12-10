@@ -37,6 +37,16 @@ from weightless.prompts import format_student_prompt
 DEFAULT_MAX_TOKENS = 64
 DEFAULT_CTX = 2048
 DEFAULT_TIMEOUT = 120.0
+# Local endpoints answer with small JSON; anything past this is a malfunction.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+
+def _read_capped(response) -> bytes:
+    """Read a response body, refusing anything beyond MAX_RESPONSE_BYTES."""
+    body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise OSError(f"response exceeds MAX_RESPONSE_BYTES ({MAX_RESPONSE_BYTES})")
+    return body
 BACKENDS = ("auto", "llama_cpp", "llama_cli", "llama_server", "transformers")
 _MODEL_CACHE: dict = {}
 
@@ -182,7 +192,7 @@ def _llama_server_generate(
     )
     try:
         with urllib.request.urlopen(request, timeout=DEFAULT_TIMEOUT) as response:
-            data = json.loads(response.read().decode("utf-8-sig"))
+            data = json.loads(_read_capped(response).decode("utf-8-sig"))
     except OSError as exc:
         raise RunnerError(f"llama-server request failed: {exc}") from exc
     except json.JSONDecodeError as exc:

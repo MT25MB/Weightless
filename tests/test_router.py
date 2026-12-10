@@ -156,3 +156,24 @@ def test_generate_rejects_unknown_task_and_quant():
         router.generate("nope", "p", "Q4_K_M")
     with pytest.raises(ValueError, match="unknown quant"):
         router.generate("cli_helper", "p", "Q2_K")
+
+
+def test_an_oversized_http_response_is_rejected(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b"x" * (limit if limit and limit != -1 else 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("weightless.router.MAX_RESPONSE_BYTES", 16, raising=False)
+    monkeypatch.setattr(
+        "weightless.router.urllib.request.urlopen",
+        lambda request, timeout=None: FakeResponse(),
+    )
+
+    with pytest.raises(OSError, match="exceeds"):
+        WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate("cli_helper", "Q4_K_M", "p")
