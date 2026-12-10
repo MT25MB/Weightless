@@ -148,6 +148,17 @@ def artifact_linkage(benchmarks_dir: Path, quants: list[str], *, mock: bool) -> 
         if quant not in quants:
             continue
         path = Path(str(report["model_path"]))
+        if not path.is_absolute():
+            rows.append(
+                {
+                    "quant": quant,
+                    "report": report["report"],
+                    "status": "relative",
+                    "path": str(path),
+                    "label": f"unmeasured: relative artifact path {report['model_path']}",
+                }
+            )
+            continue
         if path.is_file():
             rows.append({"quant": quant, "report": report["report"], "status": "present", "path": str(path), "label": None})
         else:

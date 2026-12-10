@@ -165,7 +165,34 @@ def test_unknown_variant_or_tier_is_rejected():
         sqs.main(["--mock", "--tiers", "tier9"])
 
 
-def test_publish_ingests_the_reports_dir(tmp_path):
+def write_quant_report(path, quant, **extra):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"mock": False, "model_path": f"student-{quant}.gguf", "tiers": [{"tier": "tier0_local_rig", "artifact_bytes": 1024}], **extra}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def test_publish_uses_explicit_sources(tmp_path):
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    bench = tmp_path / "benchmarks"
+    q4 = write_quant_report(bench / "q4.json", "q4_k_m")
+    comparison = write_quant_report(bench / "compare.json", "q8_0", parity=[{"name": "q4_k_m", "total": 1}])
+    args = args_for()
+    args.benchmarks_dir = bench
+    result = sqs.site_stage(args, runner)
+
+    assert result["ok"] is True
+    publish = calls[0]
+    assert publish[publish.index("--benchmark") + 1] == q4.as_posix()
+    assert publish[publish.index("--eval") + 1] == comparison.as_posix()
+
+
+def test_no_reports_means_no_publish(tmp_path):
     calls = []
 
     def runner(command, **kwargs):
@@ -173,10 +200,9 @@ def test_publish_ingests_the_reports_dir(tmp_path):
         return SimpleNamespace(returncode=0)
 
     args = args_for()
-    args.benchmarks_dir = tmp_path / "benchmarks"
+    args.benchmarks_dir = tmp_path / "empty"
     result = sqs.site_stage(args, runner)
 
     assert result["ok"] is True
-    publish = calls[0]
-    assert "--reports-dir" in publish
-    assert publish[publish.index("--reports-dir") + 1] == str(tmp_path / "benchmarks")
+    assert result["publish_label"] == "unmeasured: no reports available to publish"
+    assert [row["step"] for row in result["rows"]] == ["check"]

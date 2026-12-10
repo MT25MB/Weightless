@@ -213,16 +213,59 @@ def command_stage(name: str, args: argparse.Namespace, runner) -> dict:
     return {"ok": not problems, "mock": False, "rows": rows, "problems": problems}
 
 
+def newest_comparison_path(benchmarks_dir: Path) -> Path | None:
+    """The newest measured eval report carrying parity."""
+    if not benchmarks_dir.is_dir():
+        return None
+    for path in sorted(
+        benchmarks_dir.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+    ):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(payload, dict) and payload.get("parity"):
+            return path
+    return None
+
+
+def publish_sources(benchmarks_dir: Path, quants: list[str] | str) -> dict:
+    """Explicit sync_site sources - a bare call would write a sample payload."""
+    from scripts.sync_artifact_integrity import newest_report_fingerprints
+
+    if not isinstance(quants, list):
+        quants = [item.strip().casefold() for item in str(quants).split(",") if item.strip()]
+    newest = newest_report_fingerprints(benchmarks_dir)
+    order = [
+        {"q4_k_m": "Q4_K_M", "q8_0": "Q8_0"}.get(quant, quant) for quant in quants
+    ] or ["Q4_K_M", "Q8_0"]
+    benchmark = next((newest[quant]["report"] for quant in order if quant in newest), None)
+    comparison = newest_comparison_path(benchmarks_dir)
+    return {
+        "benchmark": benchmark,
+        "eval": comparison.as_posix() if comparison is not None else None,
+    }
+
+
 def site_stage(args: argparse.Namespace, runner) -> dict:
     commands = []
+    publish_label = None
     if not args.mock and not args.dry_run:
-        publish = [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]
         benchmarks_dir = getattr(args, "benchmarks_dir", None)
-        if benchmarks_dir is not None:
-            # Never publish bare: sync_site would regenerate a sample payload
-            # from configs alone and wipe the measured data.
-            publish += ["--reports-dir", str(benchmarks_dir)]
-        commands.append(("publish", publish))
+        sources = (
+            publish_sources(benchmarks_dir, getattr(args, "quants", []) or [])
+            if benchmarks_dir is not None
+            else {"benchmark": None, "eval": None}
+        )
+        if sources["benchmark"] or sources["eval"]:
+            publish = [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]
+            if sources["benchmark"]:
+                publish += ["--benchmark", sources["benchmark"]]
+            if sources["eval"]:
+                publish += ["--eval", sources["eval"]]
+            commands.append(("publish", publish))
+        else:
+            publish_label = "unmeasured: no reports available to publish"
     commands.append(("check", [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py"), "--check"]))
     rows = []
     problems = []
@@ -237,7 +280,7 @@ def site_stage(args: argparse.Namespace, runner) -> dict:
         rows.append({"step": name, "exit": exit_code})
         if exit_code != 0:
             problems.append(f"{name}: exit {exit_code}")
-    return {"ok": not problems, "rows": rows, "problems": problems}
+    return {"ok": not problems, "rows": rows, "problems": problems, "publish_label": publish_label}
 
 
 def quality_stage(runner) -> dict:

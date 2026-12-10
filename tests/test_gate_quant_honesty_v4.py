@@ -169,3 +169,22 @@ def test_unknown_quant_or_task_is_rejected():
         gq4.main(["--mock", "--quants", "Q2_K"])
     with pytest.raises(SystemExit):
         gq4.main(["--mock", "--tasks", "nope"])
+
+
+def test_a_non_quant_candidate_name_is_not_compared_with_gguf_paths(tmp_path):
+    (tmp_path / "benchmarks").mkdir()
+    (tmp_path / "benchmarks" / "compare.json").write_text(
+        json.dumps(
+            {
+                "mock": False,
+                "candidates": [
+                    {"name": "student", "gguf_files": [{"path": "x/student.q4_k_m.gguf"}]}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = gq4.identity_audit(tmp_path / "benchmarks", ["Q8_0"], mock=False)
+
+    assert result["problems"] == []

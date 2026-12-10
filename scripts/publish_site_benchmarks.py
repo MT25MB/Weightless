@@ -40,6 +40,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from scripts import sync_quant_site_results as sqsr
 from scripts.audit_quant_manifest import audit_manifest
 from scripts.check_push_readiness import check_git
 from scripts.gate_golden_and_site import placeholder_section
@@ -166,29 +167,8 @@ def manifest_stage(args: argparse.Namespace) -> dict:
 def site_stage(
     args: argparse.Namespace, runner=subprocess.run
 ) -> dict:
-    """Publish (real runs only) then verify with --check."""
-    rows = []
-    problems = []
-    commands = []
-    if not args.mock and not args.dry_run:
-        publish = [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]
-        if getattr(args, "benchmarks_dir", None) is not None:
-            # Never publish bare: that wipes the measured payload with a sample.
-            publish += ["--reports-dir", str(args.benchmarks_dir)]
-        commands.append(("publish", publish))
-    commands.append(("check", [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py"), "--check"]))
-    for name, command in commands:
-        try:
-            completed = runner(command, cwd=REPO_ROOT, check=False)
-            exit_code = completed.returncode
-        except (OSError, subprocess.SubprocessError) as exc:
-            rows.append({"step": name, "exit": None, "command": command, "label": f"unmeasured: could not run ({exc})"})
-            problems.append(f"{name}: {exc}")
-            continue
-        rows.append({"step": name, "exit": exit_code, "command": command})
-        if exit_code != 0:
-            problems.append(f"{name}: sync_site exited {exit_code}")
-    return {"ok": not problems, "rows": rows, "problems": problems}
+    """Publish from explicit sources (real runs only) then verify with --check."""
+    return sqsr.site_stage(args, runner)
 
 
 def honesty_stage(args: argparse.Namespace) -> dict:

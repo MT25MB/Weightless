@@ -43,6 +43,8 @@ DEFAULT_BENCHMARKS_DIR = REPO_ROOT / "artifacts" / "benchmarks"
 DEFAULT_OUTPUT_DIR = Path(r"D:\Weightless\v0.1.0\reports\quant-honesty-v4")
 REPORT_NAME = "gate-quant-honesty-v4.json"
 GIB = 1024**3
+# Labels a candidate may legitimately claim; role names are not quant claims.
+KNOWN_QUANT_LABELS = {"q4_k_m", "q8_0", "q4_k_s", "q5_k_m", "q5_k_s", "iq4_xs", "f16"}
 # field -> generous ceiling; anything outside (0, ceiling] is implausible.
 PLAUSIBLE_BOUNDS = {
     "p95_latency_ms": 3_600_000.0,
@@ -167,10 +169,12 @@ def identity_audit(benchmarks_dir: Path, quants: list[str], *, mock: bool) -> di
             if not isinstance(candidate, dict):
                 continue
             label = str(candidate.get("quant") or candidate.get("name") or "").casefold()
+            if label not in KNOWN_QUANT_LABELS:
+                continue  # a role name like "student" is not a quant claim
             for item in candidate.get("gguf_files") or []:
                 text = str(item.get("path") or "") if isinstance(item, dict) else ""
                 found = benchmark_quant(text)
-                if label and found and found != label:
+                if found and found != label:
                     problems.append(
                         f"{name}: candidate {label} lists a {found} gguf {text}"
                     )

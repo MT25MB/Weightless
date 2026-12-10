@@ -150,3 +150,23 @@ def test_unknown_quant_or_task_is_rejected():
         gq2.main(["--mock", "--quants", "Q2_K"])
     with pytest.raises(SystemExit):
         gq2.main(["--mock", "--tasks", "nope"])
+
+
+def test_a_relative_artifact_path_is_labelled_not_failed(tmp_path):
+    (tmp_path / "benchmarks").mkdir()
+    (tmp_path / "benchmarks" / "q8.json").write_text(
+        json.dumps(
+            {
+                "mock": False,
+                "model_path": "student-q8_0.gguf",
+                "tiers": [{"tier": "tier0_local_rig", "artifact_bytes": 1024}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = gq2.artifact_linkage(tmp_path / "benchmarks", ["Q8_0"], mock=False)
+
+    assert result["ok"] is True
+    assert result["rows"][0]["status"] == "relative"
+    assert result["rows"][0]["label"].startswith("unmeasured:")

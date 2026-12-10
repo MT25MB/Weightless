@@ -118,7 +118,7 @@ def test_a_failing_site_check_is_a_problem():
     result = psb.site_stage(parser_args("--mock"), runner)
 
     assert result["ok"] is False
-    assert result["problems"] == ["check: sync_site exited 1"]
+    assert result["problems"] == ["check: exit 1"]
 
 
 def test_the_real_sync_site_check_passes():
@@ -172,14 +172,20 @@ def test_unknown_quant_or_task_is_rejected():
         psb.main(["--mock", "--tasks", "nope"])
 
 
-def test_publish_ingests_the_reports_dir(tmp_path):
+def test_publish_uses_explicit_sources(tmp_path):
     runner, calls = stub_runner(0)
+    bench = tmp_path / "benchmarks"
+    bench.mkdir()
+    (bench / "q4.json").write_text(
+        json.dumps({"mock": False, "model_path": "student-q4_k_m.gguf", "tiers": [{"tier": "tier0_local_rig", "artifact_bytes": 1024}]}),
+        encoding="utf-8",
+    )
     args = parser_args()
-    args.benchmarks_dir = tmp_path / "benchmarks"
+    args.benchmarks_dir = bench
 
     result = psb.site_stage(args, runner)
 
     assert result["ok"] is True
     publish = calls[0]
-    assert "--reports-dir" in publish
-    assert publish[publish.index("--reports-dir") + 1] == str(tmp_path / "benchmarks")
+    assert "--benchmark" in publish
+    assert "--reports-dir" not in publish
