@@ -170,3 +170,16 @@ def test_unknown_quant_or_task_is_rejected():
         psb.main(["--mock", "--quants", "q2_k"])
     with pytest.raises(SystemExit):
         psb.main(["--mock", "--tasks", "nope"])
+
+
+def test_publish_ingests_the_reports_dir(tmp_path):
+    runner, calls = stub_runner(0)
+    args = parser_args()
+    args.benchmarks_dir = tmp_path / "benchmarks"
+
+    result = psb.site_stage(args, runner)
+
+    assert result["ok"] is True
+    publish = calls[0]
+    assert "--reports-dir" in publish
+    assert publish[publish.index("--reports-dir") + 1] == str(tmp_path / "benchmarks")

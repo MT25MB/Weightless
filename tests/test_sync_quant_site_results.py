@@ -163,3 +163,20 @@ def test_unknown_variant_or_tier_is_rejected():
         sqs.main(["--mock", "--variants", "q2_k"])
     with pytest.raises(SystemExit):
         sqs.main(["--mock", "--tiers", "tier9"])
+
+
+def test_publish_ingests_the_reports_dir(tmp_path):
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    args = args_for()
+    args.benchmarks_dir = tmp_path / "benchmarks"
+    result = sqs.site_stage(args, runner)
+
+    assert result["ok"] is True
+    publish = calls[0]
+    assert "--reports-dir" in publish
+    assert publish[publish.index("--reports-dir") + 1] == str(tmp_path / "benchmarks")

@@ -171,7 +171,11 @@ def site_stage(
     problems = []
     commands = []
     if not args.mock and not args.dry_run:
-        commands.append(("publish", [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]))
+        publish = [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]
+        if getattr(args, "benchmarks_dir", None) is not None:
+            # Never publish bare: that wipes the measured payload with a sample.
+            publish += ["--reports-dir", str(args.benchmarks_dir)]
+        commands.append(("publish", publish))
     commands.append(("check", [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py"), "--check"]))
     for name, command in commands:
         try:

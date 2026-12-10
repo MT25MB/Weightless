@@ -216,7 +216,13 @@ def command_stage(name: str, args: argparse.Namespace, runner) -> dict:
 def site_stage(args: argparse.Namespace, runner) -> dict:
     commands = []
     if not args.mock and not args.dry_run:
-        commands.append(("publish", [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]))
+        publish = [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py")]
+        benchmarks_dir = getattr(args, "benchmarks_dir", None)
+        if benchmarks_dir is not None:
+            # Never publish bare: sync_site would regenerate a sample payload
+            # from configs alone and wipe the measured data.
+            publish += ["--reports-dir", str(benchmarks_dir)]
+        commands.append(("publish", publish))
     commands.append(("check", [sys.executable, str(REPO_ROOT / "scripts" / "sync_site.py"), "--check"]))
     rows = []
     problems = []
