@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Honesty gate across artifacts, gates, documentation surfaces and benchmarks.
+"""Canonical honesty gate across artifacts, gates, docs and benchmarks.
+
+This is the single consolidated gate: it keeps its original surface checks
+and folds in the hardened checks from the v2-v5 variants.
 
 Sections:
 
@@ -13,6 +16,16 @@ Sections:
                MODEL_CARD.md (accuracy, p95) must equal configs/targets.yaml.
 * placeholders - reports keep explicit mock/measured labels and unmeasured
                baseline/candidate/hardware-tier rows never carry numbers.
+* records    - the v2 record invariants (derived human sizes, passed vs its
+               gates, rates in [0, 1], p95 >= mean, counts <= total).
+* metadata   - measured reports are reproducible (timestamp, model path,
+               system info, explicit all_tiers_pass agreeing with the tiers).
+* plausibility - metrics are physically possible and artifact sizes are not
+               silently zero.
+* identity   - reports name their artifact and candidate labels match their
+               GGUF paths.
+* arithmetic - every rate equals its count / total.
+* linkage    - the newest report per quant points at an existing GGUF.
 
 Usage:
     python scripts/gate_quant_honesty.py --dry-run
@@ -35,6 +48,11 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from scripts.gate_quant_honesty_v2 import artifact_linkage, record_problems_v2
+from scripts.gate_quant_honesty_v3 import MOCK_REPORTS as V3_MOCK_REPORTS
+from scripts.gate_quant_honesty_v3 import audit_metadata, measured_reports
+from scripts.gate_quant_honesty_v4 import identity_audit, plausibility_audit
+from scripts.gate_quant_honesty_v5 import arithmetic_audit
 from scripts.sync_bench_docs import figures_match, readme_figures, site_figures
 from scripts.sync_quant_audit import guardrail_rows
 from scripts.verify_release_parity import (
@@ -160,6 +178,23 @@ def compare_surfaces(figures: dict[str, dict]) -> dict:
     }
 
 
+def record_audit(benchmarks_dir: Path, *, mock: bool) -> dict:
+    """The v2 record invariants over every measured report."""
+    records = list(V3_MOCK_REPORTS) if mock else measured_reports(benchmarks_dir)
+    findings = [
+        {"report": name, "problems": record_problems_v2(name, payload)}
+        for name, payload in records
+    ]
+    problems = [problem for finding in findings for problem in finding["problems"]]
+    return {
+        "reports": len(findings),
+        "clean": sum(1 for finding in findings if not finding["problems"]),
+        "findings": findings,
+        "problems": problems,
+        "ok": not problems,
+    }
+
+
 def verify(
     model_dir: Path,
     benchmarks_dir: Path,
@@ -184,15 +219,27 @@ def verify(
     surfaces = compare_surfaces(figures)
     tier_gates = compare_tier_gates(documented, configured)
     placeholders = check_benchmarks(benchmarks_dir, site_data, mock=mock)
-    ok = (
-        artifacts["ok"]
-        and all(entry["ok"] for entry in gates.values())
-        and surfaces["ok"]
-        and tier_gates["ok"]
-        and placeholders["ok"]
-    )
+    records = record_audit(benchmarks_dir, mock=mock)
+    metadata = audit_metadata(benchmarks_dir, mock=mock)
+    plausibility = plausibility_audit(benchmarks_dir, mock=mock)
+    identity = identity_audit(benchmarks_dir, quants, mock=mock)
+    arithmetic = arithmetic_audit(benchmarks_dir, mock=mock)
+    linkage = artifact_linkage(benchmarks_dir, quants, mock=mock)
+    checks = {
+        "artifacts": artifacts["ok"],
+        "gates": all(entry["ok"] for entry in gates.values()),
+        "surfaces": surfaces["ok"],
+        "tier_gates": tier_gates["ok"],
+        "placeholders": placeholders["ok"],
+        "records": records["ok"],
+        "metadata": metadata["ok"],
+        "plausibility": plausibility["ok"],
+        "identity": identity["ok"],
+        "arithmetic": arithmetic["ok"],
+        "linkage": linkage["ok"],
+    }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_by": "scripts/gate_quant_honesty.py",
         "mock": mock,
         "artifacts": artifacts,
@@ -200,7 +247,15 @@ def verify(
         "surfaces": surfaces,
         "tier_gates": tier_gates,
         "placeholders": placeholders,
-        "ok": ok,
+        "records": records,
+        "metadata": metadata,
+        "plausibility": plausibility,
+        "identity": identity,
+        "arithmetic": arithmetic,
+        "linkage": linkage,
+        "checks": checks,
+        "failed_checks": sorted(name for name, value in checks.items() if not value),
+        "ok": all(checks.values()),
     }
 
 
@@ -274,6 +329,26 @@ def main(argv: list[str] | None = None) -> int:
         f"{len(placeholders['warnings'])} warning(s), "
         f"{len(placeholders['problems'])} problem(s)"
     )
+    records = summary["records"]
+    print(f"records      {records['clean']}/{records['reports']} report(s) clean")
+    metadata = summary["metadata"]
+    print(f"metadata     {metadata['clean']}/{metadata['measured_reports']} report(s) reproducible")
+    plausibility = summary["plausibility"]
+    print(
+        f"plausibility {plausibility['clean']}/{plausibility['reports']} report(s) plausible, "
+        f"{len(plausibility['warnings'])} warning(s)"
+    )
+    identity = summary["identity"]
+    print(f"identity     {len(identity['rows'])} report(s) checked, {len(identity['problems'])} problem(s)")
+    arithmetic = summary["arithmetic"]
+    print(f"arithmetic   {arithmetic['clean']}/{arithmetic['reports']} report(s) consistent")
+    linkage = summary["linkage"]
+    print(
+        f"linkage      {len(linkage['rows'])} quant(s) linked, "
+        f"{len(linkage['problems'])} problem(s)"
+    )
+    if summary["failed_checks"]:
+        print(f"failed checks: {summary['failed_checks']}")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     out = args.output_dir / REPORT_NAME
     out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

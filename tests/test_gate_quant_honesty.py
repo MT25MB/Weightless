@@ -189,3 +189,126 @@ def test_unknown_quant_or_task_is_rejected():
         gqh.main(["--mock", "--quants", "Q2_K"])
     with pytest.raises(SystemExit):
         gqh.main(["--mock", "--tasks", "nope"])
+
+
+def write_report(directory: Path, name: str, **tier) -> Path:
+    row = {
+        "tier": "tier0_local_rig",
+        "pass": True,
+        "p95_latency_ms": 10.0,
+        "mean_latency_ms": 5.0,
+        "tokens_per_second": 1.0,
+        "peak_rss_bytes": 1024,
+        "artifact_bytes": 1024,
+        **tier,
+    }
+    payload = {
+        "generated_at": "2026-12-09T00:00:00Z",
+        "mock": False,
+        "model_path": "student-q4_k_m.gguf",
+        "system": {"cpu": "test"},
+        "all_tiers_pass": True,
+        "tiers": [row],
+    }
+    return write(directory / name, json.dumps(payload))
+
+
+def verify_with(tmp_path: Path, reports: dict[str, dict] | None = None) -> dict:
+    bench = tmp_path / "benchmarks"
+    for name, payload in (reports or {}).items():
+        write(bench / name, json.dumps(payload))
+    return gqh.verify(
+        make_model_dir(tmp_path / "models"),
+        bench,
+        tmp_path / "r.md",
+        tmp_path / "m.md",
+        tmp_path / "s.json",
+        tmp_path / "t.yaml",
+        ["Q8_0"],
+        ["cli_helper"],
+        mock=False,
+    )
+
+
+def test_the_canonical_gate_has_every_section(tmp_path):
+    summary = verify_with(tmp_path)
+
+    assert set(summary) >= {
+        "artifacts", "gates", "surfaces", "tier_gates", "placeholders",
+        "records", "metadata", "plausibility", "identity", "arithmetic", "linkage",
+        "checks", "failed_checks",
+    }
+    assert summary["ok"] is True
+    assert summary["failed_checks"] == []
+
+
+def test_an_implausible_metric_fails_plausibility(tmp_path):
+    write_report(tmp_path / "benchmarks", "zero.json", p95_latency_ms=0)
+
+    summary = gqh.verify(
+        make_model_dir(tmp_path / "models"), tmp_path / "benchmarks",
+        tmp_path / "r.md", tmp_path / "m.md", tmp_path / "s.json", tmp_path / "t.yaml",
+        ["Q8_0"], ["cli_helper"], mock=False,
+    )
+
+    assert "plausibility" in summary["failed_checks"]
+    assert summary["ok"] is False
+
+
+def test_unreproducible_metadata_fails_the_gate(tmp_path):
+    write_report(tmp_path / "benchmarks", "nometa.json")
+    path = tmp_path / "benchmarks" / "nometa.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    del payload["system"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    summary = gqh.verify(
+        make_model_dir(tmp_path / "models"), tmp_path / "benchmarks",
+        tmp_path / "r.md", tmp_path / "m.md", tmp_path / "s.json", tmp_path / "t.yaml",
+        ["Q8_0"], ["cli_helper"], mock=False,
+    )
+
+    assert "metadata" in summary["failed_checks"]
+
+
+def test_a_fabricated_rate_fails_arithmetic(tmp_path):
+    write_report(
+        tmp_path / "benchmarks", "rates.json",
+        total=10, verifier_pass=2, verifier_pass_rate=0.9,
+    )
+
+    summary = gqh.verify(
+        make_model_dir(tmp_path / "models"), tmp_path / "benchmarks",
+        tmp_path / "r.md", tmp_path / "m.md", tmp_path / "s.json", tmp_path / "t.yaml",
+        ["Q8_0"], ["cli_helper"], mock=False,
+    )
+
+    assert "arithmetic" in summary["failed_checks"]
+
+
+def test_an_unnamed_report_fails_identity(tmp_path):
+    write_report(tmp_path / "benchmarks", "unnamed.json")
+    path = tmp_path / "benchmarks" / "unnamed.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["model_path"] = " "
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    summary = gqh.verify(
+        make_model_dir(tmp_path / "models"), tmp_path / "benchmarks",
+        tmp_path / "r.md", tmp_path / "m.md", tmp_path / "s.json", tmp_path / "t.yaml",
+        ["Q8_0"], ["cli_helper"], mock=False,
+    )
+
+    assert "identity" in summary["failed_checks"]
+
+
+def test_a_record_inconsistency_fails_records(tmp_path):
+    write_report(tmp_path / "benchmarks", "mean.json", p95_latency_ms=1.0, mean_latency_ms=2.0)
+
+    summary = gqh.verify(
+        make_model_dir(tmp_path / "models"), tmp_path / "benchmarks",
+        tmp_path / "r.md", tmp_path / "m.md", tmp_path / "s.json", tmp_path / "t.yaml",
+        ["Q8_0"], ["cli_helper"], mock=False,
+    )
+
+    assert "records" in summary["failed_checks"]
