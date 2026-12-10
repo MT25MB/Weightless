@@ -187,3 +187,16 @@ def test_a_pipeline_system_exit_is_captured_not_propagated(tmp_path):
     assert result["ok"] is False
     assert result["rows"][0]["exit"] == 2
     assert result["problems"] == ["cli_helper: pipeline exited 2"]
+
+
+def test_drive_prefix_is_honoured_without_a_platform_drive():
+    from pathlib import PurePosixPath
+
+    # POSIX has no drive concept: the prefix is read from the text so the
+    # storage policy behaves the same on Linux CI as on the workstation.
+    assert rlqb.drive_problems(PurePosixPath("C:/temp")) == [
+        "C:/temp: routed to C:, not ['D:']"
+    ]
+    assert rlqb.drive_problems(PurePosixPath("D:/Weightless")) == []
+    assert rlqb.drive_problems(PurePosixPath("relative/dir")) == []
+    assert rlqb.drive_problems(PurePosixPath("C:")) == ["C:: routed to C:, not ['D:']"]
