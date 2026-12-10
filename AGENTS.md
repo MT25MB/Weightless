@@ -15,6 +15,13 @@
 - **CLI:** `weightless --task cli_helper --quant Q4_K_M --prompt "list log files" --mock`
 - **Site check:** `python scripts/sync_site.py --check` (never run `sync_site.py` bare - see Gotchas)
 - **PowerShell 5.1:** never document `&&` or `||`; use separate commands. PowerShell strips inner double quotes from native arguments, so pass JSON via `--schema-file` instead of inline `--schema`.
+- **Environment:** `.env.example` documents the only variables read from the process environment: `WEIGHTLESS_HOME` (default `D:\Weightless\v0.1.0`), `WEIGHTLESS_OLLAMA` (default `http://127.0.0.1:11434`) and optional `LLAMA_CPP_DIR`. Nothing loads `.env` files automatically.
+- **Version:** `0.1.0`, declared in both `pyproject.toml` and `src/weightless/__init__.py` and kept in lockstep by `tests/test_version.py`.
+
+## CI
+- `.github/workflows/ci.yml` (Ubuntu, Python 3.11): installs `.[dev]`, runs `python -m pytest`, checks the site files exist, runs `check_quality.py --skip-tests`, and parses every workflow YAML.
+- `.github/workflows/pages.yml` deploys `docs/` to GitHub Pages on `main`, stamping `?v=<sha7>` onto `styles.css` / `main.js` at deploy time.
+- Reproduce Linux-only failures in WSL Ubuntu before fixing (this machine has it installed).
 
 ## Architecture & Data Flow
 1. **Configs:** YAML under `configs/` is loaded and validated by `src/weightless/task_schema.py` into strict pydantic models (`extra="forbid"`; endpoints must be loopback).
@@ -44,6 +51,7 @@
 - `build(args)`-style functions must normalize raw argparse values (a `--tasks` string) before iterating - tests call them with a raw `Namespace`.
 - Reports record whether they are mock or measured. Unmeasured rows are labelled `unmeasured: <reason>` and carry **no** numbers; measured rows carry their figures and evidence.
 - Tests must stay fast, deterministic and offline: `tmp_path` for files, `monkeypatch` for network/process boundaries, never a live GPU, Ollama server or `D:` drive.
+- Tests that need the real benchmark reports must request the `local_reports` fixture from `tests/conftest.py`: those reports are gitignored, so it skips on a fresh CI clone instead of failing.
 - Heavy outputs belong on `D:\Weightless\v0.1.0` (or `D:\OllamaModels`); never write weights, datasets or large reports to `C:` or stage them in Git.
 - HTTP response bodies are read through a size cap (`MAX_RESPONSE_BYTES`) - keep it when touching any client.
 
