@@ -918,3 +918,19 @@ def test_an_oversized_tags_listing_is_ignored(monkeypatch):
     monkeypatch.setattr(bt.urllib.request, "urlopen", lambda url, timeout=None: FakeResponse())
 
     assert bt.ollama_model_size("m", "http://127.0.0.1:1") is None
+
+
+def test_a_non_object_tags_response_is_ignored(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b"[1, 2, 3]"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(bt.urllib.request, "urlopen", lambda url, timeout=None: FakeResponse())
+
+    assert bt.ollama_model_size("m", "http://127.0.0.1:1") is None

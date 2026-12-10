@@ -177,3 +177,23 @@ def test_an_oversized_http_response_is_rejected(monkeypatch):
 
     with pytest.raises(OSError, match="exceeds"):
         WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate("cli_helper", "Q4_K_M", "p")
+
+
+def test_a_non_object_http_response_is_rejected(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b"[1, 2, 3]"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        "weightless.router.urllib.request.urlopen",
+        lambda request, timeout=None: FakeResponse(),
+    )
+
+    with pytest.raises(OSError, match="JSON object"):
+        WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate("cli_helper", "Q4_K_M", "p")

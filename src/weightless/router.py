@@ -88,6 +88,11 @@ class WeightlessRouter:
         )
         with urllib.request.urlopen(request, timeout=600) as response:
             data = json.loads(_read_capped(response).decode("utf-8-sig"))
+        if not isinstance(data, dict):
+            raise OSError(
+                f"unexpected response from {self.ollama}: expected a JSON object, "
+                f"got {type(data).__name__}"
+            )
         return str(data.get("response", ""))
 
     def generate(

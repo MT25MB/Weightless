@@ -157,6 +157,8 @@ def ollama_model_size(model: str, endpoint: str) -> int | None:
             payload = json.loads(_read_capped(response).decode("utf-8-sig"))
     except (OSError, ValueError):
         return None
+    if not isinstance(payload, dict):
+        return None
     for item in payload.get("models") or []:
         name = str(item.get("name") or "")
         if name == model or name.split(":")[0] == model:
