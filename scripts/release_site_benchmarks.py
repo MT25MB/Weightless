@@ -431,7 +431,13 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None, runner=subprocess.run) -> int:
+def run(
+    argv: list[str] | None = None,
+    runner=subprocess.run,
+    *,
+    report_name: str = REPORT_NAME,
+) -> int:
+    """The CLI body; sibling entry points reuse it with their own report name."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -451,11 +457,15 @@ def main(argv: list[str] | None = None, runner=subprocess.run) -> int:
         print(f"  pending {key}: {matrix['cells'][key]['label']}")
     out_dir = resolve_output_dir(args)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / REPORT_NAME
+    out = out_dir / report_name
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"report: {out}")
     print("site benchmarks released" if report["ok"] else "site benchmark release FAILED")
     return 0 if report["ok"] else 1
+
+
+def main(argv: list[str] | None = None, runner=subprocess.run) -> int:
+    return run(argv, runner)
 
 
 if __name__ == "__main__":
