@@ -444,3 +444,35 @@ def test_build_example_without_targets_keeps_a_label():
 
     assert len(example["input_ids"]) <= 4
     assert any(label != -100 for label in example["labels"])
+
+
+def make_plan() -> ts.TrainingPlan:
+    return ts.TrainingPlan(
+        base_model="Qwen/Qwen2.5-0.5B-Instruct",
+        output_dir=Path("out"),
+        epochs=1,
+        seed=42,
+        train_rows=10,
+        val_rows=2,
+        task_id="cli_helper_v1",
+    )
+
+
+def test_a_training_manifest_records_lora_settings():
+    payload = make_plan().to_dict()
+
+    assert ts.validate_training_manifest(payload) == []
+    assert payload["lora_r"] == ts.DEFAULT_LORA_R
+    assert payload["lora_alpha"] == ts.DEFAULT_LORA_ALPHA
+    assert payload["base_model"] == "Qwen/Qwen2.5-0.5B-Instruct"
+
+
+def test_a_training_manifest_missing_lora_settings_is_flagged():
+    payload = make_plan().to_dict()
+    del payload["lora_r"]
+    payload["learning_rate"] = 0
+
+    problems = ts.validate_training_manifest(payload)
+
+    assert "missing field: lora_r" in problems
+    assert any("learning_rate" in problem for problem in problems)

@@ -102,6 +102,32 @@ def test_split_is_deterministic_for_a_seed():
     ]
 
 
+def test_the_split_reports_per_task_balance():
+    rows = [
+        {"task_id": task, "prompt": f"{task} {index}", "response": "x"}
+        for task in ("cli_helper_v1", "json_formatter_v1")
+        for index in range(10)
+    ]
+
+    result = rmd.split_rows(rows)
+
+    for task in ("cli_helper_v1", "json_formatter_v1"):
+        counts = result["per_task"][task]
+        assert set(counts) == {"train", "val", "test"}
+        assert sum(counts.values()) == 10
+    assert sum(result["sizes"].values()) == 20
+
+
+def test_holdout_gaps_flags_a_task_missing_from_a_holdout_split():
+    per_task = {
+        "cli_helper_v1": {"train": 8, "val": 1, "test": 1},
+        "json_formatter_v1": {"train": 3, "val": 1, "test": 0},
+        "regex_builder_v1": {"train": 2, "val": 0, "test": 1},
+    }
+
+    assert rmd.holdout_gaps(per_task) == ["json_formatter_v1", "regex_builder_v1"]
+
+
 def test_splits_are_written_as_jsonl(tmp_path):
     rows = [{"task_id": "cli_helper_v1", "prompt": f"p{i}", "response": "x"} for i in range(10)]
     result = rmd.split_rows(rows)

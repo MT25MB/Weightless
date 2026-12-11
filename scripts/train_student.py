@@ -140,6 +140,64 @@ def resolve_student(
     return entry.model_id, entry
 
 
+TRAINING_MANIFEST_FIELDS = (
+    "base_model",
+    "output_dir",
+    "epochs",
+    "seed",
+    "train_rows",
+    "val_rows",
+    "task_id",
+    "lora_r",
+    "lora_alpha",
+    "lora_dropout",
+    "learning_rate",
+    "batch_size",
+    "gradient_accumulation_steps",
+    "max_seq_len",
+    "device",
+)
+
+
+def validate_training_manifest(payload: object) -> list[str]:
+    """Return schema problems in a training manifest (empty when valid)."""
+    if not isinstance(payload, dict):
+        return ["manifest is not an object"]
+    problems: list[str] = []
+    for name in TRAINING_MANIFEST_FIELDS:
+        if name not in payload:
+            problems.append(f"missing field: {name}")
+    for name in ("base_model", "output_dir", "task_id", "device"):
+        value = payload.get(name)
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{name} must be a non-empty string")
+    for name in (
+        "epochs",
+        "lora_r",
+        "lora_alpha",
+        "batch_size",
+        "gradient_accumulation_steps",
+        "max_seq_len",
+    ):
+        value = payload.get(name)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            problems.append(f"{name} must be a positive integer")
+    for name in ("seed", "train_rows", "val_rows"):
+        value = payload.get(name)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            problems.append(f"{name} must be a non-negative integer")
+    for name in ("lora_dropout", "learning_rate"):
+        value = payload.get(name)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+            problems.append(f"{name} must be a non-negative number")
+    if payload.get("learning_rate") == 0:
+        problems.append("learning_rate must be > 0")
+    resolved = payload.get("resolved_device")
+    if resolved is not None and not isinstance(resolved, str):
+        problems.append("resolved_device must be null or a string")
+    return problems
+
+
 def build_example(
     prompt_ids: list[int], target_ids: list[int], eos_id: int | None, max_seq_len: int
 ) -> dict:
@@ -418,8 +476,14 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
     # save_strategy="epoch" leaves checkpoint-* folders beside the final adapter.
     model.save_pretrained(str(plan.output_dir))
     tokenizer.save_pretrained(plan.output_dir)
+    manifest = plan.to_dict()
+    manifest_problems = validate_training_manifest(manifest)
+    if manifest_problems:
+        raise TrainingBackendError(
+            f"training manifest failed its own schema: {manifest_problems}"
+        )
     (plan.output_dir / "training_manifest.json").write_text(
-        json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8"
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
     metrics = collect_metrics(list(trainer.state.log_history), eval_metrics)
     metrics["device"] = plan.resolved_device

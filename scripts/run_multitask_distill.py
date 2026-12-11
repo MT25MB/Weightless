@@ -165,6 +165,15 @@ def filter_rows(rows: list[dict], configs: dict) -> dict:
     }
 
 
+def holdout_gaps(per_task: dict[str, dict[str, int]]) -> list[str]:
+    """Tasks present in train but missing from val or test, sorted."""
+    return sorted(
+        task
+        for task, counts in per_task.items()
+        if counts["train"] and (counts["val"] == 0 or counts["test"] == 0)
+    )
+
+
 def split_rows(rows: list[dict], seed: int = SPLIT_SEED) -> dict:
     """Dedupe by (task, normalized prompt), shuffle, cut 80/10/10, prove no overlap."""
     unique: dict[tuple[str, str], dict] = {}
@@ -195,10 +204,18 @@ def split_rows(rows: list[dict], seed: int = SPLIT_SEED) -> dict:
         for right in names[index + 1 :]:
             shared = keys[left] & keys[right]
             overlap[f"{left} & {right}"] = len(shared)
+    per_task: dict[str, dict[str, int]] = {}
+    for name, rows_ in splits.items():
+        for row in rows_:
+            task = str(row.get("task_id") or "unknown")
+            counts = per_task.setdefault(task, {"train": 0, "val": 0, "test": 0})
+            counts[name] += 1
     return {
         "seed": seed,
         "deduplicated": count,
         "sizes": {name: len(rows_) for name, rows_ in splits.items()},
+        "per_task": per_task,
+        "holdout_gaps": holdout_gaps(per_task),
         "overlap": overlap,
         "splits": splits,
         "ok": not any(overlap.values()),
