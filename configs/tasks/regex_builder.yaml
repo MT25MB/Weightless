@@ -26,6 +26,12 @@ seed_prompts:
   - "Matches semantic versions like 1.4.2 but not 1.4"
   - "Matches IPv4 addresses like 10.0.0.5 but not 999.0.0.1"
   - "Matches hex colour codes like #a8451f"
+  - "Matches US ZIP codes like 90210 but not 9021"
+  - "Matches UUIDs like 123e4567-e89b-12d3-a456-426614174000"
+  - "Matches IPv6 addresses like 2001:db8::1"
+  - "Matches phone numbers like +1-555-0100"
+  - "Matches Markdown links like [text](https://example.com)"
+  - "Matches SQL identifiers like table_name"
 
 validation:
   single_line: true

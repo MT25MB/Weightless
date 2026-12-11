@@ -33,6 +33,7 @@ from scripts import export_quant as eq
 from scripts import generate_data as gd
 from scripts import train_student as ts
 from scripts.filter_data import RowValidator, filter_jsonl
+from weightless.storage import drive_problems
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     DEFAULT_TEACHER_CONFIG_PATH,
@@ -44,6 +45,40 @@ from weightless.task_schema import (
 STAGES = 7
 DEFAULT_WORK_DIR = Path("runs/pipeline")
 SMOKE_WORK_DIR = Path("runs/smoke")
+# Task-correct offline answers; "shell" varies with the prompt (see MOCK_RULES).
+MOCK_TASK_RESPONSES = {
+    "shell": None,
+    "json": (
+        '{"event": "login", "user": "alice", "ip": "10.0.0.5", '
+        '"timestamp": "2026-12-05T14:32:00Z"}'
+    ),
+    "regex": r"^[a-z]+$",
+}
+
+
+def check_work_dir(work_dir: Path, *, mock: bool) -> list[str]:
+    """A real run must route to D:; --mock labels a C: allowance for tests."""
+    problems = drive_problems(work_dir)
+    if problems and mock:
+        print(f"mock: C: path allowed for tests ({work_dir})", file=sys.stderr)
+        return []
+    return problems
+
+
+def task_mock_response(config):
+    """Offline teacher stand-in that respects the task's answer shape."""
+    response = MOCK_TASK_RESPONSES[config.task_type]
+    if response is None:
+        return gd.deterministic_mock_response
+    return lambda prompt: response
+
+
+def task_mock_predictor(config):
+    """Offline student stand-in that respects the task's answer shape."""
+    if config.task_type == "shell":
+        return em.make_mock_predictors()[1]
+    response = MOCK_TASK_RESPONSES[config.task_type]
+    return lambda prompt: response
 
 
 @dataclass
@@ -223,6 +258,11 @@ def build_site_summary(
 
 def run_pipeline(args: argparse.Namespace) -> dict:
     """Execute every stage in order and return a JSON-serializable summary."""
+    problems = check_work_dir(args.work_dir, mock=args.mock)
+    if problems:
+        raise ValueError(
+            "; ".join(problems) + " (heavy outputs belong on D:\\Weightless\\v0.1.0)"
+        )
     paths = make_paths(args.work_dir, args.quant_type)
     if args.smoke and paths.work_dir.exists() and any(paths.work_dir.iterdir()):
         raise ValueError(
@@ -261,6 +301,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
         timeout=teacher.timeout_sec,
         think_strip=teacher.think_strip,
         enable_thinking=teacher.enable_thinking,
+        mock_response=task_mock_response(config) if args.mock else None,
     )
     log_stage(1, "generate", f"{paths.raw} ({generation.generated} rows)")
     summary["generate"] = generation.__dict__
@@ -326,7 +367,8 @@ def run_pipeline(args: argparse.Namespace) -> dict:
 
     # 5. Evaluate
     if args.mock:
-        baseline_predictor, student_predictor = em.make_mock_predictors()
+        baseline_predictor, _ = em.make_mock_predictors()
+        student_predictor = task_mock_predictor(config)
     else:
         baseline_predictor = em.make_http_predictor(args.base_model, teacher.endpoint, seed)
         student_predictor = em.make_http_predictor(str(paths.checkpoint), teacher.endpoint, seed)
@@ -373,7 +415,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
 
     # 7. Benchmark
     if args.mock:
-        _, predictor = em.make_mock_predictors()
+        predictor = task_mock_predictor(config)
         baseline = None
     else:
         predictor = em.make_http_predictor(str(paths.artifact_dir), teacher.endpoint, seed)

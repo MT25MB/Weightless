@@ -733,12 +733,16 @@ def generate_response(
     timeout: float = DEFAULT_TIMEOUT,
     think_strip: bool = False,
     enable_thinking: bool | None = None,
+    mock_response: Callable[[str], str] | None = None,
 ) -> str:
     """Return one completion, retrying transient failures with exponential backoff."""
     if mock:
-        return clean_response(
-            deterministic_mock_response(teacher_prompt), think_strip=think_strip
+        raw = (
+            mock_response(teacher_prompt)
+            if mock_response is not None
+            else deterministic_mock_response(teacher_prompt)
         )
+        return clean_response(raw, think_strip=think_strip)
 
     # Keep injected request functions two-argument; only the real client takes timeout.
     request_fn = request_fn or (lambda url, payload: request_completion(url, payload, timeout))
@@ -916,6 +920,7 @@ def generate_dataset(
     extra_seed_rows: list[dict] | None = None,
     include_config_seeds: bool = True,
     progress_fn: Callable[[str], None] | None = None,
+    mock_response: Callable[[str], str] | None = None,
 ) -> GenerationSummary:
     """Append new rows to out_path, skipping prompts already accepted or rejected."""
     max_tokens = response_token_budget(config, max_tokens)
@@ -1046,6 +1051,7 @@ def generate_dataset(
                             think_strip=False,
                             enable_thinking=enable_thinking,
                             max_attempts=max_attempts,
+                            mock_response=mock_response,
                         )
                     except GenerationError as exc:
                         summary.failed += 1

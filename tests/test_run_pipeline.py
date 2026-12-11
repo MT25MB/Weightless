@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+
+import pytest
 
 from scripts import bench_targets as bt
 from scripts import export_quant as eq
 from scripts import generate_data as gd
 from scripts import run_pipeline as rp
 from scripts import sync_site as ss
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 
 
 def read_jsonl(path):
@@ -203,3 +209,51 @@ def test_variant_artifacts_flow_to_the_site(tmp_path, monkeypatch):
         for item in data["ingestion"]
         if item["kind"] == "benchmark"
     )
+
+
+@pytest.mark.parametrize("task", ["cli_helper", "json_formatter", "regex_builder"])
+def test_mock_pipeline_runs_every_task(task, tmp_path):
+    work = tmp_path / task
+
+    code = rp.main(
+        [
+            "--task-config", str(TASKS_DIR / f"{task}.yaml"),
+            "--work-dir", str(work),
+            "--count", "20",
+            "--mock",
+        ]
+    )
+
+    assert code == 0
+    summary = json.loads((work / "pipeline_summary.json").read_text(encoding="utf-8"))
+    for stage in (
+        "generate", "filter", "split", "checkpoint", "evaluation", "export", "benchmark"
+    ):
+        assert stage in summary, stage
+    assert summary["filter"]["passed"] == summary["generate"]["generated"]
+    assert summary["filter"]["passed"] >= 10
+    assert summary["benchmark"]["all_tiers_pass"] is True
+
+
+def test_a_c_work_dir_is_labelled_in_mock(capsys):
+    assert rp.check_work_dir(Path(r"C:\temp\weightless"), mock=True) == []
+    assert "mock: C: path allowed" in capsys.readouterr().err
+
+
+def test_a_c_work_dir_fails_a_real_run():
+    assert rp.check_work_dir(Path(r"C:\temp\weightless"), mock=False)
+
+
+def test_a_d_work_dir_is_accepted():
+    assert rp.check_work_dir(Path(r"D:\Weightless\v0.1.0"), mock=False) == []
+
+
+def test_main_stops_before_writing_when_the_work_dir_is_on_c(tmp_path, capsys):
+    target = Path(r"C:\temp") / tmp_path.name
+
+    code = rp.main(["--work-dir", str(target), "--count", "10"])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "routed to C:" in captured.err
+    assert not target.exists()
