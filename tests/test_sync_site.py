@@ -639,3 +639,44 @@ def test_an_unrecognized_latest_report_names_the_file(tmp_path, capsys):
     assert "profile.json" in captured.err
     assert "unrecognized report" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_verify_site_data_flags_numbers_on_unmeasured_rows(tmp_path):
+    out = tmp_path / "site"
+    ss.write_site_data(
+        {
+            "status": "synced",
+            "tiers": [{"tier": "t", "measured": False, "p95_latency_ms": 5.0}],
+        },
+        out,
+    )
+
+    problems = ss.verify_site_data(out)
+
+    assert any("p95_latency_ms" in problem for problem in problems)
+
+
+def test_check_rejects_a_dishonest_committed_payload(tmp_path):
+    out = tmp_path / "site"
+    ss.write_site_data(
+        {
+            "status": "synced",
+            "tiers": [{"tier": "t", "measured": False, "p95_latency_ms": 5.0}],
+        },
+        out,
+    )
+
+    assert ss.main(["--check", "--out-dir", str(out)]) == 1
+
+
+def test_check_accepts_an_honest_committed_payload(tmp_path):
+    out = tmp_path / "site"
+    ss.write_site_data(
+        {
+            "status": "synced",
+            "tiers": [{"tier": "t", "measured": False, "p95_latency_ms": None}],
+        },
+        out,
+    )
+
+    assert ss.main(["--check", "--out-dir", str(out)]) == 0

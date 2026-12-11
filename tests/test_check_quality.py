@@ -280,3 +280,30 @@ def test_run_checks_includes_site_assets(tmp_path):
     findings = cq.run_checks(tmp_path, run_tests=False, tracked_files=[])
 
     assert any(finding.check == "site" for finding in findings)
+
+
+def test_a_c_storage_path_in_a_config_is_flagged(tmp_path):
+    write(
+        tmp_path / "configs" / "teacher.yaml",
+        'storage:\n  datasets_dir: "C:/weightless/data"\n',
+    )
+
+    findings = cq.check_storage_paths(tmp_path)
+
+    assert len(findings) == 1
+    assert findings[0].check == "storage"
+    assert findings[0].severity == "error"
+    assert "teacher.yaml:2" in findings[0].path
+
+
+def test_a_comment_mentioning_c_is_not_flagged(tmp_path):
+    write(tmp_path / "configs" / "teacher.yaml", "# never write to C:\\\nmodel: x\n")
+
+    assert cq.check_storage_paths(tmp_path) == []
+
+
+def test_the_real_configs_route_storage_to_d():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    assert cq.check_storage_paths(repo_root) == []

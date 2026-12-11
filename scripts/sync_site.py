@@ -26,6 +26,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from scripts.check_push_readiness import placeholder_problems
 from weightless.task_schema import (
     DEFAULT_TARGETS_CONFIG_PATH,
     TargetsConfig,
@@ -432,7 +433,7 @@ def write_site_data(data: dict, out_dir: Path = SITE_DATA_DIR) -> tuple[Path, Pa
 
 
 def verify_site_data(out_dir: Path = SITE_DATA_DIR) -> list[str]:
-    """Check the payloads exist, parse, and are referenced by the page."""
+    """Check the payloads exist, parse, are referenced, and stay honest."""
     problems: list[str] = []
     json_path = out_dir / JSON_NAME
     js_path = out_dir / JS_NAME
@@ -443,11 +444,17 @@ def verify_site_data(out_dir: Path = SITE_DATA_DIR) -> list[str]:
     if index.is_file() and f"data/{JS_NAME}" not in index.read_text(encoding="utf-8-sig"):
         problems.append(f"index.html does not reference data/{JS_NAME}")
     try:
-        json.loads(json_path.read_text(encoding="utf-8"))
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
         js_text = js_path.read_text(encoding="utf-8")
-        json.loads(js_text[js_text.index("{") : js_text.rindex("}") + 1])
+        js_payload = json.loads(js_text[js_text.index("{") : js_text.rindex("}") + 1])
     except (ValueError, OSError):
         problems.append("site payload is not valid JSON")
+        return problems
+    for name, item in ((json_path.name, payload), (js_path.name, js_payload)):
+        if isinstance(item, dict):
+            problems.extend(
+                f"{name}: {problem}" for problem in placeholder_problems(item)
+            )
     return problems
 
 

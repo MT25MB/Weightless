@@ -43,6 +43,8 @@ YAML_REF_RE = re.compile(r"configs/[A-Za-z0-9_./-]+\.ya?ml")
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 MD_DEFINITION_RE = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)", re.MULTILINE)
 EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//)", re.IGNORECASE)
+# An absolute Windows C: path in an operational file routes storage to C:.
+STORAGE_DRIVE_RE = re.compile(r"(?<![A-Za-z])[Cc]:[\\/]")
 
 
 @dataclass(frozen=True)
@@ -304,6 +306,32 @@ def check_yaml_configs(repo_root: Path, doc_files: list[Path]) -> list[Finding]:
     return findings
 
 
+def check_storage_paths(repo_root: Path) -> list[Finding]:
+    """Committed operational files must not route storage to C:."""
+    findings: list[Finding] = []
+    configs_dir = repo_root / "configs"
+    candidates = (
+        sorted(configs_dir.rglob("*.y*ml")) if configs_dir.is_dir() else []
+    )
+    env_template = repo_root / ".env.example"
+    if env_template.is_file():
+        candidates.append(env_template)
+    for path in candidates:
+        text = path.read_text(encoding="utf-8-sig")
+        for number, line in enumerate(text.splitlines(), 1):
+            # Comments may discuss C:; only live values are routed anywhere.
+            if STORAGE_DRIVE_RE.search(line.split("#", 1)[0]):
+                findings.append(
+                    Finding(
+                        "storage",
+                        "error",
+                        f"{path}:{number}",
+                        "C: path in a committed config (the storage policy is D:)",
+                    )
+                )
+    return findings
+
+
 def git_tracked_files(repo_root: Path) -> list[str] | None:
     try:
         result = subprocess.run(
@@ -367,6 +395,7 @@ def run_checks(
     findings: list[Finding] = []
     doc_files = collect_doc_files(repo_root)
     findings.extend(check_yaml_configs(repo_root, doc_files))
+    findings.extend(check_storage_paths(repo_root))
     for doc in doc_files:
         if doc.suffix.lower() == ".md":
             findings.extend(check_markdown_links(doc))
