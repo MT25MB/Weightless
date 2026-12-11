@@ -275,13 +275,28 @@ def collect_metrics(log_history: list[dict], eval_metrics: dict) -> dict:
         if "eval_loss" in entry
     ]
     train_losses = [entry["loss"] for entry in train_history]
+    # Short runs log no intermediate steps; the final Trainer summary still
+    # carries the run's average train loss under "train_loss".
+    summary_train_loss = next(
+        (
+            entry["train_loss"]
+            for entry in reversed(log_history)
+            if isinstance(entry.get("train_loss"), (int, float))
+        ),
+        None,
+    )
+    last_train_loss = (
+        summary_train_loss
+        if summary_train_loss is not None
+        else (train_losses[-1] if train_losses else None)
+    )
     eval_losses = [entry["eval_loss"] for entry in eval_history]
     epochs = [entry["epoch"] for entry in log_history if "epoch" in entry]
     final_loss = eval_metrics.get(
         "eval_loss", eval_losses[-1] if eval_losses else None
     )
     return {
-        "train_loss_last": train_losses[-1] if train_losses else None,
+        "train_loss_last": last_train_loss,
         "train_loss_history": train_history,
         "train_steps_logged": len(train_losses),
         "eval_loss_history": eval_losses,
@@ -293,9 +308,7 @@ def collect_metrics(log_history: list[dict], eval_metrics: dict) -> dict:
             else None
         ),
         "epochs_completed": int(epochs[-1]) if epochs else 0,
-        **generalization_summary(
-            train_losses[-1] if train_losses else None, final_loss
-        ),
+        **generalization_summary(last_train_loss, final_loss),
     }
 
 

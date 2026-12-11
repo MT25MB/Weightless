@@ -269,12 +269,15 @@ def export_artifact(
             primary = packaged[0]
         else:
             raise ExportError(f"merged model produced no files in {merged_dir}")
+        exported = packaged
     else:
+        exported = []
         for item in files:
             relative = item.relative_to(checkpoint) if checkpoint.is_dir() else item.name
             target = out_dir / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, target)
+            exported.append(target)
         primary = out_dir / (
             files[0].relative_to(checkpoint) if checkpoint.is_dir() else files[0].name
         )
@@ -318,6 +321,9 @@ def export_artifact(
     if status == "executed" and quantized_target is not None and quantized_target.exists():
         output_bytes = artifact_size(quantized_target)
 
+    # The artifact is every exported file, not just the first one.
+    artifact_total = sum(item.stat().st_size for item in exported)
+
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "export_status": status,
@@ -336,8 +342,8 @@ def export_artifact(
         },
         "output_dir": str(out_dir),
         "artifact": str(primary),
-        "artifact_bytes": primary.stat().st_size,
-        "artifact_bytes_human": human_size(primary.stat().st_size),
+        "artifact_bytes": artifact_total,
+        "artifact_bytes_human": human_size(artifact_total),
         "quant_type": quant_type,
         "quant_profile": profile,
         "quantization_status": status,

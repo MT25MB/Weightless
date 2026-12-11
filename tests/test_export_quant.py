@@ -389,6 +389,19 @@ def test_dry_run_on_an_empty_checkpoint_reports_an_error(tmp_path, capsys):
     assert "checkpoint has no files" in capsys.readouterr().err
 
 
+def test_artifact_bytes_totals_every_exported_file(tmp_path):
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / "adapter_config.json").write_text("{}", encoding="utf-8")
+    (checkpoint / "adapter_model.safetensors").write_bytes(b"w" * 1024)
+    expected = sum(path.stat().st_size for path in checkpoint.iterdir())
+
+    manifest = eq.export_artifact(checkpoint, tmp_path / "out", "q4_k_m")
+
+    assert manifest["artifact_bytes"] == expected
+    assert manifest["artifact_bytes"] > (checkpoint / "adapter_config.json").stat().st_size
+
+
 def test_a_c_out_dir_fails_a_real_export(tmp_path, capsys):
     checkpoint = tmp_path / "model.bin"
     checkpoint.write_bytes(b"x")

@@ -257,6 +257,19 @@ def test_collect_metrics_summarizes_history():
     assert metrics["epochs_completed"] == 2
 
 
+def test_collect_metrics_reads_the_final_train_loss_summary():
+    history = [
+        {"loss": 2.0, "epoch": 0.5, "step": 2},
+        {"eval_loss": 1.5, "epoch": 1.0, "step": 4},
+        {"train_runtime": 1.0, "train_loss": 1.2, "epoch": 1.0},
+    ]
+
+    metrics = ts.collect_metrics(history, {"eval_loss": 1.5})
+
+    assert metrics["train_loss_last"] == 1.2
+    assert metrics["generalization_gap"] is not None
+
+
 def test_collect_metrics_handles_empty_history():
     metrics = ts.collect_metrics([], {})
     assert metrics["train_loss_last"] is None
