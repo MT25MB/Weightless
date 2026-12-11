@@ -191,3 +191,64 @@ def test_profile_resolves_the_artifact_from_the_model_dir(tmp_path, monkeypatch)
     assert len(profiles) == 1
     assert profiles[0].measured is True
     assert profiles[0].artifact_bytes == 32
+
+
+def test_a_server_that_fails_to_start_is_a_labelled_placeholder(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    gguf = (
+        home / "artifacts" / "student-multi-v6" / "q4_k_m" / "s.q4_k_m.gguf"
+    )
+    gguf.parent.mkdir(parents=True)
+    gguf.write_bytes(b"x")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("llama-server did not become ready")
+
+    monkeypatch.setattr(pq, "start_server", broken)
+
+    profiles = pq.profile(
+        ["Q4_K_M"], ["cli_helper", "json_formatter"], home, mock=False
+    )
+
+    assert len(profiles) == 2
+    assert all(profile.measured is False for profile in profiles)
+    assert all("did not become ready" in profile.note for profile in profiles)
+
+
+def test_a_server_that_ignores_terminate_is_killed(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    gguf = (
+        home / "artifacts" / "student-multi-v6" / "q4_k_m" / "s.q4_k_m.gguf"
+    )
+    gguf.parent.mkdir(parents=True)
+    gguf.write_bytes(b"x")
+
+    class StubbornProcess:
+        pid = 1
+        killed = False
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise pq.subprocess.TimeoutExpired("llama-server", timeout)
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    process = StubbornProcess()
+    monkeypatch.setattr(pq, "start_server", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        pq,
+        "profile_task",
+        lambda *args, **kwargs: pq.QuantProfile(
+            "Q4_K_M", "cli_helper", measured=True, mock=False
+        ),
+    )
+
+    profiles = pq.profile(["Q4_K_M"], ["cli_helper"], home, mock=False)
+
+    assert process.killed is True
+    assert len(profiles) == 1

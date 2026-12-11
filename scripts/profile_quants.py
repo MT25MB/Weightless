@@ -254,7 +254,14 @@ def profile(
         except (FileNotFoundError, ValueError) as exc:
             profiles.extend(placeholder(quant, task, str(exc)) for task in tasks)
             continue
-        process = start_server(server, gguf, port)
+        try:
+            process = start_server(server, gguf, port)
+        except (OSError, RuntimeError) as exc:
+            profiles.extend(
+                placeholder(quant, task, f"llama-server failed to start: {exc}")
+                for task in tasks
+            )
+            continue
         try:
             predict = em.make_http_predictor(
                 str(gguf), f"http://127.0.0.1:{port}/v1", num_ctx=2048
@@ -272,7 +279,11 @@ def profile(
                 )
         finally:
             process.terminate()
-            process.wait(timeout=30)
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
     return profiles
 
 

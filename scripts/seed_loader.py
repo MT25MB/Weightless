@@ -69,12 +69,24 @@ def read_local(path: Path) -> list[dict]:
     suffix = path.suffix.casefold()
     if suffix in {".jsonl", ".ndjson"}:
         rows = []
-        for line in path.read_text(encoding="utf-8-sig").splitlines():
-            if line.strip():
-                rows.append(json.loads(line))
+        for number, line in enumerate(
+            path.read_text(encoding="utf-8-sig").splitlines(), 1
+        ):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path}:{number}: invalid JSON: {exc}") from exc
+            # Only object rows are usable downstream (extract_prompt uses .get).
+            if isinstance(row, dict):
+                rows.append(row)
         return rows
     if suffix == ".json":
-        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}: invalid JSON: {exc}") from exc
         if isinstance(payload, dict):
             for key in ("data", "rows", "records"):
                 if isinstance(payload.get(key), list):

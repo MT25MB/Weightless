@@ -12,6 +12,21 @@ from scripts import generate_data as gd
 from scripts import seed_loader as sl
 
 
+def test_a_malformed_jsonl_line_names_the_file_and_line(tmp_path):
+    path = tmp_path / "seeds.jsonl"
+    path.write_text('{"prompt": "ok"}\n{not json\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="seeds.jsonl:2"):
+        sl.read_local(path)
+
+
+def test_non_object_jsonl_rows_are_skipped(tmp_path):
+    path = tmp_path / "seeds.jsonl"
+    path.write_text('{"prompt": "ok"}\n[1, 2]\n7\n', encoding="utf-8")
+
+    assert sl.read_local(path) == [{"prompt": "ok"}]
+
+
 def write(path: Path, text: str) -> Path:
     path.write_text(text, encoding="utf-8")
     return path
