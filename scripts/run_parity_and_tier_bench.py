@@ -154,9 +154,13 @@ def markdown(report: dict) -> str:
 
 
 def write_report(
-    report: dict, output_dir: Path, now: datetime | None = None
+    report: dict,
+    output_dir: Path,
+    now: datetime | None = None,
+    *,
+    prefix: str = REPORT_PREFIX,
 ) -> tuple[Path, Path]:
-    json_path, md_path = em.timestamped_report_paths(output_dir, REPORT_PREFIX, now)
+    json_path, md_path = em.timestamped_report_paths(output_dir, prefix, now)
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(markdown(report), encoding="utf-8")
@@ -187,12 +191,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(
+def run(
     argv: list[str] | None = None,
     runner=subprocess.run,
     *,
     predictor_for=None,
+    prefix: str = REPORT_PREFIX,
 ) -> int:
+    """The CLI body; sibling entry points reuse it with their own report prefix."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -209,9 +215,18 @@ def main(
         marker = "PASS" if entry.get("ok") else "FAIL"
         print(f"{marker}  tier:{name:<9} {rsb.stage_detail(name, entry)}")
     output_dir = resolve_output_dir(args)
-    json_path, md_path = write_report(report, output_dir)
+    json_path, md_path = write_report(report, output_dir, prefix=prefix)
     print(f"reports: {json_path}, {md_path}")
     return 0 if report["ok"] else 1
+
+
+def main(
+    argv: list[str] | None = None,
+    runner=subprocess.run,
+    *,
+    predictor_for=None,
+) -> int:
+    return run(argv, runner, predictor_for=predictor_for)
 
 
 if __name__ == "__main__":
