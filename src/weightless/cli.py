@@ -9,7 +9,7 @@ from pathlib import Path
 
 from weightless.guardrails import JSON_TYPES, TASKS, GuardrailError
 from weightless.router import QUANTS, WeightlessRouter
-from weightless.task_schema import DEFAULT_TASK_CONFIG_PATH, load_task_config
+from weightless.task_schema import task_limits
 
 MOCK_RESPONSES = {
     "cli_helper": "find . -type f",
@@ -36,18 +36,6 @@ def validate_schema(parser: argparse.ArgumentParser, schema: dict) -> dict[str, 
             f"unknown schema type(s) {unknown}; expected one of {sorted(JSON_TYPES)}"
         )
     return schema
-
-
-def task_limits(task: str):
-    """The shipped task config's deterministic rules, when the file exists.
-
-    An installed wheel may not carry configs/; the runtime then keeps its
-    shape and safety checks without the config-driven caps.
-    """
-    path = DEFAULT_TASK_CONFIG_PATH.parent / f"{task}.yaml"
-    if not path.is_file():
-        return None
-    return load_task_config(path).validation
 
 
 def build_parser() -> argparse.ArgumentParser:

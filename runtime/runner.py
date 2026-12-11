@@ -34,6 +34,7 @@ from scripts.generate_data import clean_response, deterministic_mock_response
 from scripts.train_student import detect_device
 from weightless.guardrails import TASKS, GuardrailError, strip_reasoning, validate
 from weightless.prompts import format_student_prompt
+from weightless.task_schema import task_limits
 
 DEFAULT_MAX_TOKENS = 64
 DEFAULT_CTX = 2048
@@ -330,8 +331,25 @@ def verifier_reason(task: str | None, command: str) -> str | None:
     """The task guardrail's rejection reason, or None when it passes."""
     if task is None:
         return None
+    limits = task_limits(task)
     try:
-        validate(task, command)
+        validate(
+            task,
+            command,
+            schema=dict(limits.key_types) if limits and limits.key_types else None,
+            positive=(
+                [case.input for case in limits.test_cases if case.match]
+                if limits
+                else ()
+            ),
+            negative=(
+                [case.input for case in limits.test_cases if not case.match]
+                if limits
+                else ()
+            ),
+            max_chars=limits.max_chars if limits else None,
+            allow_extra_keys=limits.allow_extra_keys if limits else True,
+        )
     except GuardrailError as exc:
         return str(exc)
     return None
@@ -492,8 +510,20 @@ def main(argv: list[str] | None = None) -> int:
     except RunnerError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(command)
     reason = verifier_reason(args.task, command)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "prompt": args.prompt,
+                    "command": command,
+                    "verifier": reason,
+                    "error": None,
+                }
+            )
+        )
+        return 0 if reason is None else 1
+    print(command)
     if reason is not None:
         print(f"error: verifier rejected the answer: {reason}", file=sys.stderr)
         return 1

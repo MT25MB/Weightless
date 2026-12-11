@@ -318,3 +318,15 @@ def load_student_registry(
         return StudentRegistry.model_validate(data)
     except ValueError as exc:
         raise ConfigError(f"invalid student registry {path}: {exc}") from exc
+
+
+def task_limits(task: str) -> ValidationRules | None:
+    """The shipped task config's deterministic rules, when the file exists.
+
+    An installed wheel may not carry configs/; callers then keep their shape
+    and safety checks without the config-driven caps.
+    """
+    path = DEFAULT_TASK_CONFIG_PATH.parent / f"{task}.yaml"
+    if not path.is_file():
+        return None
+    return load_task_config(path).validation

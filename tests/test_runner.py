@@ -324,6 +324,36 @@ def test_a_single_run_can_enforce_the_task_verifier(capsys):
     assert "verifier rejected the answer: invalid_json" in capsys.readouterr().err
 
 
+def test_a_single_run_emits_a_structured_record(capsys):
+    code = runner.main(["--prompt", "Find .log files", "--mock", "--json"])
+
+    assert code == 0
+    record = json.loads(capsys.readouterr().out.strip())
+    assert set(record) == {"prompt", "command", "verifier", "error"}
+    assert record["verifier"] is None and record["error"] is None
+
+
+def test_the_task_verifier_enforces_the_length_cap(monkeypatch, capsys):
+    monkeypatch.setattr(
+        runner, "deterministic_mock_response", lambda prompt: "find " + "." * 300
+    )
+
+    code = runner.main(["--prompt", "p", "--mock", "--task", "cli_helper"])
+
+    assert code == 1
+    assert "too_long" in capsys.readouterr().err
+
+
+def test_the_task_verifier_enforces_the_closed_json_schema(monkeypatch, capsys):
+    extra = '{"event": "e", "user": "u", "ip": "i", "timestamp": "t", "extra": 1}'
+    monkeypatch.setattr(runner, "deterministic_mock_response", lambda prompt: extra)
+
+    code = runner.main(["--prompt", "p", "--mock", "--task", "json_formatter"])
+
+    assert code == 1
+    assert "extra_key:extra" in capsys.readouterr().err
+
+
 def test_the_real_gitignore_ignores_weights_and_run_dirs():
     text = (Path(__file__).resolve().parents[1] / ".gitignore").read_text(encoding="utf-8")
 
