@@ -38,6 +38,20 @@ def test_each_tier_has_memory_runtime_and_thresholds(targets, tier_name):
     assert thresholds["max_p95_latency_ms"] > 0
 
 
+def test_tier_p95_budgets_match_the_documented_envelopes(targets):
+    budgets = {
+        name: tier["benchmark_thresholds"]["max_p95_latency_ms"]
+        for name, tier in targets["tiers"].items()
+    }
+
+    assert budgets == {
+        "tier0_ryzen5900x_32gb_8gbvram": 1500,
+        "tier0_local_rig": 1500,
+        "tier1_constrained_cpu": 4000,
+        "tier2_extreme_edge": 10000,
+    }
+
+
 def test_workstation_tier_records_cpu_and_memory(targets):
     tier = targets["tiers"]["tier0_ryzen5900x_32gb_8gbvram"]
     assert tier["hardware"]["cpu_cores"] == 12
