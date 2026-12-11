@@ -699,15 +699,18 @@ def clean_response(text: str, *, think_strip: bool = False) -> str:
     """Strip a surrounding markdown fence or stray backticks from a completion.
 
     When think_strip is set, Qwen3 ... reasoning blocks are removed first so
-    only the final command remains for the deterministic verifier.
+    only the final command remains for the deterministic verifier. Both fence
+    markers the verifier rejects (backticks and tildes) are unwrapped here.
     """
     text = text.strip()
     if think_strip:
         text = strip_think_tags(text)
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if len(lines) >= 2 and lines[-1].strip() == "```":
-            text = "\n".join(lines[1:-1]).strip()
+    for marker in ("```", "~~~"):
+        if text.startswith(marker):
+            lines = text.splitlines()
+            if len(lines) >= 2 and lines[-1].strip() == marker:
+                text = "\n".join(lines[1:-1]).strip()
+            break
     return text.strip("`").strip()
 
 
@@ -774,11 +777,16 @@ def generate_response(
 
 
 def load_existing_prompts(path: Path) -> set[str]:
-    """Read normalized prompts already present so runs can resume safely."""
+    """Read normalized prompts already present so runs can resume safely.
+
+    A run interrupted mid-write can leave a truncated UTF-8 tail; decoding with
+    replacement keeps every complete line and drops the partial one (it is not
+    valid JSON, so it is skipped below and that prompt is generated again).
+    """
     if not path.is_file():
         return set()
     seen: set[str] = set()
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         if not line.strip():
             continue
         try:
@@ -814,7 +822,8 @@ def load_generation_state(out_path: Path | None) -> GenerationState:
         return GenerationState()
     try:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
+        # A corrupt sidecar (invalid JSON or a torn UTF-8 write) starts fresh.
         return GenerationState()
     if not isinstance(payload, dict):
         return GenerationState()
@@ -1051,7 +1060,10 @@ def generate_dataset(
                             summary.thinking_stripped += 1
                         if THINK_RESIDUE_RE.search(stripped):
                             leaked = True
-                        sample = stripped
+                        # Fence cleanup runs again after reasoning removal: a
+                        # fence that trailed a think block was not unwrapped
+                        # by generate_response's earlier clean_response call.
+                        sample = clean_response(stripped)
                     responses.append(sample)
                 if not responses:
                     continue

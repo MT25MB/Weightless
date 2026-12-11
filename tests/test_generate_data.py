@@ -1530,3 +1530,53 @@ def test_an_oversized_completion_response_is_rejected(monkeypatch):
 
     with pytest.raises(gd.GenerationError, match="exceeds"):
         gd.request_completion("http://127.0.0.1:1/api/generate", {})
+
+
+def test_clean_response_strips_tilde_fences():
+    assert gd.clean_response("~~~bash\nfind . -type f\n~~~") == "find . -type f"
+
+
+def test_load_generation_state_starts_fresh_on_a_non_utf8_checkpoint(tmp_path):
+    out = tmp_path / "raw.jsonl"
+    gd.checkpoint_path(out).write_bytes(b"\xff\xfe\x00garbage")
+
+    state = gd.load_generation_state(out)
+
+    assert state.batches_completed == 0
+    assert state.rejected == {}
+
+
+def test_load_existing_prompts_skips_a_truncated_utf8_tail(tmp_path):
+    out = tmp_path / "raw.jsonl"
+    complete = json.dumps({"prompt": "list log files"}) + "\n"
+    out.write_bytes(complete.encode("utf-8") + b'{"prompt": "cut \xe2\x82')
+
+    assert gd.load_existing_prompts(out) == {
+        filter_data.normalize_prompt("list log files")
+    }
+
+
+def test_a_fenced_answer_after_a_think_block_is_normalized(tmp_path, config):
+    think = gd._LT + "think" + gd._GT + "done" + gd._LT + "/think" + gd._GT
+
+    def request_fn(url, payload):
+        return {"response": "```\nfind . -type f\n```" + think}
+
+    out = tmp_path / "raw.jsonl"
+    summary = gd.generate_dataset(
+        config,
+        out,
+        1,
+        42,
+        "http://127.0.0.1:1",
+        "teacher",
+        request_fn=request_fn,
+        sleep_fn=lambda seconds: None,
+        think_strip=True,
+        max_attempts=1,
+    )
+
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert summary.generated == 1
+    assert summary.rejected == 0
+    assert rows[0]["response"] == "find . -type f"
