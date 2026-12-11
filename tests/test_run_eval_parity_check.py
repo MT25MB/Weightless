@@ -81,10 +81,23 @@ def test_d_paths_are_accepted():
     assert result["ok"] is True
 
 
+def test_a_c_ollama_dir_fails_outside_mock():
+    result = rep.check_storage(
+        Path(r"D:\Weightless\v0.1.0"), Path(r"C:\OllamaModels"), mock=False
+    )
+
+    assert result["ok"] is False
+    assert "C:" in result["problems"][0]
+
+
 def test_the_real_gitignore_ignores_weights_and_run_dirs():
     text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
 
     assert rep.gitignore_problems(text) == []
+    for pattern in ("*.gguf", "*.safetensors", "*.bin", "*.pt", "runs/", "artifacts/"):
+        assert pattern in text.splitlines()
+    for cache in (".hf_cache/", "hf-cache/"):
+        assert cache in text.splitlines()
 
 
 def test_a_gitignore_missing_patterns_is_flagged():
