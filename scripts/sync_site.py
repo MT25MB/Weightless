@@ -356,7 +356,11 @@ def build_site_data(
                 ingest(kind, path, load_json(path))
     if latest_path is not None:
         payload = load_json(latest_path)
-        ingest(classify_report(payload), latest_path, payload)
+        try:
+            kind = classify_report(payload)
+        except ValueError as exc:
+            raise ValueError(f"{latest_path}: {exc}") from exc
+        ingest(kind, latest_path, payload)
     if benchmark_path is not None:
         ingest("benchmark", benchmark_path, load_json(benchmark_path))
     if eval_path is not None:
@@ -520,9 +524,13 @@ def main(argv: list[str] | None = None) -> int:
             latest_path = latest_report(args.reports_dir)
         except FileNotFoundError as exc:
             parser.error(str(exc))
-    data = build_site_data(
-        args.benchmark, args.eval, targets, args.summary, latest_path, args.from_dir
-    )
+    try:
+        data = build_site_data(
+            args.benchmark, args.eval, targets, args.summary, latest_path, args.from_dir
+        )
+    except (TypeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
     if args.dry_run:
         print(json.dumps(data, indent=2))

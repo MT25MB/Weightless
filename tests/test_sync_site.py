@@ -586,3 +586,56 @@ def test_real_report_overrides_the_smoke_summary(tmp_path, targets):
     assert data["status"] == "synced"
     assert data["tiers"][0]["tier"] == "real-tier"
     assert data["tiers"][0]["p95_latency_ms"] == 99.0
+
+
+def test_check_detects_drift_against_report_sources(tmp_path):
+    reports = tmp_path / "benchmarks"
+    reports.mkdir()
+    report = write_report(
+        reports,
+        "benchmark.json",
+        {
+            "mock": False,
+            "model_path": "student-q4_k_m.gguf",
+            "tiers": [{"tier": "tier0_local_rig", "p95_latency_ms": 9.0}],
+        },
+    )
+    out = tmp_path / "site"
+    assert ss.main(["--from-dir", str(reports), "--out-dir", str(out)]) == 0
+    assert ss.main(["--check", "--from-dir", str(reports), "--out-dir", str(out)]) == 0
+
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    payload["tiers"][0]["p95_latency_ms"] = 12.0
+    report.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert ss.main(["--check", "--from-dir", str(reports), "--out-dir", str(out)]) == 1
+
+
+def test_an_invalid_report_file_reports_an_error(tmp_path, capsys):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+
+    code = ss.main(["--benchmark", str(bad), "--out-dir", str(tmp_path / "site")])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "invalid JSON" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_an_unrecognized_latest_report_names_the_file(tmp_path, capsys):
+    reports = tmp_path / "benchmarks"
+    reports.mkdir()
+    (reports / "profile.json").write_text(
+        json.dumps({"results": []}), encoding="utf-8"
+    )
+
+    code = ss.main(
+        ["--latest", "--reports-dir", str(reports), "--out-dir", str(tmp_path / "site")]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "profile.json" in captured.err
+    assert "unrecognized report" in captured.err
+    assert "Traceback" not in captured.err
