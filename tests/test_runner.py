@@ -17,6 +17,48 @@ def test_clean_command_strips_fences_and_keeps_first_line():
     assert runner.clean_command(" \n ") == ""
 
 
+def test_clean_command_strips_a_think_block():
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+    raw = think_open + "reasoning line" + think_close + "\nfind . -type f"
+
+    assert runner.clean_command(raw) == "find . -type f"
+
+
+def test_clean_command_drops_an_unclosed_think_block():
+    think_open = chr(60) + "think" + chr(62)
+    raw = "find . -type f\n" + think_open + "still reasoning"
+
+    assert runner.clean_command(raw) == "find . -type f"
+
+
+def test_a_think_only_answer_is_empty():
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+
+    assert runner.clean_command(think_open + "only reasoning" + think_close) == ""
+
+
+def test_an_unexpected_gguf_completion_is_reported(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    class FakeLlama:
+        def __init__(self, **kwargs):
+            pass
+
+        def create_completion(self, *args, **kwargs):
+            return {}
+
+    monkeypatch.setitem(
+        __import__("sys").modules, "llama_cpp", SimpleNamespace(Llama=FakeLlama)
+    )
+    gguf = tmp_path / "student.gguf"
+    gguf.write_bytes(b"x")
+
+    with pytest.raises(runner.RunnerError, match="unexpected llama.cpp completion"):
+        runner.infer("hi", gguf, 8, False, backend="llama_cpp", device="cpu")
+
+
 def test_infer_mock_is_offline_and_returns_safe_command():
     command = runner.infer("Find all .log files larger than 100MB", None, 64, True)
     assert command.startswith("find")

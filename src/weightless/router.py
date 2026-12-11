@@ -15,13 +15,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from weightless.guardrails import TASKS, GuardrailError, strip_reasoning, validate
+from weightless.prompts import format_student_prompt
 
 QUANTS = ("Q8_0", "Q4_K_M")
 QUANT_SUFFIX = {"Q8_0": "q8_0", "Q4_K_M": "q4_k_m"}
 DEFAULT_HOME = r"D:\Weightless\v0.1.0"
 DEFAULT_OLLAMA = "http://127.0.0.1:11434"
 DEFAULT_SERVED_MODEL = "weightless-v6-q4"
-STUDENT_PROMPT = "Request: {prompt}\nCommand: "
 # Local endpoints answer with small JSON; anything past this is a malfunction.
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
@@ -75,7 +75,7 @@ class WeightlessRouter:
     def _http_generate(self, task: str, quant: str, prompt: str) -> str:
         payload = {
             "model": self.served_model,
-            "prompt": STUDENT_PROMPT.format(prompt=prompt),
+            "prompt": format_student_prompt(prompt),
             "raw": True,
             "stream": False,
             "options": {"temperature": 0, "num_ctx": 2048},

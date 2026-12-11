@@ -197,3 +197,70 @@ def test_a_non_object_http_response_is_rejected(monkeypatch):
 
     with pytest.raises(OSError, match="JSON object"):
         WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate("cli_helper", "Q4_K_M", "p")
+
+
+def test_the_student_prompt_comes_from_one_source(monkeypatch):
+    monkeypatch.setattr(
+        "weightless.prompts.STUDENT_PROMPT_TEMPLATE", "Ask: {prompt}\nAnswer: "
+    )
+    captured = {}
+
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b'{"response": "find ."}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setattr("weightless.router.urllib.request.urlopen", fake_urlopen)
+
+    WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate(
+        "cli_helper", "Q4_K_M", "list files"
+    )
+
+    assert captured["payload"]["prompt"] == "Ask: list files\nAnswer: "
+
+
+def test_home_defaults_to_the_weightless_home_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("WEIGHTLESS_HOME", str(tmp_path / "home"))
+
+    assert WeightlessRouter().home == tmp_path / "home"
+
+
+@pytest.mark.parametrize(
+    ("task", "answer"),
+    [
+        ("cli_helper", "find . -type f"),
+        (
+            "json_formatter",
+            '{"event": "e", "user": "u", "ip": "1.2.3.4", "timestamp": "t"}',
+        ),
+        ("regex_builder", r"^[a-z]+$"),
+    ],
+)
+def test_generate_dispatches_each_task_to_its_verifier(task, answer):
+    router = WeightlessRouter(home=Path("."), generator=lambda *args: answer)
+
+    assert router.generate(task, "p") == answer
+
+
+@pytest.mark.parametrize(
+    ("task", "answer"),
+    [
+        ("cli_helper", "rm -rf /"),
+        ("json_formatter", "not json"),
+        ("regex_builder", "(a+)+"),
+    ],
+)
+def test_generate_rejects_answers_failing_their_task_verifier(task, answer):
+    router = WeightlessRouter(home=Path("."), generator=lambda *args: answer)
+
+    with pytest.raises(GuardrailError, match="no valid answer"):
+        router.generate(task, "p", max_attempts=1)

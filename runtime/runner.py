@@ -32,6 +32,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 
 from scripts.generate_data import clean_response, deterministic_mock_response
 from scripts.train_student import detect_device
+from weightless.guardrails import strip_reasoning
 from weightless.prompts import format_student_prompt
 
 DEFAULT_MAX_TOKENS = 64
@@ -56,8 +57,8 @@ class RunnerError(RuntimeError):
 
 
 def clean_command(text: str) -> str:
-    """Return one bare command line, without prose, fences, backticks or blanks."""
-    cleaned = clean_response(text)
+    """Return one bare command line, without reasoning, prose, fences or blanks."""
+    cleaned = clean_response(strip_reasoning(text))
     for line in cleaned.splitlines():
         if line.strip():
             return line.strip()
@@ -121,7 +122,10 @@ def _gguf_generate(model_path: Path, prompt: str, max_tokens: int, device: str) 
     completion = _MODEL_CACHE[key].create_completion(
         format_student_prompt(prompt), max_tokens=max_tokens, temperature=0.0
     )
-    return completion["choices"][0]["text"]
+    try:
+        return completion["choices"][0]["text"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RunnerError(f"unexpected llama.cpp completion: {completion!r}") from exc
 
 
 def _llama_cli_generate(model_path: Path, prompt: str, max_tokens: int) -> str:
