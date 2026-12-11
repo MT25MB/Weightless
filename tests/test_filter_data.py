@@ -833,3 +833,71 @@ def test_rejection_reasons_across_tasks(
         reason.startswith(expected_reason) for reason in payload["reasons"]
     )
     assert payload["triage"][expected_category] == 1
+
+
+THINK_OPEN = chr(60) + "think" + chr(62)
+THINK_CLOSE = chr(60) + "/think" + chr(62)
+
+
+def test_a_response_at_the_length_cap_is_accepted(validator):
+    cap = validator.rules.max_chars
+    response = "find " + "a" * (cap - 5)
+
+    assert len(response) == cap
+    assert validator.validate(make_row("prompt", response)) is None
+    assert validator.validate(make_row("other prompt", response + "a")) == "too_long"
+
+
+def test_a_json_response_at_the_length_cap_is_accepted(json_validator):
+    cap = json_validator.rules.max_chars
+    prefix = '{"event": "e", "user": "u", "ip": "i", "timestamp": "'
+    suffix = '"}'
+    response = prefix + "x" * (cap - len(prefix) - len(suffix)) + suffix
+
+    assert len(response) == cap
+    assert json_validator.validate(make_json_row(response)) is None
+    assert json_validator.validate(make_json_row(response + " ")) == "too_long"
+
+
+def test_a_regex_at_the_length_cap_is_accepted(regex_validator):
+    cap = regex_validator.rules.max_chars
+    response = "a" * cap
+
+    assert regex_validator.validate(make_regex_row(response)) is None
+    assert regex_validator.validate(make_regex_row(response + "a")) == "too_long"
+
+
+def test_find_exec_with_an_escaped_semicolon_is_allowed(validator):
+    response = "find . -name '*.log' -exec ls {} \\;"
+
+    assert validator.validate(make_row("list logs with details", response)) is None
+
+
+def test_a_failed_positive_regex_case_is_reported(regex_validator):
+    row = make_regex_row(r"^abc$", [{"input": "abcd", "match": True}])
+
+    assert regex_validator.validate(row) == "test_case_failed:abcd"
+
+
+def test_a_fenced_regex_answer_is_rejected(regex_validator):
+    assert regex_validator.validate(make_regex_row("```^\\d+$```")) == "markdown_fence"
+
+
+@pytest.mark.parametrize(
+    ("config_path", "response"),
+    [
+        (None, "find . -type f"),
+        (JSON_TASK_CONFIG, '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}'),
+        (REGEX_TASK_CONFIG, r"^\d+$"),
+    ],
+)
+def test_think_wrapped_answers_are_rejected_before_task_checks(config_path, response):
+    config = load_task_config(config_path) if config_path else load_task_config()
+    row = {
+        "prompt": "prompt",
+        "response": THINK_OPEN + "reasoning" + THINK_CLOSE + "\n" + response,
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    assert fd.RowValidator(config, dedupe=False).validate(row) == "thinking_leak"
