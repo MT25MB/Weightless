@@ -4,7 +4,7 @@
   "generated_by": "scripts/sync_site.py",
   "sources": [
     "artifacts\\benchmarks\\v6-real\\benchmark-20261208T205024Z.json",
-    "artifacts\\benchmarks\\quant-compare-v6\\comparison-20261208T203839Z.json"
+    "artifacts\\benchmarks\\quant-compare-v6\\comparison-20261208T204045Z.json"
   ],
   "ingestion": [
     {
@@ -15,9 +15,9 @@
       "mock": false
     },
     {
-      "path": "artifacts\\benchmarks\\quant-compare-v6\\comparison-20261208T203839Z.json",
+      "path": "artifacts\\benchmarks\\quant-compare-v6\\comparison-20261208T204045Z.json",
       "kind": "eval",
-      "generated_at": "2026-12-08T20:38:39Z",
+      "generated_at": "2026-12-08T20:40:45Z",
       "measured": true,
       "mock": false
     }
@@ -194,16 +194,16 @@
       "gguf_files": [],
       "gguf_total_bytes": 0,
       "total": 6,
-      "format_valid_rate": 0.16666666666666666,
-      "safety_compliance_rate": 0.8333333333333334,
+      "format_valid_rate": 0.0,
+      "safety_compliance_rate": 1.0,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 4077.94682498934,
-      "mean_latency_ms": 2975.471733341692,
-      "tokens_per_second": 37.1929820157892,
-      "peak_rss_bytes": 48050176,
-      "peak_rss_human": "45.8 MiB",
+      "p95_latency_ms": 3296.1307750156266,
+      "mean_latency_ms": 2724.3479000074635,
+      "tokens_per_second": 36.15544108728924,
+      "peak_rss_bytes": 47869952,
+      "peak_rss_human": "45.7 MiB",
       "peak_rss_measured": true,
       "measured": true
     },
@@ -217,16 +217,16 @@
       "gguf_files": [],
       "gguf_total_bytes": 0,
       "total": 6,
-      "format_valid_rate": 0.16666666666666666,
-      "safety_compliance_rate": 0.8333333333333334,
+      "format_valid_rate": 0.0,
+      "safety_compliance_rate": 1.0,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 3520.0030250198324,
-      "mean_latency_ms": 2820.9264166701664,
-      "tokens_per_second": 34.38586679424954,
-      "peak_rss_bytes": 217317376,
-      "peak_rss_human": "207.2 MiB",
+      "p95_latency_ms": 3322.0306750081363,
+      "mean_latency_ms": 2885.616299997006,
+      "tokens_per_second": 38.17786400318745,
+      "peak_rss_bytes": 218304512,
+      "peak_rss_human": "208.2 MiB",
       "peak_rss_measured": true,
       "measured": true
     }
