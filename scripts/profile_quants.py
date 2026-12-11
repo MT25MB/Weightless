@@ -187,6 +187,48 @@ def placeholder(quant: str, task: str, note: str) -> QuantProfile:
     return QuantProfile(quant=quant, task=task, measured=False, mock=False, note=note)
 
 
+PROFILE_METRIC_FIELDS = (
+    "p95_latency_ms",
+    "mean_latency_ms",
+    "tokens_per_second",
+    "peak_rss_bytes",
+    "guardrail_pass_rate",
+    "artifact_bytes",
+)
+
+
+def validate_profile_report(payload: object) -> list[str]:
+    """Return schema problems in a quantization profile report (empty when valid)."""
+    if not isinstance(payload, dict):
+        return ["report is not an object"]
+    problems: list[str] = []
+    for name in ("generated_at", "mock"):
+        if name not in payload:
+            problems.append(f"missing field: {name}")
+    if not isinstance(payload.get("mock"), bool):
+        problems.append("mock must be a boolean")
+    results = payload.get("results")
+    if not isinstance(results, list):
+        return problems + ["results must be a list"]
+    for index, row in enumerate(results):
+        if not isinstance(row, dict):
+            problems.append(f"results[{index}] is not an object")
+            continue
+        for name in ("quant", "task"):
+            if not isinstance(row.get(name), str) or not row[name]:
+                problems.append(f"results[{index}].{name} must be a non-empty string")
+        if not isinstance(row.get("measured"), bool):
+            problems.append(f"results[{index}].measured must be a boolean")
+            continue
+        if not row["measured"]:
+            for field_name in PROFILE_METRIC_FIELDS:
+                if row.get(field_name) is not None:
+                    problems.append(
+                        f"results[{index}]: unmeasured but has {field_name}"
+                    )
+    return problems
+
+
 def profile(
     quants: list[str],
     tasks: list[str],
@@ -309,6 +351,10 @@ def main(argv: list[str] | None = None) -> int:
         "model_dir": str(args.model_dir),
         "results": [item.to_dict() for item in profiles],
     }
+    problems = validate_profile_report(payload)
+    if problems:
+        print(f"error: profile report failed its own schema: {problems}", file=sys.stderr)
+        return 1
     json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     markdown = render_markdown(profiles, args.model_dir, args.mock)
     md_path.write_text(markdown, encoding="utf-8")

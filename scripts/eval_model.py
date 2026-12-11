@@ -805,6 +805,34 @@ def validate_eval_report(payload: object) -> list[str]:
                     problems.append(f"candidates[{index}].{name} must be a number")
                 elif not 0 <= value <= 1:
                     problems.append(f"candidates[{index}].{name} must be in [0, 1]")
+        for index, metric in enumerate(payload.get("parity") or []):
+            if not isinstance(metric, dict) or not metric.get("name"):
+                problems.append(f"parity[{index}] has no name")
+                continue
+            total = metric.get("total")
+            agreement = metric.get("agreement")
+            for field_name, value in (("total", total), ("agreement", agreement)):
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    problems.append(f"parity[{index}].{field_name} must be a non-negative integer")
+            if (
+                isinstance(total, int)
+                and isinstance(agreement, int)
+                and agreement > total
+            ):
+                problems.append(f"parity[{index}].agreement must be <= total")
+            for field_name in (
+                "verifier_regressions",
+                "safety_regressions",
+                "syntax_regressions",
+                "schema_regressions",
+                "regex_regressions",
+                "dangerous_outputs",
+            ):
+                value = metric.get(field_name)
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    problems.append(
+                        f"parity[{index}].{field_name} must be a non-negative integer"
+                    )
     else:
         problems.append("report has neither per_example nor candidates")
     return problems

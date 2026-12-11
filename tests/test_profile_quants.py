@@ -103,3 +103,39 @@ def test_think_wrapped_answers_pass_the_guardrail():
     )
 
     assert profile.guardrail_pass_rate == 1.0
+
+
+def test_a_valid_profile_report_passes_the_schema():
+    payload = {
+        "generated_at": "2026-12-11T00:00:00Z",
+        "mock": True,
+        "model_dir": r"D:\Weightless\v0.1.0",
+        "results": [
+            pq.QuantProfile(
+                "Q4_K_M", "cli_helper", measured=True, mock=True, rows=1, p95_latency_ms=1.0
+            ).to_dict()
+        ],
+    }
+
+    assert pq.validate_profile_report(payload) == []
+
+
+def test_an_unmeasured_row_with_numbers_is_flagged():
+    row = pq.QuantProfile(
+        "Q4_K_M", "cli_helper", measured=False, mock=False, p95_latency_ms=5.0, note="x"
+    ).to_dict()
+    payload = {"generated_at": "t", "mock": False, "model_dir": "D:", "results": [row]}
+
+    problems = pq.validate_profile_report(payload)
+
+    assert any("unmeasured but has p95_latency_ms" in problem for problem in problems)
+
+
+def test_a_row_without_a_measured_flag_is_flagged():
+    row = pq.QuantProfile("Q4_K_M", "cli_helper", measured=True, mock=True).to_dict()
+    del row["measured"]
+    payload = {"generated_at": "t", "mock": True, "model_dir": "D:", "results": [row]}
+
+    problems = pq.validate_profile_report(payload)
+
+    assert any("measured must be a boolean" in problem for problem in problems)

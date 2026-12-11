@@ -1156,3 +1156,52 @@ def test_split_evaluation_strips_think_blocks(config, rows):
 
     assert result.student.verifier_pass == result.test_rows
     assert result.baseline.verifier_pass == result.test_rows
+
+
+def parity_payload(agreement: int = 1, regressions: int = 0) -> dict:
+    return {
+        "generated_at": "2026-12-11T00:00:00Z",
+        "mock": True,
+        "candidates": [
+            {
+                "name": "student-q4",
+                "verifier_pass_rate": 1.0,
+                "exact_match_rate": 1.0,
+                "structural_match_rate": 1.0,
+                "format_valid_rate": 1.0,
+                "safety_compliance_rate": 1.0,
+            }
+        ],
+        "parity": [
+            {
+                "name": "student-q4",
+                "total": 1,
+                "agreement": agreement,
+                "verifier_regressions": regressions,
+                "safety_regressions": 0,
+                "syntax_regressions": 0,
+                "schema_regressions": 0,
+                "regex_regressions": 0,
+                "dangerous_outputs": 0,
+            }
+        ],
+    }
+
+
+def test_a_valid_parity_report_passes_the_schema():
+    assert em.validate_eval_report(parity_payload()) == []
+
+
+def test_a_parity_entry_with_impossible_agreement_is_flagged():
+    problems = em.validate_eval_report(parity_payload(agreement=2))
+
+    assert any("agreement must be <= total" in problem for problem in problems)
+
+
+def test_a_negative_parity_regression_count_is_flagged():
+    problems = em.validate_eval_report(parity_payload(regressions=-1))
+
+    assert any(
+        "verifier_regressions must be a non-negative integer" in problem
+        for problem in problems
+    )
