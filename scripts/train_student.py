@@ -31,6 +31,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 
 from scripts.filter_data import RowValidator
 from weightless.prompts import format_student_prompt
+from weightless.storage import drive_problems
 from weightless.task_schema import (
     DEFAULT_STUDENT_CONFIG_PATH,
     DEFAULT_TASK_CONFIG_PATH,
@@ -486,6 +487,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="override automatic CPU/DirectML/CUDA detection",
     )
     parser.add_argument("--dry-run", action="store_true", help="validate splits and print plan only")
+    parser.add_argument(
+        "--allow-c-drive",
+        action="store_true",
+        help="permit a C: output path (offline tests only; the storage policy is D:-only)",
+    )
     return parser
 
 
@@ -503,6 +509,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.learning_rate <= 0:
         parser.error("--learning-rate must be > 0")
 
+    path_problems = drive_problems(args.output_dir)
+    if path_problems and not args.allow_c_drive:
+        if args.dry_run:
+            print(
+                f"dry-run: {path_problems[0]} allowed (nothing is written)",
+                file=sys.stderr,
+            )
+        else:
+            parser.error(
+                "; ".join(path_problems)
+                + " (heavy outputs belong on D:\\Weightless\\v0.1.0)"
+            )
+
     configs = (
         [load_task_config(path) for path in args.task_config]
         if args.task_config
@@ -513,11 +532,15 @@ def main(argv: list[str] | None = None) -> int:
         model_id, student = resolve_student(args, registry)
     except KeyError as exc:
         parser.error(str(exc))
-    train_rows, val_rows, problems = load_splits(
-        args.train_data,
-        args.val_data,
-        {config.task_id: RowValidator(config) for config in configs},
-    )
+    try:
+        train_rows, val_rows, problems = load_splits(
+            args.train_data,
+            args.val_data,
+            {config.task_id: RowValidator(config) for config in configs},
+        )
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     for problem in problems:
         print(f"warning: skipped row {problem}", file=sys.stderr)
     overlap = sum(1 for problem in problems if "duplicate_" in problem)

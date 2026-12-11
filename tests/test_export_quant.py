@@ -71,7 +71,9 @@ def test_main_reports_export_error_cleanly(tmp_path, capsys):
     empty = tmp_path / "empty"
     empty.mkdir()
 
-    code = eq.main(["--checkpoint", str(empty), "--out-dir", str(tmp_path / "out")])
+    code = eq.main(
+        ["--checkpoint", str(empty), "--out-dir", str(tmp_path / "out"), "--allow-c-drive"]
+    )
 
     captured = capsys.readouterr()
     assert code == 1
@@ -319,7 +321,7 @@ def test_main_variants_writes_manifests(tmp_path, monkeypatch):
     out = tmp_path / "out"
 
     code = eq.main(
-        ["--checkpoint", str(checkpoint), "--out-dir", str(out), "--variants", "q8_0"]
+        ["--checkpoint", str(checkpoint), "--out-dir", str(out), "--variants", "q8_0", "--allow-c-drive"]
     )
 
     assert code == 0
@@ -385,3 +387,26 @@ def test_dry_run_on_an_empty_checkpoint_reports_an_error(tmp_path, capsys):
 
     assert code == 1
     assert "checkpoint has no files" in capsys.readouterr().err
+
+
+def test_a_c_out_dir_fails_a_real_export(tmp_path, capsys):
+    checkpoint = tmp_path / "model.bin"
+    checkpoint.write_bytes(b"x")
+
+    with pytest.raises(SystemExit) as exc:
+        eq.main(["--checkpoint", str(checkpoint), "--out-dir", r"C:\temp\out"])
+
+    assert exc.value.code == 2
+    assert "routed to C:" in capsys.readouterr().err
+
+
+def test_a_c_out_dir_is_labelled_in_dry_run(tmp_path, capsys):
+    checkpoint = tmp_path / "model.bin"
+    checkpoint.write_bytes(b"x")
+
+    code = eq.main(
+        ["--checkpoint", str(checkpoint), "--out-dir", r"C:\temp\out", "--dry-run"]
+    )
+
+    assert code == 0
+    assert "dry-run: C:" in capsys.readouterr().err

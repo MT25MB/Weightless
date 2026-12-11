@@ -26,6 +26,8 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from weightless.storage import drive_problems
+
 SCHEMA_VERSION = 2
 QUANT_COMMANDS = {
     "none": None,
@@ -448,6 +450,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--llama-cpp-dir", type=Path, help="directory containing llama.cpp tools")
     parser.add_argument("--execute", action="store_true", help="run the quantization command")
     parser.add_argument("--dry-run", action="store_true", help="print metadata and plan without writing")
+    parser.add_argument(
+        "--allow-c-drive",
+        action="store_true",
+        help="permit a C: output path (offline tests only; the storage policy is D:-only)",
+    )
     return parser
 
 
@@ -458,6 +465,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"checkpoint not found: {args.checkpoint}")
     if args.dry_run and args.execute:
         parser.error("--dry-run cannot be combined with --execute")
+    path_problems = drive_problems(args.out_dir)
+    if path_problems and not args.allow_c_drive:
+        if args.dry_run:
+            print(
+                f"dry-run: {path_problems[0]} allowed (nothing is written)",
+                file=sys.stderr,
+            )
+        else:
+            parser.error(
+                "; ".join(path_problems)
+                + " (heavy artifacts belong on D:\\Weightless\\v0.1.0)"
+            )
 
     if args.variants:
         if args.dry_run:

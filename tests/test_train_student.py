@@ -349,6 +349,7 @@ def test_main_reports_backend_error_cleanly(tmp_path, capsys, monkeypatch):
             "--train-data", str(train_path),
             "--val-data", str(val_path),
             "--output-dir", str(tmp_path / "student"),
+            "--allow-c-drive",
         ]
     )
 
@@ -356,6 +357,61 @@ def test_main_reports_backend_error_cleanly(tmp_path, capsys, monkeypatch):
     assert code == 1
     assert "pip install peft" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_a_c_output_dir_fails_a_real_run(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        ts.main(
+            [
+                "--train-data", str(tmp_path / "train.jsonl"),
+                "--val-data", str(tmp_path / "val.jsonl"),
+                "--output-dir", r"C:\temp\student",
+            ]
+        )
+
+    assert exc.value.code == 2
+    assert "routed to C:" in capsys.readouterr().err
+
+
+def test_a_c_output_dir_is_labelled_in_dry_run(tmp_path, capsys):
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    write_split(train_path, ["prompt one"])
+    write_split(val_path, ["prompt two"])
+
+    code = ts.main(
+        [
+            "--train-data", str(train_path),
+            "--val-data", str(val_path),
+            "--output-dir", r"C:\temp\student",
+            "--dry-run",
+        ]
+    )
+
+    assert code == 0
+    assert "dry-run: C:" in capsys.readouterr().err
+
+
+def test_a_missing_split_reports_a_clear_error(tmp_path, capsys):
+    code = ts.main(
+        [
+            "--train-data", str(tmp_path / "missing.jsonl"),
+            "--val-data", str(tmp_path / "val.jsonl"),
+            "--output-dir", str(tmp_path / "student"),
+            "--dry-run",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "train split not found" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_the_real_gitignore_ignores_weights_and_run_dirs():
+    text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+
+    for pattern in ("*.gguf", "*.safetensors", "*.bin", "*.pt", "runs/", "artifacts/"):
+        assert pattern in text.splitlines()
 
 def test_build_example_keeps_target_tokens_when_prompt_is_long():
     example = ts.build_example(list(range(20)), [100, 101, 102], eos_id=2, max_seq_len=6)
