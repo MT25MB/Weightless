@@ -210,6 +210,56 @@ def test_a_failing_site_check_fails_the_stage():
     assert "check: exit 1" in result["problems"]
 
 
+def test_the_site_check_reuses_the_published_sources(tmp_path):
+    bench = tmp_path / "benchmarks"
+    write_benchmark(bench / "q4.json")
+    write_comparison(bench / "compare.json")
+    runner, calls = stub_runner()
+    site = tmp_path / "site" / "benchmarks.js"
+    args = rsb.normalize(
+        args_for("--benchmarks-dir", str(bench), "--site-data", str(site))
+    )
+
+    rsb.site_stage(args, runner)
+
+    publish, check = calls
+    for flag in ("--benchmark", "--eval"):
+        assert flag in check
+        assert check[check.index(flag) + 1] == publish[publish.index(flag) + 1]
+    assert check[check.index("--out-dir") + 1] == str(site.parent)
+
+
+def test_an_unmeasured_tier_row_with_numbers_fails_honesty(tmp_path):
+    bench = tmp_path / "benchmarks"
+    bench.mkdir()
+    (bench / "bad.json").write_text(
+        json.dumps(
+            {
+                "mock": True,
+                "model_path": "x.gguf",
+                "tiers": [
+                    {"tier": "tier0_local_rig", "measured": False, "p95_latency_ms": 5.0}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    runner, _ = stub_runner()
+    args = rsb.normalize(
+        args_for(
+            "--benchmarks-dir", str(bench),
+            "--model-dir", str(tmp_path / "model"),
+            "--output-dir", str(tmp_path / "out"),
+        )
+    )
+
+    report = rsb.build(args, runner)
+
+    honesty = report["stages"]["honesty"]
+    assert honesty["ok"] is False
+    assert any("p95_latency_ms" in problem for problem in honesty["problems"])
+
+
 def test_the_matrix_keeps_unmeasured_cells_labelled(tmp_path):
     args = rsb.normalize(args_for("--benchmarks-dir", str(tmp_path)))
 

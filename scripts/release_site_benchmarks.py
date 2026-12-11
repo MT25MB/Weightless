@@ -246,9 +246,14 @@ def manifest_stage(args: argparse.Namespace) -> dict:
 
 
 def site_stage(args: argparse.Namespace, runner) -> dict:
-    """Publish from explicit sources (real runs only), then check."""
+    """Publish from explicit sources (real runs only), then check them.
+
+    The check reuses the same sources so it proves the committed payload equals
+    a fresh rebuild, not merely that the payload parses.
+    """
     commands: list[tuple[str, list[str]]] = []
     publish_label = None
+    sources: dict = {"benchmark": None, "eval": None}
     if not args.mock:
         sources = publish_sources(args.benchmarks_dir, args.quants)
         if sources["benchmark"] or sources["eval"]:
@@ -261,18 +266,17 @@ def site_stage(args: argparse.Namespace, runner) -> dict:
             commands.append(("publish", publish))
         else:
             publish_label = "unmeasured: no reports available to publish"
-    commands.append(
-        (
-            "check",
-            [
-                sys.executable,
-                str(SCRIPTS_DIR / "sync_site.py"),
-                "--check",
-                "--out-dir",
-                str(args.site_data.parent),
-            ],
-        )
-    )
+    check = [
+        sys.executable,
+        str(SCRIPTS_DIR / "sync_site.py"),
+        "--check",
+        "--out-dir",
+        str(args.site_data.parent),
+    ]
+    for flag, key in (("--benchmark", "benchmark"), ("--eval", "eval")):
+        if sources.get(key):
+            check += [flag, sources[key]]
+    commands.append(("check", check))
     rows: list[dict] = []
     problems: list[str] = []
     for name, command in commands:
