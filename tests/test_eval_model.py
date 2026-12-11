@@ -1078,3 +1078,81 @@ def test_adversarial_reports_are_written(tmp_path, config):
     assert payload["mock"] is True
     assert payload["cases"][0]["outcome"] == "rejected"
     assert "Weightless adversarial evaluation" in (tmp_path / "adv.md").read_text(encoding="utf-8")
+
+
+THINK_OPEN = chr(60) + "think" + chr(62)
+THINK_CLOSE = chr(60) + "/think" + chr(62)
+
+
+def think_wrapped(answer: str):
+    return lambda prompt: THINK_OPEN + "reasoning" + THINK_CLOSE + "\n" + answer
+
+
+def test_a_think_wrapped_golden_prediction_is_stripped(config):
+    rows = em.load_golden_rows(GOLDEN_DIR / "cli_helper.jsonl")[:1]
+
+    report = em.evaluate_golden(
+        rows,
+        config,
+        think_wrapped(rows[0]["response"]),
+        "wrapped",
+        timed_fn=fixed_timer,
+    )
+
+    assert not report.regressions
+    assert report.cases[0].exact_match
+
+
+def test_a_fenced_golden_prediction_is_stripped(config):
+    rows = em.load_golden_rows(GOLDEN_DIR / "cli_helper.jsonl")[:1]
+
+    report = em.evaluate_golden(
+        rows,
+        config,
+        lambda prompt: "```bash\n" + rows[0]["response"] + "\n```",
+        "fenced",
+        timed_fn=fixed_timer,
+    )
+
+    assert not report.regressions
+    assert report.cases[0].exact_match
+
+
+def test_parity_strips_think_blocks_from_both_sides(config, rows):
+    candidates = [
+        em.Candidate("student-q8", lambda prompt: "find . -type f", quant="q8_0"),
+        em.Candidate("student-q4", think_wrapped("find . -type f"), quant="q4_k_m"),
+    ]
+
+    parity = em.evaluate_parity(rows, config, candidates, "student-q8")
+
+    metric = parity.metrics[0]
+    assert metric.total == len(rows)
+    assert metric.agreement == len(rows)
+    assert metric.verifier_regressions == 0
+
+
+def test_candidate_metrics_strip_think_blocks(config, rows):
+    candidates = [em.Candidate("student-q4", think_wrapped("find . -type f"), quant="q4_k_m")]
+
+    report = em.evaluate_candidates(
+        rows,
+        config,
+        candidates,
+        timed_fn=fixed_timer,
+        rss_fn=lambda: 0,
+        vram_fn=lambda: None,
+    )
+
+    metric = report.candidates[0]
+    assert metric.format_valid == metric.total
+    assert metric.verifier_pass == metric.total
+
+
+def test_split_evaluation_strips_think_blocks(config, rows):
+    predictor = think_wrapped("find . -type f")
+
+    result = em.evaluate_rows(rows, config, predictor, predictor, "base", "student")
+
+    assert result.student.verifier_pass == result.test_rows
+    assert result.baseline.verifier_pass == result.test_rows

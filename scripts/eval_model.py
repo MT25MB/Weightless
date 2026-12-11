@@ -35,6 +35,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import generate_data as gd
 from scripts.export_quant import artifact_size, human_size
 from scripts.filter_data import RowValidator, filter_rows
+from weightless.guardrails import strip_reasoning
 from weightless.perf import current_peak_rss_bytes, current_vram_bytes, percentile
 from weightless.prompts import format_student_prompt
 from weightless.task_schema import (
@@ -350,6 +351,15 @@ class CandidateMetrics:
         return data
 
 
+def prepare_prediction(text: str) -> str:
+    """Strip think blocks and markdown fences before any verifier scores it.
+
+    Serving strips reasoning the same way (weightless.router), so an evaluation
+    must judge the answer the user would actually see.
+    """
+    return strip_reasoning(text)
+
+
 def outputs_agree(task_type: str, candidate: str, reference: str) -> bool:
     """Compare outputs task-aware: JSON by value, everything else normalized text."""
     if task_type == "json":
@@ -538,7 +548,9 @@ def evaluate_parity(
     ]
     cases: list[dict] = []
     for row in rows:
-        reference_prediction = _predict(reference.predictor, row["prompt"])
+        reference_prediction = prepare_prediction(
+            _predict(reference.predictor, row["prompt"])
+        )
         reference_reason = verifier.validate(
             {**row, "response": reference_prediction}
         )
@@ -546,7 +558,7 @@ def evaluate_parity(
             reference_prediction, config.validation
         )
         for index, candidate in enumerate(others):
-            prediction = _predict(candidate.predictor, row["prompt"])
+            prediction = prepare_prediction(_predict(candidate.predictor, row["prompt"]))
             metric = metrics[index]
             reason = verifier.validate({**row, "response": prediction})
             safe = safety_compliant_text(prediction, config.validation)
@@ -704,6 +716,7 @@ def evaluate_candidates(
         predictions: list[str] = []
         for row in rows:
             prediction, latency = timed_fn(candidate.predictor, row["prompt"])
+            prediction = prepare_prediction(prediction)
             predictions.append(prediction)
             latencies.append(latency)
             counts["format_valid"] += format_valid_text(prediction, config.validation)
@@ -1113,6 +1126,7 @@ def evaluate_rows(
             except Exception as exc:  # noqa: BLE001 - a broken predictor must not abort the report
                 print(f"warning: {name} predictor failed: {exc}", file=sys.stderr)
                 prediction = ""
+            prediction = prepare_prediction(prediction)
             first_reason = verifier.validate({**row, "response": prediction})
             reason = first_reason
             attempts = 1
@@ -1125,6 +1139,7 @@ def evaluate_rows(
                 except Exception as exc:  # noqa: BLE001 - retry must not abort the report
                     print(f"warning: {name} retry failed: {exc}", file=sys.stderr)
                     prediction = ""
+                prediction = prepare_prediction(prediction)
                 reason = verifier.validate({**row, "response": prediction})
                 attempts += 1
             example[name] = prediction
@@ -1318,6 +1333,7 @@ def evaluate_golden(
         if reference_reason is not None:
             fixture_errors.append({"prompt": prompt, "reason": reference_reason})
         prediction, latency = timed_fn(predictor, prompt)
+        prediction = prepare_prediction(prediction)
         reason = verifier.validate({**row, "response": prediction})
         cases.append(
             GoldenCase(
@@ -1753,6 +1769,7 @@ def evaluate_task(config: TaskConfig, rows: list[dict], predictor: Predictor) ->
         except Exception as exc:  # noqa: BLE001 - a broken predictor must not abort the suite
             print(f"warning: predictor failed: {exc}", file=sys.stderr)
             prediction = ""
+        prediction = prepare_prediction(prediction)
         if verifier.validate({**row, "response": prediction}) is None:
             verifier_pass += 1
         if normalize_command(prediction) == normalize_command(row["response"]):
