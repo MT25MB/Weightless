@@ -104,6 +104,8 @@ class WeightlessRouter:
         schema: dict[str, str] | None = None,
         positive: Iterable[str] = (),
         negative: Iterable[str] = (),
+        max_chars: int | None = None,
+        allow_extra_keys: bool = True,
         max_attempts: int = 2,
     ) -> str:
         """Generate, then clean and validate; retry until valid or exhausted."""
@@ -119,7 +121,13 @@ class WeightlessRouter:
             answer = strip_reasoning(generate(task, quant, prompt))
             try:
                 validate(
-                    task, answer, schema=schema, positive=positive, negative=negative
+                    task,
+                    answer,
+                    schema=schema,
+                    positive=positive,
+                    negative=negative,
+                    max_chars=max_chars,
+                    allow_extra_keys=allow_extra_keys,
                 )
                 return answer
             except GuardrailError as exc:

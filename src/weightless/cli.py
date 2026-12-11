@@ -9,6 +9,7 @@ from pathlib import Path
 
 from weightless.guardrails import JSON_TYPES, TASKS, GuardrailError
 from weightless.router import QUANTS, WeightlessRouter
+from weightless.task_schema import DEFAULT_TASK_CONFIG_PATH, load_task_config
 
 MOCK_RESPONSES = {
     "cli_helper": "find . -type f",
@@ -35,6 +36,18 @@ def validate_schema(parser: argparse.ArgumentParser, schema: dict) -> dict[str, 
             f"unknown schema type(s) {unknown}; expected one of {sorted(JSON_TYPES)}"
         )
     return schema
+
+
+def task_limits(task: str):
+    """The shipped task config's deterministic rules, when the file exists.
+
+    An installed wheel may not carry configs/; the runtime then keeps its
+    shape and safety checks without the config-driven caps.
+    """
+    path = DEFAULT_TASK_CONFIG_PATH.parent / f"{task}.yaml"
+    if not path.is_file():
+        return None
+    return load_task_config(path).validation
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -87,8 +100,19 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--schema is not valid JSON: {exc}")
         if not isinstance(schema, dict):
             parser.error("--schema must be a JSON object of key -> type")
+    limits = task_limits(args.task)
+    schema_from_config = False
+    if schema is None and limits is not None and limits.key_types:
+        schema = dict(limits.key_types)
+        schema_from_config = True
     if schema is not None:
         schema = validate_schema(parser, schema)
+    positive = args.positive or (
+        [case.input for case in limits.test_cases if case.match] if limits else []
+    )
+    negative = args.negative or (
+        [case.input for case in limits.test_cases if not case.match] if limits else []
+    )
     router = WeightlessRouter(generator=mock_generator if args.mock else None)
     if args.model:
         router.served_model = args.model
@@ -98,8 +122,12 @@ def main(argv: list[str] | None = None) -> int:
             args.prompt,
             args.quant,
             schema=schema,
-            positive=args.positive,
-            negative=args.negative,
+            positive=positive,
+            negative=negative,
+            max_chars=limits.max_chars if limits else None,
+            allow_extra_keys=(
+                limits.allow_extra_keys if limits and schema_from_config else True
+            ),
             max_attempts=args.max_attempts,
         )
     except (GuardrailError, OSError, ValueError) as exc:

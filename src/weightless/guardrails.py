@@ -113,7 +113,12 @@ def check_cli(answer: str) -> str | None:
     return None
 
 
-def check_json(answer: str, schema: dict[str, str] | None = None) -> str | None:
+def check_json(
+    answer: str,
+    schema: dict[str, str] | None = None,
+    *,
+    allow_extra_keys: bool = True,
+) -> str | None:
     """Strictly parse one JSON object and check declared key types."""
     if CONTROL_CHARS_RE.search(answer):
         return "control_character"
@@ -138,6 +143,10 @@ def check_json(answer: str, schema: dict[str, str] | None = None) -> str | None:
             expected != "bool" and isinstance(value, bool)
         ):
             return f"wrong_type:{key}"
+    if not allow_extra_keys:
+        extra = sorted(set(payload) - set(schema or {}))
+        if extra:
+            return f"extra_key:{extra[0]}"
     return None
 
 
@@ -178,12 +187,16 @@ def validate(
     schema: dict[str, str] | None = None,
     positive: Iterable[str] = (),
     negative: Iterable[str] = (),
+    max_chars: int | None = None,
+    allow_extra_keys: bool = True,
 ) -> None:
     """Run the task's guardrail, raising GuardrailError with the reason."""
+    if max_chars is not None and len(answer) > max_chars:
+        raise GuardrailError(f"too_long:{len(answer)}>{max_chars}")
     if task == "cli_helper":
         reason = check_cli(answer)
     elif task == "json_formatter":
-        reason = check_json(answer, schema)
+        reason = check_json(answer, schema, allow_extra_keys=allow_extra_keys)
     elif task == "regex_builder":
         reason = check_regex(answer, positive, negative)
     else:

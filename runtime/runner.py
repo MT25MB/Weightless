@@ -32,7 +32,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 
 from scripts.generate_data import clean_response, deterministic_mock_response
 from scripts.train_student import detect_device
-from weightless.guardrails import strip_reasoning
+from weightless.guardrails import TASKS, GuardrailError, strip_reasoning, validate
 from weightless.prompts import format_student_prompt
 
 DEFAULT_MAX_TOKENS = 64
@@ -326,10 +326,95 @@ def infer(
     return command
 
 
+def verifier_reason(task: str | None, command: str) -> str | None:
+    """The task guardrail's rejection reason, or None when it passes."""
+    if task is None:
+        return None
+    try:
+        validate(task, command)
+    except GuardrailError as exc:
+        return str(exc)
+    return None
+
+
+def load_prompts(path: Path) -> list[str]:
+    """One prompt per non-empty line; a JSON row may carry a prompt field."""
+    prompts: list[str] = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            row = None
+        if isinstance(row, dict) and isinstance(row.get("prompt"), str):
+            prompts.append(row["prompt"])
+        else:
+            prompts.append(line)
+    return prompts
+
+
+def run_batch(
+    prompts: list[str],
+    model_path: Path | None,
+    max_tokens: int,
+    mock: bool,
+    base_model: str | None = None,
+    device: str = "auto",
+    *,
+    backend: str = "auto",
+    server_url: str | None = None,
+    task: str | None = None,
+) -> dict:
+    """Run every prompt, keeping each failure visible; no invented metrics."""
+    records: list[dict] = []
+    for index, prompt in enumerate(prompts):
+        record: dict = {"index": index, "prompt": prompt}
+        try:
+            command = infer(
+                prompt,
+                model_path,
+                max_tokens,
+                mock,
+                base_model,
+                device,
+                backend=backend,
+                server_url=server_url,
+            )
+        except RunnerError as exc:
+            record.update({"command": None, "verifier": None, "error": str(exc)})
+        else:
+            record.update(
+                {
+                    "command": command,
+                    "verifier": verifier_reason(task, command),
+                    "error": None,
+                }
+            )
+        records.append(record)
+    failed = sum(
+        1
+        for record in records
+        if record["error"] is not None or record["verifier"] is not None
+    )
+    return {
+        "records": records,
+        "total": len(records),
+        "failed": failed,
+        "ok": len(records) - failed,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run one prompt and print the clean command.")
     parser.add_argument("--model-path", type=Path, help="GGUF file or HF checkpoint directory")
-    parser.add_argument("--prompt", required=True, help="plain-English request")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--prompt", help="plain-English request")
+    source.add_argument(
+        "--prompts-file",
+        type=Path,
+        help="batch input: one prompt per line, or JSONL rows with a prompt field",
+    )
     parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
     parser.add_argument("--base-model", help="base model when --model-path is a LoRA adapter")
     parser.add_argument(
@@ -349,6 +434,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="running llama-server URL for --backend llama_server",
     )
     parser.add_argument("--mock", action="store_true", help="offline deterministic predictor")
+    parser.add_argument(
+        "--task", choices=list(TASKS), help="validate each answer with this task's guardrail"
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="batch output: one JSON record per line"
+    )
     return parser
 
 
@@ -357,21 +448,54 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.max_tokens < 1:
         parser.error("--max-tokens must be >= 1")
-    try:
+    if args.prompts_file is not None:
+        if not args.prompts_file.is_file():
+            parser.error(f"prompts file not found: {args.prompts_file}")
+        prompts = load_prompts(args.prompts_file)
+        if not prompts:
+            parser.error(f"no prompts in {args.prompts_file}")
+        summary = run_batch(
+            prompts,
+            args.model_path,
+            args.max_tokens,
+            args.mock,
+            args.base_model,
+            args.device,
+            backend=args.backend,
+            server_url=args.server_url,
+            task=args.task,
+        )
+        for record in summary["records"]:
+            if args.json:
+                print(json.dumps(record))
+            elif record["error"] is not None:
+                print(f"#{record['index']} error: {record['error']}")
+            else:
+                print(f"#{record['index']} {record['command']}")
         print(
-            infer(
-                args.prompt,
-                args.model_path,
-                args.max_tokens,
-                args.mock,
-                args.base_model,
-                args.device,
-                backend=args.backend,
-                server_url=args.server_url,
-            )
+            f"batch: {summary['total']} prompt(s), {summary['ok']} ok, "
+            f"{summary['failed']} failed",
+            file=sys.stderr,
+        )
+        return 0 if summary["failed"] == 0 else 1
+    try:
+        command = infer(
+            args.prompt,
+            args.model_path,
+            args.max_tokens,
+            args.mock,
+            args.base_model,
+            args.device,
+            backend=args.backend,
+            server_url=args.server_url,
         )
     except RunnerError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(command)
+    reason = verifier_reason(args.task, command)
+    if reason is not None:
+        print(f"error: verifier rejected the answer: {reason}", file=sys.stderr)
         return 1
     return 0
 

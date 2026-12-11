@@ -14,6 +14,7 @@ from weightless.guardrails import (
     check_json,
     check_regex,
     strip_reasoning,
+    validate,
 )
 from weightless.router import WeightlessRouter
 
@@ -264,3 +265,56 @@ def test_generate_rejects_answers_failing_their_task_verifier(task, answer):
 
     with pytest.raises(GuardrailError, match="no valid answer"):
         router.generate(task, "p", max_attempts=1)
+
+
+def test_the_length_cap_is_enforced():
+    with pytest.raises(GuardrailError, match="too_long"):
+        validate("cli_helper", "find " + "." * 300, max_chars=240)
+
+
+def test_a_closed_schema_rejects_extra_keys():
+    schema = {"event": "str"}
+
+    assert check_json('{"event": "e", "extra": 1}', schema) is None
+    with pytest.raises(GuardrailError, match="extra_key:extra"):
+        validate(
+            "json_formatter",
+            '{"event": "e", "extra": 1}',
+            schema=schema,
+            allow_extra_keys=False,
+        )
+
+
+def test_the_cli_enforces_the_task_config_length_cap(monkeypatch, capsys):
+    monkeypatch.setattr(
+        wc, "mock_generator", lambda task, quant, prompt: "find " + "." * 300
+    )
+
+    code = wc.main(["--task", "cli_helper", "--prompt", "p", "--mock"])
+
+    assert code == 1
+    assert "too_long" in capsys.readouterr().err
+
+
+def test_the_cli_enforces_the_closed_json_schema(monkeypatch, capsys):
+    monkeypatch.setattr(
+        wc,
+        "mock_generator",
+        lambda task, quant, prompt: (
+            '{"event": "e", "user": "u", "ip": "i", "timestamp": "t", "extra": 1}'
+        ),
+    )
+
+    code = wc.main(["--task", "json_formatter", "--prompt", "p", "--mock"])
+
+    assert code == 1
+    assert "extra_key:extra" in capsys.readouterr().err
+
+
+def test_the_cli_enforces_the_regex_config_cases(monkeypatch, capsys):
+    monkeypatch.setattr(wc, "mock_generator", lambda task, quant, prompt: ".*")
+
+    code = wc.main(["--task", "regex_builder", "--prompt", "p", "--mock"])
+
+    assert code == 1
+    assert "negative_sample_matched" in capsys.readouterr().err

@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -233,3 +234,98 @@ def test_an_oversized_server_response_is_rejected(monkeypatch):
 
     with pytest.raises(runner.RunnerError, match="exceeds"):
         runner._llama_server_generate("http://127.0.0.1:1", "p", 8)
+
+
+def test_load_prompts_reads_plain_and_json_lines(tmp_path):
+    path = tmp_path / "prompts.jsonl"
+    path.write_text('{"prompt": "list files"}\n\nplain request\n', encoding="utf-8")
+
+    assert runner.load_prompts(path) == ["list files", "plain request"]
+
+
+def test_a_batch_run_records_every_prompt(tmp_path, capsys):
+    path = tmp_path / "prompts.txt"
+    path.write_text("Find .log files\nShow processes\n", encoding="utf-8")
+
+    code = runner.main(["--prompts-file", str(path), "--mock"])
+
+    assert code == 0
+    out = capsys.readouterr().out.splitlines()
+    assert len([line for line in out if line.startswith("#")]) == 2
+
+
+def test_a_batch_run_records_verifier_reasons(tmp_path, capsys):
+    path = tmp_path / "prompts.txt"
+    path.write_text("event=login user=alice\n", encoding="utf-8")
+
+    code = runner.main(
+        ["--prompts-file", str(path), "--mock", "--task", "json_formatter", "--json"]
+    )
+
+    assert code == 1
+    record = json.loads(capsys.readouterr().out.strip())
+    assert record["verifier"] == "invalid_json"
+    assert record["command"] == runner.deterministic_mock_response(
+        "event=login user=alice"
+    )
+
+
+def test_a_batch_records_per_item_errors(tmp_path, capsys):
+    path = tmp_path / "prompts.txt"
+    path.write_text("one\ntwo\n", encoding="utf-8")
+
+    code = runner.main(["--prompts-file", str(path), "--json"])
+
+    assert code == 1
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [record["error"] for record in records] == [
+        "--model-path is required unless --mock is set",
+        "--model-path is required unless --mock is set",
+    ]
+
+
+def test_a_missing_prompts_file_is_rejected(tmp_path):
+    with pytest.raises(SystemExit):
+        runner.main(["--prompts-file", str(tmp_path / "missing.txt"), "--mock"])
+
+
+def test_prompt_and_prompts_file_are_mutually_exclusive(tmp_path):
+    with pytest.raises(SystemExit):
+        runner.main(
+            ["--prompt", "x", "--prompts-file", str(tmp_path / "p.txt"), "--mock"]
+        )
+
+
+def test_batch_strips_think_and_fences(tmp_path, monkeypatch, capsys):
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+    monkeypatch.setattr(
+        runner,
+        "deterministic_mock_response",
+        lambda prompt: "```\nfind . -type f\n```" + think_open + "why" + think_close,
+    )
+    path = tmp_path / "prompts.txt"
+    path.write_text("anything\n", encoding="utf-8")
+
+    code = runner.main(
+        ["--prompts-file", str(path), "--mock", "--task", "cli_helper", "--json"]
+    )
+
+    assert code == 0
+    record = json.loads(capsys.readouterr().out.strip())
+    assert record["command"] == "find . -type f"
+    assert record["verifier"] is None
+
+
+def test_a_single_run_can_enforce_the_task_verifier(capsys):
+    code = runner.main(["--prompt", "event=login", "--mock", "--task", "json_formatter"])
+
+    assert code == 1
+    assert "verifier rejected the answer: invalid_json" in capsys.readouterr().err
+
+
+def test_the_real_gitignore_ignores_weights_and_run_dirs():
+    text = (Path(__file__).resolve().parents[1] / ".gitignore").read_text(encoding="utf-8")
+
+    for pattern in ("*.gguf", "*.safetensors", "*.bin", "*.pt", "runs/", "artifacts/"):
+        assert pattern in text.splitlines()
