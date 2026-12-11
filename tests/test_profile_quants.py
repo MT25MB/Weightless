@@ -139,3 +139,41 @@ def test_a_row_without_a_measured_flag_is_flagged():
     problems = pq.validate_profile_report(payload)
 
     assert any("measured must be a boolean" in problem for problem in problems)
+
+
+def test_profile_resolves_the_artifact_from_the_model_dir(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    gguf = (
+        home
+        / "artifacts"
+        / "student-multi-v6"
+        / "q4_k_m"
+        / "student-multi-v6.q4_k_m.gguf"
+    )
+    gguf.parent.mkdir(parents=True)
+    gguf.write_bytes(b"x" * 32)
+
+    class FakeProcess:
+        pid = 1
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    def fake_profile(quant, task, predict, artifact_bytes, **kwargs):
+        return pq.QuantProfile(
+            quant, task, measured=True, mock=False, artifact_bytes=artifact_bytes
+        )
+
+    monkeypatch.setattr(pq, "start_server", lambda server, model, port: FakeProcess())
+    monkeypatch.setattr(pq, "server_peak_rss", lambda process: None)
+    monkeypatch.setattr(pq, "profile_task", fake_profile)
+    monkeypatch.setattr(pq.em, "make_http_predictor", lambda *a, **k: (lambda p: p))
+
+    profiles = pq.profile(["Q4_K_M"], ["cli_helper"], home, mock=False)
+
+    assert len(profiles) == 1
+    assert profiles[0].measured is True
+    assert profiles[0].artifact_bytes == 32
