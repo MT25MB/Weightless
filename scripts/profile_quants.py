@@ -35,6 +35,7 @@ from scripts.filter_data import RowValidator, filter_rows
 from weightless.guardrails import strip_reasoning
 from weightless.perf import current_peak_rss_bytes, percentile
 from weightless.router import QUANTS, WeightlessRouter
+from weightless.storage import drive_problems
 from weightless.task_schema import load_task_config
 
 TASKS = ("cli_helper", "json_formatter", "regex_builder")
@@ -324,6 +325,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def model_dir_problems(model_dir: Path, *, mock: bool) -> list[str]:
+    """Models must live on D:; --mock labels a C: allowance for tests."""
+    problems = drive_problems(model_dir)
+    if problems and mock:
+        print(f"mock: C: path allowed for tests ({model_dir})", file=sys.stderr)
+        return []
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -334,6 +344,10 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if unknown:
         parser.error(f"unknown quant or task: {unknown}")
+    if not args.dry_run:
+        problems = model_dir_problems(args.model_dir, mock=args.mock)
+        if problems:
+            parser.error("; ".join(problems) + " (models belong on D:)")
     if args.dry_run:
         print(f"[dry-run] no files written: {len(quants) * len(tasks)} profile rows")
         for quant in quants:

@@ -75,6 +75,20 @@ def test_unknown_quant_or_task_is_rejected(tmp_path):
         pq.main(["--mock", "--tasks", "nope", "--report-dir", str(tmp_path)])
 
 
+def test_a_c_model_dir_fails_a_real_profile(tmp_path):
+    with pytest.raises(SystemExit):
+        pq.main(["--model-dir", r"C:\temp\models", "--report-dir", str(tmp_path)])
+
+
+def test_a_c_model_dir_is_labelled_in_mock(tmp_path, capsys):
+    code = pq.main(
+        ["--mock", "--model-dir", r"C:\temp\models", "--report-dir", str(tmp_path)]
+    )
+
+    assert code == 0
+    assert "mock: C: path allowed" in capsys.readouterr().err
+
+
 def test_a_failing_predictor_is_recorded_not_fatal(capsys):
     def broken(prompt):
         raise RuntimeError("server dropped")
