@@ -73,3 +73,33 @@ def test_unknown_quant_or_task_is_rejected(tmp_path):
         pq.main(["--mock", "--quant", "Q2_K", "--report-dir", str(tmp_path)])
     with pytest.raises(SystemExit):
         pq.main(["--mock", "--tasks", "nope", "--report-dir", str(tmp_path)])
+
+
+def test_a_failing_predictor_is_recorded_not_fatal(capsys):
+    def broken(prompt):
+        raise RuntimeError("server dropped")
+
+    profile = pq.profile_task(
+        "Q4_K_M", "cli_helper", broken, 0, mock=False, peak_rss_bytes=0
+    )
+
+    assert profile.measured is True
+    assert profile.guardrail_pass_rate == 0.0
+    assert "prediction error" in profile.note
+    assert "server dropped" in capsys.readouterr().err
+
+
+def test_think_wrapped_answers_pass_the_guardrail():
+    rows = pq.load_rows("cli_helper")
+    by_prompt = {row["prompt"]: row["response"] for row in rows}
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+
+    def predictor(prompt):
+        return think_open + "why" + think_close + "\n" + by_prompt[prompt]
+
+    profile = pq.profile_task(
+        "Q4_K_M", "cli_helper", predictor, 0, mock=False, peak_rss_bytes=0
+    )
+
+    assert profile.guardrail_pass_rate == 1.0

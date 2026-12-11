@@ -32,6 +32,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import eval_model as em
 from scripts.export_quant import human_size
 from scripts.filter_data import RowValidator, filter_rows
+from weightless.guardrails import strip_reasoning
 from weightless.perf import current_peak_rss_bytes, percentile
 from weightless.router import QUANTS, WeightlessRouter
 from weightless.task_schema import load_task_config
@@ -143,15 +144,23 @@ def profile_task(
     rows = load_rows(task)
     latencies: list[float] = []
     outputs: list[str] = []
+    errors = 0
     for row in rows:
         start = time.perf_counter()
-        output = predict(row["prompt"])
+        try:
+            output = predict(row["prompt"])
+        except Exception as exc:  # noqa: BLE001 - one bad call must not kill the profile
+            print(f"warning: predictor failed: {exc}", file=sys.stderr)
+            output = ""
+            errors += 1
         latencies.append((time.perf_counter() - start) * 1000)
         outputs.append(output)
+    # Serving strips reasoning before the guardrail runs, so the pass rate must
+    # judge the stripped answer too.
     passed = sum(
         1
         for row, output in zip(rows, outputs)
-        if validator.validate({**row, "response": output}) is None
+        if validator.validate({**row, "response": strip_reasoning(output)}) is None
     )
     tokens = sum(max(1, len(text.split())) for text in outputs)
     seconds = sum(latencies) / 1000
@@ -169,6 +178,7 @@ def profile_task(
         ),
         guardrail_pass_rate=passed / len(rows) if rows else 0.0,
         artifact_bytes=artifact_bytes,
+        note=f"{errors} prediction error(s)" if errors else "",
     )
 
 
