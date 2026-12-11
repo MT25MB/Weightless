@@ -173,7 +173,13 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="Exit code: 1 when either half reports a failure, 2 on invalid input.",
     )
     parser.add_argument("--tasks", default=",".join(TASKS))
-    parser.add_argument("--variants", default=",".join(VARIANTS))
+    parser.add_argument(
+        "--variants",
+        "--quants",
+        dest="variants",
+        default=",".join(VARIANTS),
+        help="comma-separated quant variants (--quants is an alias)",
+    )
     parser.add_argument("--tiers", default=",".join(TIERS))
     parser.add_argument("--model-dir", type=Path, default=DEFAULT_MODEL_DIR)
     parser.add_argument("--ollama-dir", type=Path, default=DEFAULT_OLLAMA_DIR)
