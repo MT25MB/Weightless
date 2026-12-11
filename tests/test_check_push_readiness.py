@@ -124,6 +124,27 @@ def test_workspace_accepts_gitignored_heavy_files(tmp_path):
     assert result["blocking"] == []
 
 
+def test_nested_task_candidates_are_audited_for_placeholders():
+    payload = {
+        "tasks": [
+            {
+                "task_id": "t",
+                "candidates": [
+                    {"name": "student", "measured": False, "p95_latency_ms": 5.0}
+                ],
+            }
+        ]
+    }
+
+    assert cpr.placeholder_problems(payload) == [
+        "student: unmeasured but has p95_latency_ms"
+    ]
+
+
+def test_non_object_rows_are_ignored_by_the_placeholder_audit():
+    assert cpr.placeholder_problems({"tiers": [1], "candidates": [None]}) == []
+
+
 def test_benchmarks_flag_unlabelled_and_placeholder_rows(tmp_path):
     good = {"mock": False, "tiers": [{"tier": "t0", "p95_latency_ms": 1.0}]}
     (tmp_path / "measured.json").write_text(json.dumps(good), encoding="utf-8")

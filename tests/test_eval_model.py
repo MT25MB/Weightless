@@ -1192,6 +1192,33 @@ def test_a_valid_parity_report_passes_the_schema():
     assert em.validate_eval_report(parity_payload()) == []
 
 
+def test_main_golden_fixture_error_exits_1(tmp_path):
+    golden = tmp_path / "golden.jsonl"
+    golden.write_text(
+        json.dumps(
+            {
+                "prompt": "p",
+                "response": "```fenced```",
+                "task_id": "cli_helper_v1",
+                "teacher_model": "t",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    code = em.main(
+        [
+            "--golden", str(golden),
+            "--mock",
+            "--golden-out-json", str(tmp_path / "g.json"),
+            "--golden-out-md", str(tmp_path / "g.md"),
+        ]
+    )
+
+    assert code == 1
+
+
 def test_a_parity_entry_with_impossible_agreement_is_flagged():
     problems = em.validate_eval_report(parity_payload(agreement=2))
 

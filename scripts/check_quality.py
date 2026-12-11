@@ -37,7 +37,17 @@ import yaml
 
 DOC_FILES = ("README.md", "MODEL_CARD.md")
 SITE_GLOBS = ("docs/**/*.html",)
-MODEL_BINARY_SUFFIXES = {".gguf", ".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".onnx"}
+MODEL_BINARY_SUFFIXES = {
+    ".gguf",
+    ".safetensors",
+    ".bin",
+    ".pt",
+    ".pth",
+    ".ckpt",
+    ".onnx",
+    ".h5",
+    ".tflite",
+}
 RELEASE_FOLDERS = ("dist", "build", "artifacts", "runs", "reports", "data")
 YAML_REF_RE = re.compile(r"configs/[A-Za-z0-9_./-]+\.ya?ml")
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")

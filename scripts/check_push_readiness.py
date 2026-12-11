@@ -264,9 +264,19 @@ def check_workspace(repo_root: Path) -> dict:
 
 
 def placeholder_problems(payload: dict) -> list[str]:
-    """Explicitly unmeasured rows must not carry measurement numbers."""
+    """Explicitly unmeasured rows must not carry measurement numbers.
+
+    Rows are audited at the top level and nested under task entries, so a
+    per-task candidate cannot hide fabricated figures.
+    """
     problems = []
-    for row in (payload.get("tiers") or []) + (payload.get("candidates") or []):
+    rows = list(payload.get("tiers") or []) + list(payload.get("candidates") or [])
+    for task in payload.get("tasks") or []:
+        if isinstance(task, dict):
+            rows.extend(task.get("candidates") or [])
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
         if "measured" not in row or row["measured"]:
             continue
         label = row.get("tier") or row.get("name") or "unnamed"

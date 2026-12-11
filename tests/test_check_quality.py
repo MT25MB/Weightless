@@ -120,6 +120,18 @@ def test_tracked_model_binary_and_pycache_are_errors(tmp_path):
     assert {finding.check for finding in errors} == {"artifact", "pycache"}
 
 
+def test_other_weight_formats_are_tracked_errors(tmp_path):
+    findings = cq.check_artifacts(
+        tmp_path, tracked=["weights/model.h5", "weights/model.tflite"]
+    )
+
+    errors = [finding for finding in findings if finding.severity == "error"]
+    assert {finding.path for finding in errors} == {
+        "weights/model.h5",
+        "weights/model.tflite",
+    }
+
+
 def test_release_folder_binaries_and_pycache_warn(tmp_path):
     write(tmp_path / "artifacts" / "student-q4" / "model.gguf", "weights")
     write(tmp_path / "runs" / "demo" / "adapter.safetensors", "weights")
