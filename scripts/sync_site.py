@@ -141,16 +141,28 @@ def candidate_entry(row: dict, measured: bool = True) -> dict:
     return entry
 
 
+def row_measured(report_measured: bool, row: dict) -> bool:
+    """A row keeps an explicit unmeasured flag; otherwise it inherits the report."""
+    return report_measured and row.get("measured") is not False
+
+
 def normalize_benchmark(payload: dict) -> dict:
     measured = not bool(payload.get("mock", False))
     tiers = []
     for tier in payload.get("tiers") or []:
         if isinstance(tier, dict):
-            tiers.append({**pick(tier, TIER_FIELDS), "measured": measured})
+            tiers.append(
+                {**pick(tier, TIER_FIELDS), "measured": row_measured(measured, tier)}
+            )
     artifacts = []
     for artifact in payload.get("artifacts") or []:
         if isinstance(artifact, dict):
-            artifacts.append({**pick(artifact, ARTIFACT_FIELDS), "measured": measured})
+            artifacts.append(
+                {
+                    **pick(artifact, ARTIFACT_FIELDS),
+                    "measured": row_measured(measured, artifact),
+                }
+            )
     system = payload.get("system")
     return {
         "tiers": tiers,
@@ -166,7 +178,7 @@ def normalize_eval(payload: dict) -> dict:
     tasks: list[dict] = []
     if isinstance(payload.get("candidates"), list):
         candidates = [
-            candidate_entry(item, measured)
+            candidate_entry(item, row_measured(measured, item))
             for item in payload["candidates"]
             if isinstance(item, dict)
         ]
@@ -177,7 +189,7 @@ def normalize_eval(payload: dict) -> dict:
                 {
                     "task_id": task.get("task_id"),
                     "candidates": [
-                        candidate_entry(item, measured)
+                        candidate_entry(item, row_measured(measured, item))
                         for item in task.get("candidates") or []
                         if isinstance(item, dict)
                     ],
@@ -190,7 +202,8 @@ def normalize_eval(payload: dict) -> dict:
             metrics = payload[role]
             candidates.append(
                 candidate_entry(
-                    {**metrics, "name": metrics.get("model"), "role": role}, measured
+                    {**metrics, "name": metrics.get("model"), "role": role},
+                    row_measured(measured, metrics),
                 )
             )
     elif isinstance(payload.get("tasks"), list):

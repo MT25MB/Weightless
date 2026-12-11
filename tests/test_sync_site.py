@@ -680,3 +680,45 @@ def test_check_accepts_an_honest_committed_payload(tmp_path):
     )
 
     assert ss.main(["--check", "--out-dir", str(out)]) == 0
+
+
+def test_an_explicitly_unmeasured_tier_stays_unmeasured(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "benchmark.json",
+        {
+            "mock": False,
+            "tiers": [
+                {"tier": "measured_one", "p95_latency_ms": 5.0, "measured": True},
+                {"tier": "pending_one", "p95_latency_ms": None, "measured": False},
+            ],
+        },
+    )
+
+    data = ss.build_site_data(benchmark_path=path, targets=targets)
+
+    by_name = {row["tier"]: row for row in data["tiers"]}
+    assert by_name["measured_one"]["measured"] is True
+    assert by_name["pending_one"]["measured"] is False
+    assert by_name["pending_one"]["p95_latency_ms"] is None
+
+
+def test_an_explicitly_unmeasured_candidate_stays_unmeasured(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "eval.json",
+        {
+            "mock": False,
+            "candidates": [
+                {"name": "measured-student", "verifier_pass_rate": 1.0},
+                {"name": "pending-student", "measured": False},
+            ],
+        },
+    )
+
+    data = ss.build_site_data(eval_path=path, targets=targets)
+
+    by_name = {row["name"]: row for row in data["candidates"]}
+    assert by_name["measured-student"]["measured"] is True
+    assert by_name["pending-student"]["measured"] is False
+    assert by_name["pending-student"]["verifier_pass_rate"] is None
