@@ -74,6 +74,23 @@ def test_router_quants_have_export_profiles():
         assert QUANT_SUFFIX[quant] in QUANT_COMMANDS, quant
 
 
+def test_variant_names_agree_across_modules():
+    from scripts import release_site_benchmarks as rsb
+    from scripts import run_eval_parity_check as rep
+    from scripts import run_live_quant_build as rlb
+    from scripts import sync_quant_site_results as sqs
+
+    variants = {
+        tuple(rsb.QUANTS),
+        tuple(rep.VARIANTS),
+        tuple(rlb.VARIANTS),
+        tuple(sqs.VARIANTS),
+    }
+
+    assert len(variants) == 1
+    assert set(sqs.CANONICAL) == set(rsb.QUANTS)
+
+
 def test_the_profiler_tasks_are_the_runtime_tasks():
     from scripts.profile_quants import TASKS as profile_tasks
     from weightless.guardrails import TASKS as runtime_tasks
