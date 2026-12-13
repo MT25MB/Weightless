@@ -295,6 +295,15 @@ def test_export_variants_writes_combined_manifest(tmp_path, monkeypatch):
     assert combined == payload
 
 
+def test_export_variants_rejects_an_unknown_profile(tmp_path):
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / "model.bin").write_bytes(b"x")
+
+    with pytest.raises(eq.ExportError, match="unsupported quant type"):
+        eq.export_variants(checkpoint, tmp_path / "out", ["q2_k"])
+
+
 def test_main_variants_dry_run_writes_nothing(tmp_path, capsys):
     checkpoint = tmp_path / "student.gguf"
     checkpoint.write_bytes(b"x")
