@@ -240,6 +240,27 @@ def test_a_c_work_dir_is_labelled_in_mock(capsys):
     assert "mock: C: path allowed" in capsys.readouterr().err
 
 
+def test_the_summary_records_every_stage_in_order(tmp_path):
+    work = tmp_path / "pipeline"
+
+    assert rp.main(["--work-dir", str(work), "--count", "10", "--mock"]) == 0
+
+    summary = json.loads((work / "pipeline_summary.json").read_text(encoding="utf-8"))
+    stage_keys = [
+        key
+        for key in summary
+        if key
+        in {
+            "generate", "filter", "split", "checkpoint",
+            "evaluation", "export", "benchmark", "report_dir",
+        }
+    ]
+    assert stage_keys == [
+        "generate", "filter", "split", "checkpoint",
+        "evaluation", "export", "benchmark", "report_dir",
+    ]
+
+
 def test_a_c_work_dir_fails_a_real_run():
     assert rp.check_work_dir(Path(r"C:\temp\weightless"), mock=False)
 
