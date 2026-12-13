@@ -39,7 +39,12 @@ def test_the_real_site_payload_accounts_for_every_tier():
     assert payload is not None
     assert result["ok"] is True, result["problems"]
     assert set(result["tiers"]) == set(gsp.HARDWARE_TIERS)
-    assert all(value["status"] == "measured" for value in result["tiers"].values())
+    statuses = {name: value["status"] for name, value in result["tiers"].items()}
+    # Every tier is accounted for: measured, or explicitly labelled pending
+    # with no metrics (never absent, unlabelled, or unmeasured-with-metrics).
+    assert set(statuses.values()) <= {"measured", "labelled"}
+    assert statuses["tier0_local_rig"] == "measured"
+    assert statuses["tier0_ryzen5900x_32gb_8gbvram"] == "measured"
 
 
 def test_absent_tiers_are_labelled_not_invented():

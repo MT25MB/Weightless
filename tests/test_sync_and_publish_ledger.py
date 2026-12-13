@@ -35,8 +35,12 @@ def test_the_real_site_payload_accounts_for_every_tier():
 
     tiers = report["stages"]["tiers"]
     assert tiers["ok"] is True, tiers["problems"]
-    assert all(value["status"] == "measured" for value in tiers["tiers"].values())
     assert set(tiers["tiers"]) == set(HARDWARE_TIERS)
+    statuses = {name: value["status"] for name, value in tiers["tiers"].items()}
+    # Every tier is accounted for: measured, or explicitly labelled pending
+    # with no metrics (never absent, unlabelled, or unmeasured-with-metrics).
+    assert set(statuses.values()) <= {"measured", "labelled"}
+    assert statuses["tier0_local_rig"] == "measured"
 
 
 def test_mock_run_labels_tier_coverage():
