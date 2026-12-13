@@ -697,6 +697,25 @@ def test_check_accepts_an_honest_committed_payload(tmp_path):
     assert ss.main(["--check", "--out-dir", str(out)]) == 0
 
 
+def test_check_fails_on_an_invalid_committed_payload(tmp_path, capsys):
+    out = tmp_path / "site"
+    out.mkdir()
+    (out / "benchmarks.json").write_text("{broken", encoding="utf-8")
+
+    code = ss.main(["--check", "--out-dir", str(out)])
+
+    assert code == 1
+    assert "stale" in capsys.readouterr().err
+
+
+def test_the_payload_and_script_are_deterministic(targets):
+    first = ss.build_site_data(targets=targets)
+    second = ss.build_site_data(targets=targets)
+
+    assert first == second
+    assert ss.render_js(first) == ss.render_js(second)
+
+
 def test_an_explicitly_unmeasured_tier_stays_unmeasured(tmp_path, targets):
     path = write_report(
         tmp_path,
