@@ -33,6 +33,10 @@ def test_clean_command_drops_an_unclosed_think_block():
     assert runner.clean_command(raw) == "find . -type f"
 
 
+def test_clean_command_strips_a_trailing_newline():
+    assert runner.clean_command("find . -type f\n\n") == "find . -type f"
+
+
 def test_a_think_only_answer_is_empty():
     think_open = chr(60) + "think" + chr(62)
     think_close = chr(60) + "/think" + chr(62)

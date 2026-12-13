@@ -961,6 +961,20 @@ def test_a_nested_multiline_fence_fails_the_single_line_rule_first(validator):
     assert validator.validate(make_row("prompt", response)) == "multi_line"
 
 
+def test_a_trailing_newline_is_multi_line_for_the_filter(validator):
+    assert validator.validate(make_row("prompt", "find . -type f\n")) == "multi_line"
+
+
+def test_inline_backticks_are_rejected_per_task(validator, json_validator):
+    assert validator.validate(make_row("prompt", "find . `head`")) == "backtick"
+    assert (
+        json_validator.validate(
+            make_json_row('{"event": "a`b", "user": "u", "ip": "i", "timestamp": "t"}')
+        )
+        == "backtick"
+    )
+
+
 def test_a_blocked_substring_wins_over_an_allowed_first_token(validator):
     response = "find . -exec rm -rf / {} \\;"
 
