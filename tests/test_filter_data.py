@@ -80,6 +80,40 @@ def test_disallowed_first_command_token_rejected(validator, response, reason):
     assert validator.validate(make_row("prompt", response)) == reason
 
 
+def test_a_c_output_path_fails_a_real_filter_run(tmp_path, capsys):
+    source = tmp_path / "raw.jsonl"
+    source.write_text(json.dumps(make_row("p", "df -h")) + "\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        fd.main(
+            [
+                "--in", str(source),
+                "--out", r"C:\temp\clean.jsonl",
+                "--rejected", r"C:\temp\rejected.jsonl",
+            ]
+        )
+
+    assert exc.value.code == 2
+    assert "routed to C:" in capsys.readouterr().err
+
+
+def test_a_c_output_path_is_labelled_in_dry_run(tmp_path, capsys):
+    source = tmp_path / "raw.jsonl"
+    source.write_text(json.dumps(make_row("p", "df -h")) + "\n", encoding="utf-8")
+
+    code = fd.main(
+        [
+            "--in", str(source),
+            "--out", r"C:\temp\clean.jsonl",
+            "--rejected", r"C:\temp\rejected.jsonl",
+            "--dry-run",
+        ]
+    )
+
+    assert code == 0
+    assert "dry-run: C:" in capsys.readouterr().err
+
+
 def test_response_over_max_chars_rejected(validator):
     response = "find " + ("a" * 300)
     assert validator.validate(make_row("prompt", response)) == "too_long"

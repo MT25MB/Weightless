@@ -27,6 +27,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from weightless.storage import drive_problems
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
     TaskConfig,
@@ -580,6 +581,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="write keep/reject counts, reasons and triage as JSON",
     )
+    parser.add_argument(
+        "--allow-c-drive",
+        action="store_true",
+        help="permit a C: output path (offline tests only; the storage policy is D:-only)",
+    )
     return parser
 
 
@@ -592,6 +598,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--out and --rejected are required unless --dry-run is set")
     if not 0 < args.near_duplicate_threshold <= 1:
         parser.error("--near-duplicate-threshold must be in (0, 1]")
+    path_problems = [
+        problem
+        for path in (args.out, args.rejected)
+        if path is not None
+        for problem in drive_problems(path)
+    ]
+    if path_problems and not args.allow_c_drive:
+        if args.dry_run:
+            print(
+                f"dry-run: {path_problems[0]} allowed (nothing is written)",
+                file=sys.stderr,
+            )
+        else:
+            parser.error(
+                "; ".join(path_problems)
+                + " (filtered datasets belong on D:\\Weightless\\v0.1.0)"
+            )
 
     config = load_task_config(args.task_config)
     summary = filter_jsonl(
