@@ -289,6 +289,18 @@ def test_a_missing_prompts_file_is_rejected(tmp_path):
         runner.main(["--prompts-file", str(tmp_path / "missing.txt"), "--mock"])
 
 
+def test_invalid_runner_arguments_exit_2(tmp_path):
+    empty = tmp_path / "empty.txt"
+    empty.write_text("", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        runner.main(["--prompt", "x", "--mock", "--max-tokens", "0"])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        runner.main(["--prompts-file", str(empty), "--mock"])
+    assert exc.value.code == 2
+
+
 def test_prompt_and_prompts_file_are_mutually_exclusive(tmp_path):
     with pytest.raises(SystemExit):
         runner.main(

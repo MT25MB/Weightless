@@ -375,3 +375,21 @@ def test_the_cli_enforces_the_regex_config_cases(monkeypatch, capsys):
 
     assert code == 1
     assert "negative_sample_matched" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--task", "cli_helper", "--prompt", "p", "--mock", "--max-attempts", "0"],
+        ["--task", "json_formatter", "--prompt", "p", "--mock",
+         "--schema", '{"a": "str"}', "--schema-file", "schema.json"],
+        ["--task", "json_formatter", "--prompt", "p", "--mock",
+         "--schema-file", "missing-schema.json"],
+        ["--task", "json_formatter", "--prompt", "p", "--mock", "--schema", "[1]"],
+    ],
+)
+def test_invalid_cli_arguments_exit_2(args):
+    with pytest.raises(SystemExit) as exc:
+        wc.main(args)
+
+    assert exc.value.code == 2

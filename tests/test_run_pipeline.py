@@ -269,6 +269,16 @@ def test_a_d_work_dir_is_accepted():
     assert rp.check_work_dir(Path(r"D:\Weightless\v0.1.0"), mock=False) == []
 
 
+def test_a_count_below_ten_is_rejected(tmp_path):
+    import pytest
+
+    with pytest.raises(SystemExit) as exc:
+        rp.main(["--work-dir", str(tmp_path / "p"), "--count", "9", "--mock"])
+
+    assert exc.value.code == 2
+    assert not (tmp_path / "p").exists()
+
+
 def test_main_stops_before_writing_when_the_work_dir_is_on_c(tmp_path, capsys):
     target = Path(r"C:\temp") / tmp_path.name
 
