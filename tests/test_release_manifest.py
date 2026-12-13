@@ -239,6 +239,51 @@ def test_weights_are_only_hashed_on_request(tmp_path, artifact):
     assert "adapter.safetensors" in by_name
 
 
+def test_manifest_serialization_is_deterministic(tmp_path, artifact):
+    task = write_task_config(tmp_path / "task.yaml")
+    bench = tmp_path / "bench"
+    bench.mkdir()
+    (bench / "b.json").write_text(
+        json.dumps(
+            {
+                "mock": False,
+                "model_path": "student-q4_k_m.gguf",
+                "tiers": [{"tier": "t", "p95_latency_ms": 1.0}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    first = rm.build_manifest(artifact, task_configs=[task], benchmark_dir=bench)
+    second = rm.build_manifest(artifact, task_configs=[task], benchmark_dir=bench)
+
+    assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def test_uppercase_weight_suffixes_are_excluded(tmp_path):
+    root = tmp_path / "artifact"
+    root.mkdir()
+    (root / "MODEL.GGUF").write_bytes(b"w")
+    (root / "config.json").write_text("{}", encoding="utf-8")
+
+    checksums, excluded = rm.collect_checksums(root)
+
+    assert [Path(item["path"]).name for item in excluded] == ["MODEL.GGUF"]
+    assert [Path(item["path"]).name for item in checksums] == ["config.json"]
+
+
+def test_pycache_is_skipped(tmp_path):
+    root = tmp_path / "artifact"
+    (root / "__pycache__").mkdir(parents=True)
+    (root / "__pycache__" / "x.pyc").write_bytes(b"x")
+    (root / "a.json").write_text("{}", encoding="utf-8")
+
+    checksums, excluded = rm.collect_checksums(root)
+
+    assert [Path(item["path"]).name for item in checksums] == ["a.json"]
+    assert excluded == []
+
+
 def test_benchmark_quant_reads_the_model_path():
     assert rm.benchmark_quant("x/student-Q4_K_M.gguf") == "q4_k_m"
     assert rm.benchmark_quant("qwen2.5:7b") is None
