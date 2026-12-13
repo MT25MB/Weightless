@@ -50,6 +50,20 @@ def _read_capped(response) -> bytes:
         raise OSError(f"response exceeds MAX_RESPONSE_BYTES ({MAX_RESPONSE_BYTES})")
     return body
 BACKENDS = ("auto", "llama_cpp", "llama_cli", "llama_server", "transformers")
+# Task-shaped offline answers; cli_helper stays prompt-driven (MOCK_RULES).
+MOCK_TASK_ANSWERS = {
+    "json_formatter": (
+        '{"event": "mock", "user": "mock", "ip": "127.0.0.1", '
+        '"timestamp": "1970-01-01T00:00:00Z"}'
+    ),
+    "regex_builder": r"^[a-z]+$",
+}
+
+
+def mock_answer(task: str | None, prompt: str) -> str:
+    """Deterministic offline answer that respects the requested task's shape."""
+    answer = MOCK_TASK_ANSWERS.get(task or "")
+    return answer if answer is not None else deterministic_mock_response(prompt)
 _MODEL_CACHE: dict = {}
 
 
@@ -309,9 +323,10 @@ def infer(
     *,
     backend: str = "auto",
     server_url: str | None = None,
+    task: str | None = None,
 ) -> str:
     if mock:
-        raw = deterministic_mock_response(prompt)
+        raw = mock_answer(task, prompt)
     else:
         if model_path is None:
             raise RunnerError("--model-path is required unless --mock is set")
@@ -398,6 +413,7 @@ def run_batch(
                 device,
                 backend=backend,
                 server_url=server_url,
+                task=task,
             )
         except RunnerError as exc:
             record.update({"command": None, "verifier": None, "error": str(exc)})
@@ -506,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
             args.device,
             backend=args.backend,
             server_url=args.server_url,
+            task=args.task,
         )
     except RunnerError as exc:
         print(f"error: {exc}", file=sys.stderr)

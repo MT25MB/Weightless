@@ -254,9 +254,10 @@ def test_a_batch_run_records_every_prompt(tmp_path, capsys):
     assert len([line for line in out if line.startswith("#")]) == 2
 
 
-def test_a_batch_run_records_verifier_reasons(tmp_path, capsys):
+def test_a_batch_run_records_verifier_reasons(tmp_path, capsys, monkeypatch):
     path = tmp_path / "prompts.txt"
     path.write_text("event=login user=alice\n", encoding="utf-8")
+    monkeypatch.setitem(runner.MOCK_TASK_ANSWERS, "json_formatter", "not json")
 
     code = runner.main(
         ["--prompts-file", str(path), "--mock", "--task", "json_formatter", "--json"]
@@ -265,9 +266,7 @@ def test_a_batch_run_records_verifier_reasons(tmp_path, capsys):
     assert code == 1
     record = json.loads(capsys.readouterr().out.strip())
     assert record["verifier"] == "invalid_json"
-    assert record["command"] == runner.deterministic_mock_response(
-        "event=login user=alice"
-    )
+    assert record["command"] == "not json"
 
 
 def test_a_batch_records_per_item_errors(tmp_path, capsys):
@@ -359,7 +358,9 @@ def test_batch_strips_think_and_fences(tmp_path, monkeypatch, capsys):
     assert record["verifier"] is None
 
 
-def test_a_single_run_can_enforce_the_task_verifier(capsys):
+def test_a_single_run_can_enforce_the_task_verifier(monkeypatch, capsys):
+    monkeypatch.setitem(runner.MOCK_TASK_ANSWERS, "json_formatter", "not json")
+
     code = runner.main(["--prompt", "event=login", "--mock", "--task", "json_formatter"])
 
     assert code == 1
@@ -375,6 +376,18 @@ def test_a_single_run_emits_a_structured_record(capsys):
     assert record["verifier"] is None and record["error"] is None
 
 
+@pytest.mark.parametrize("task", ["json_formatter", "regex_builder"])
+def test_the_mock_is_task_aware(task, capsys):
+    code = runner.main(
+        ["--prompt", "event=login user=alice", "--mock", "--task", task, "--json"]
+    )
+
+    assert code == 0
+    record = json.loads(capsys.readouterr().out.strip())
+    assert record["command"] == runner.MOCK_TASK_ANSWERS[task]
+    assert record["verifier"] is None
+
+
 def test_the_task_verifier_enforces_the_length_cap(monkeypatch, capsys):
     monkeypatch.setattr(
         runner, "deterministic_mock_response", lambda prompt: "find " + "." * 300
@@ -388,7 +401,7 @@ def test_the_task_verifier_enforces_the_length_cap(monkeypatch, capsys):
 
 def test_the_task_verifier_enforces_the_closed_json_schema(monkeypatch, capsys):
     extra = '{"event": "e", "user": "u", "ip": "i", "timestamp": "t", "extra": 1}'
-    monkeypatch.setattr(runner, "deterministic_mock_response", lambda prompt: extra)
+    monkeypatch.setitem(runner.MOCK_TASK_ANSWERS, "json_formatter", extra)
 
     code = runner.main(["--prompt", "p", "--mock", "--task", "json_formatter"])
 
