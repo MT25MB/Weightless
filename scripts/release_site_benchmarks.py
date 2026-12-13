@@ -53,15 +53,12 @@ from scripts.check_push_readiness import check_git
 from scripts.gate_golden_and_site import placeholder_section
 from scripts.run_live_quant_build import drive_problems
 from scripts.sync_quant_site_results import publish_sources, results_matrix
+from weightless.task_schema import load_targets_config
 
 QUANTS = ("q4_k_m", "q8_0")
 CANONICAL = {"q4_k_m": "Q4_K_M", "q8_0": "Q8_0"}
-TIERS = (
-    "tier0_ryzen5900x_32gb_8gbvram",
-    "tier0_local_rig",
-    "tier1_constrained_cpu",
-    "tier2_extreme_edge",
-)
+# One source of truth: the tier names and their order come from the config.
+TIERS = tuple(load_targets_config().tiers)
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 GOLDEN_DIR = REPO_ROOT / "tests" / "fixtures" / "golden"

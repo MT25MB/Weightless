@@ -212,3 +212,33 @@ def test_pyproject_readme_is_the_public_readme():
     root = Path(__file__).resolve().parents[1]
     metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert metadata["readme"] == "README.md"
+
+
+def test_script_tier_lists_follow_the_targets_config(targets):
+    from scripts import release_site_benchmarks as rsb
+    from scripts import sync_quant_site_results as sqsr
+
+    expected = tuple(targets["tiers"])
+    assert rsb.TIERS == expected
+    assert sqsr.TIERS == expected
+
+
+def test_the_runtime_shell_rules_match_the_cli_task_config(cli_helper):
+    from weightless import guardrails
+
+    validation = cli_helper["validation"]
+    assert set(guardrails.ALLOWED_FIRST_TOKENS) == set(
+        validation["allowed_first_tokens"]
+    )
+    assert tuple(guardrails.BLOCKED_SUBSTRINGS) == tuple(
+        validation["blocked_substrings"]
+    )
+
+
+def test_every_registered_student_is_sub_1b():
+    from weightless.task_schema import load_student_registry
+
+    registry = load_student_registry()
+
+    assert registry.students
+    assert all(entry.params_b < 1.0 for entry in registry.students.values())
