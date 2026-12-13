@@ -1245,3 +1245,29 @@ def test_a_negative_parity_regression_count_is_flagged():
         "verifier_regressions must be a non-negative integer" in problem
         for problem in problems
     )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--golden", str(GOLDEN_DIR / "cli_helper.jsonl"), "--mock", "--parity"],
+        [
+            "--golden", str(GOLDEN_DIR / "cli_helper.jsonl"),
+            "--mock", "--variants-manifest", "variants.json",
+        ],
+        ["--suite", "--golden", str(GOLDEN_DIR / "cli_helper.jsonl"), "--mock"],
+        ["--test-data", "missing.jsonl", "--mock"],
+    ],
+)
+def test_conflicting_or_missing_arguments_are_rejected(args):
+    with pytest.raises(SystemExit) as exc:
+        em.main(args)
+
+    assert exc.value.code == 2
+
+
+def test_validate_eval_report_rejects_non_objects_and_empty_payloads():
+    assert em.validate_eval_report([]) == ["report is not an object"]
+    assert "report has neither per_example nor candidates" in em.validate_eval_report(
+        {"generated_at": "t", "mock": False}
+    )
