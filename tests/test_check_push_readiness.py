@@ -145,6 +145,12 @@ def test_non_object_rows_are_ignored_by_the_placeholder_audit():
     assert cpr.placeholder_problems({"tiers": [1], "candidates": [None]}) == []
 
 
+def test_the_repo_workspace_has_no_heavy_files():
+    repo_root = Path(__file__).resolve().parents[1]
+
+    assert cpr.scan_heavy_files(repo_root) == []
+
+
 def test_benchmarks_flag_unlabelled_and_placeholder_rows(tmp_path):
     good = {"mock": False, "tiers": [{"tier": "t0", "p95_latency_ms": 1.0}]}
     (tmp_path / "measured.json").write_text(json.dumps(good), encoding="utf-8")
