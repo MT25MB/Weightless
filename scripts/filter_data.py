@@ -206,7 +206,8 @@ class JsonOutputChecker:
             )
         except _DuplicateKey as exc:
             return f"duplicate_key:{exc.key}"
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, RecursionError):
+            # RecursionError: deeply nested input exceeds the decoder's limit.
             return "invalid_json"
         if not isinstance(payload, dict):
             return "json_not_object"

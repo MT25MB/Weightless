@@ -883,6 +883,15 @@ def test_a_fenced_regex_answer_is_rejected(regex_validator):
     assert regex_validator.validate(make_regex_row("```^\\d+$```")) == "markdown_fence"
 
 
+def test_deeply_nested_json_is_rejected_not_crashed():
+    from weightless.task_schema import ValidationRules
+
+    rules = ValidationRules(single_line=True, max_chars=10**9, forbid_backticks=True)
+    payload = "[" * 100000 + "]" * 100000
+
+    assert fd.JsonOutputChecker(rules).check(payload) == "invalid_json"
+
+
 @pytest.mark.parametrize(
     ("config_path", "response"),
     [

@@ -323,6 +323,12 @@ def test_the_length_cap_is_enforced():
         validate("cli_helper", "find " + "." * 300, max_chars=240)
 
 
+def test_deeply_nested_json_is_rejected_not_crashed():
+    payload = "[" * 100000 + "]" * 100000
+
+    assert check_json(payload) == "invalid_json"
+
+
 def test_a_closed_schema_rejects_extra_keys():
     schema = {"event": "str"}
 
