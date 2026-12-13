@@ -81,6 +81,23 @@ def test_the_profiler_tasks_are_the_runtime_tasks():
     assert tuple(profile_tasks) == tuple(runtime_tasks)
 
 
+@pytest.mark.parametrize(
+    ("name", "keyword"),
+    [
+        ("cli_helper", "command"),
+        ("json_formatter", "JSON"),
+        ("regex_builder", "regular expression"),
+    ],
+)
+def test_each_teacher_template_describes_its_own_task(name, keyword):
+    from weightless.task_schema import load_task_config
+
+    config = load_task_config(CONFIGS / "tasks" / f"{name}.yaml")
+
+    assert keyword.casefold() in config.teacher_prompt_template.casefold()
+    assert "{prompt}" in config.teacher_prompt_template
+
+
 def test_workstation_tier_records_cpu_and_memory(targets):
     tier = targets["tiers"]["tier0_ryzen5900x_32gb_8gbvram"]
     assert tier["hardware"]["cpu_cores"] == 12
