@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 from typing import ClassVar
 
@@ -419,6 +420,9 @@ def test_c_dataset_inputs_are_part_of_the_path_policy():
     assert all("routed to C:" in problem for problem in problems)
 
 
+@pytest.mark.skipif(
+    os.name != "nt", reason="an absolute C: dataset path only exists on Windows"
+)
 def test_a_c_dataset_input_is_labelled_in_dry_run(tmp_path, capsys):
     train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
     write_split(train_path, ["prompt one"])

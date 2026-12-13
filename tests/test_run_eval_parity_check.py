@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -236,7 +237,10 @@ def test_mock_main_writes_a_labelled_report(tmp_path, capsys):
     assert payload["heldout"]["measured"] is False
     assert all(entry["label"] == rep.MOCK_LABEL for entry in payload["golden"]["per_task"])
     assert all(entry["label"] == rep.MOCK_LABEL for entry in payload["heldout"]["per_task"])
-    assert payload["paths"]["labels"]
+    assert payload["paths"]["ok"] is True
+    # A C: work dir is only possible on Windows; there it must be labelled.
+    if os.name == "nt":
+        assert payload["paths"]["labels"]
     assert "Weightless evaluation and parity check" in capsys.readouterr().out
 
 

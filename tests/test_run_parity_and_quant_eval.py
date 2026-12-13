@@ -35,8 +35,8 @@ def test_defaults_route_heavy_data_to_d():
     assert args.benchmarks_dir == REPO_ROOT / "artifacts" / "benchmarks"
     assert args.tasks == "cli_helper,json_formatter,regex_builder"
     assert args.variants == "q4_k_m,q8_0"
-    assert rpq.resolve_output_dir(args) == Path(
-        r"D:\Weightless\v0.1.0\reports\parity-quant-eval"
+    assert rpq.resolve_output_dir(args) == (
+        Path(r"D:\Weightless\v0.1.0") / "reports" / "parity-quant-eval"
     )
 
 

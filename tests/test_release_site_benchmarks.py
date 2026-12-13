@@ -63,8 +63,8 @@ def test_defaults_route_the_model_dir_to_d():
     assert args.tiers == list(rsb.TIERS)
     assert args.site_data == SITE_DATA
     assert args.benchmarks_dir == REPO_ROOT / "artifacts" / "benchmarks"
-    assert rsb.resolve_output_dir(args) == Path(
-        r"D:\Weightless\v0.1.0\reports\release-site-benchmarks"
+    assert rsb.resolve_output_dir(args) == (
+        Path(r"D:\Weightless\v0.1.0") / "reports" / "release-site-benchmarks"
     )
 
 
