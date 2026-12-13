@@ -344,6 +344,12 @@ def test_a_json_boolean_is_not_an_integer():
     assert check_json('{"n": true}', {"n": "bool"}) is None
 
 
+def test_regex_samples_flag_false_positives_and_negatives():
+    assert check_regex(r"\d+", negative=["abc123"]) == "negative_sample_matched:abc123"
+    assert check_regex(r"\d+", positive=["abc"]) == "positive_sample_failed:abc"
+    assert check_regex(r"^\d+$", positive=["123"], negative=["abc"]) is None
+
+
 def test_a_closed_schema_rejects_extra_keys():
     schema = {"event": "str"}
 

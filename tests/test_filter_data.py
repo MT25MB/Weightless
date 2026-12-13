@@ -913,6 +913,12 @@ def test_a_failed_positive_regex_case_is_reported(regex_validator):
     assert regex_validator.validate(row) == "test_case_failed:abcd"
 
 
+def test_a_matching_reject_case_is_reported(regex_validator):
+    row = make_regex_row(r"^abc$", [{"input": "abc", "match": False}])
+
+    assert regex_validator.validate(row) == "test_case_failed:abc"
+
+
 def test_a_fenced_regex_answer_is_rejected(regex_validator):
     assert regex_validator.validate(make_regex_row("```^\\d+$```")) == "markdown_fence"
 
