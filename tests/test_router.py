@@ -233,6 +233,33 @@ def test_the_student_prompt_comes_from_one_source(monkeypatch):
     assert captured["payload"]["prompt"] == "Ask: list files\nAnswer: "
 
 
+def test_the_router_requests_deterministic_generation(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b'{"response": "find ."}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setattr("weightless.router.urllib.request.urlopen", fake_urlopen)
+
+    WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate(
+        "cli_helper", "Q4_K_M", "p"
+    )
+
+    assert captured["payload"]["options"] == {"temperature": 0, "num_ctx": 2048}
+    assert captured["payload"]["stream"] is False
+
+
 def test_home_defaults_to_the_weightless_home_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("WEIGHTLESS_HOME", str(tmp_path / "home"))
 
