@@ -14,9 +14,11 @@ from collections.abc import Iterable
 TASKS = ("cli_helper", "json_formatter", "regex_builder")
 
 THINK_RE = re.compile(
-    r"\s*<(think|thinking)>.*?</\1>\s*", re.DOTALL | re.IGNORECASE
+    r"\s*<(think|thinking)(?:\s[^>]*)?>.*?</\1>\s*", re.DOTALL | re.IGNORECASE
 )
-UNCLOSED_THINK_RE = re.compile(r"\s*<(think|thinking)>.*\Z", re.DOTALL | re.IGNORECASE)
+UNCLOSED_THINK_RE = re.compile(
+    r"\s*<(think|thinking)(?:\s[^>]*)?>.*\Z", re.DOTALL | re.IGNORECASE
+)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 FENCE_RE = re.compile(r"^(```|~~~)[a-zA-Z0-9_-]*\n(.*?)\n?\1$", re.DOTALL)

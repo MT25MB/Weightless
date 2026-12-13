@@ -1581,6 +1581,13 @@ def test_a_fenced_answer_after_a_think_block_is_normalized(tmp_path, config):
     assert rows[0]["response"] == "find . -type f"
 
 
+def test_strip_think_tags_handles_attributed_tags():
+    open_attr = gd._LT + 'think reason="x"' + gd._GT
+    close = gd._LT + "/think" + gd._GT
+
+    assert gd.strip_think_tags(open_attr + "secret" + close + "find .") == "find ."
+
+
 def test_nested_think_residue_never_reaches_a_training_row(config):
     think_open = gd._LT + "think" + gd._GT
     think_close = gd._LT + "/think" + gd._GT

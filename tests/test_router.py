@@ -73,6 +73,15 @@ def test_strip_reasoning_removes_tilde_fences():
     assert strip_reasoning("~~~bash\nfind . -type f\n~~~") == "find . -type f"
 
 
+def test_an_attributed_think_tag_is_stripped():
+    tagged = (
+        chr(60) + 'think reason="x"' + chr(62) + "secret reasoning"
+        + chr(60) + "/think" + chr(62) + "find ."
+    )
+
+    assert strip_reasoning(tagged) == "find ."
+
+
 def test_cli_guardrail_accepts_safe_and_rejects_unsafe():
     assert check_cli("mkdir -p build") is None
     assert check_cli("find . -type f") is None

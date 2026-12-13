@@ -83,14 +83,14 @@ MOCK_FALLBACK = "find . -maxdepth 1 -type f"
 _LT = chr(60)
 _GT = chr(62)
 THINK_TAG_RE = re.compile(
-    r"\s*" + _LT + r"(think|thinking)" + _GT + r".*?"
+    r"\s*" + _LT + r"(think|thinking)(?:\s[^" + _GT + r"]*)?" + _GT + r".*?"
     + _LT + r"/\1" + _GT + r"\s*",
     re.DOTALL | re.IGNORECASE,
 )
 # A block that never closes runs to the end of the output: everything after
 # the opening tag is reasoning, so it is dropped too.
 UNCLOSED_THINK_RE = re.compile(
-    r"\s*" + _LT + r"(think|thinking)" + _GT + r".*\Z",
+    r"\s*" + _LT + r"(think|thinking)(?:\s[^" + _GT + r"]*)?" + _GT + r".*\Z",
     re.DOTALL | re.IGNORECASE,
 )
 
