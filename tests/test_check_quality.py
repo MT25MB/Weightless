@@ -308,6 +308,38 @@ def test_a_c_storage_path_in_a_config_is_flagged(tmp_path):
     assert "teacher.yaml:2" in findings[0].path
 
 
+def test_fragment_and_query_links_resolve_to_the_target_file(tmp_path):
+    (tmp_path / "guide.md").write_text("# top\n", encoding="utf-8")
+    page = tmp_path / "page.md"
+    page.write_text("[a](guide.md#top) [b](guide.md?raw=1)\n", encoding="utf-8")
+
+    assert cq.check_markdown_links(page) == []
+
+
+def test_reference_style_links_are_checked(tmp_path):
+    page = tmp_path / "page.md"
+    page.write_text("[label]: missing.md\n", encoding="utf-8")
+
+    findings = cq.check_markdown_links(page)
+
+    assert findings and "missing.md" in findings[0].message
+
+
+def test_external_links_are_ignored(tmp_path):
+    page = tmp_path / "page.md"
+    page.write_text("[x](https://example.com) [y](mailto:a@b.c)\n", encoding="utf-8")
+
+    assert cq.check_markdown_links(page) == []
+
+
+def test_a_non_mapping_yaml_config_is_flagged(tmp_path):
+    write(tmp_path / "configs" / "list.yaml", "- just a list\n")
+
+    findings = cq.check_yaml_configs(tmp_path, [])
+
+    assert any("expected a mapping" in finding.message for finding in findings)
+
+
 def test_a_comment_mentioning_c_is_not_flagged(tmp_path):
     write(tmp_path / "configs" / "teacher.yaml", "# never write to C:\\\nmodel: x\n")
 
