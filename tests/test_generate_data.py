@@ -593,7 +593,6 @@ def test_strip_think_tags_handles_think_and_thinking():
     think_close = chr(60) + "/think" + chr(62)
     thinking_open = chr(60) + "thinking" + chr(62)
     thinking_close = chr(60) + "/thinking" + chr(62)
-
     assert (
         gd.strip_think_tags(f"{think_open}\nhidden\n{think_close}\nfind . -type f")
         == "find . -type f"
@@ -1580,3 +1579,23 @@ def test_a_fenced_answer_after_a_think_block_is_normalized(tmp_path, config):
     assert summary.generated == 1
     assert summary.rejected == 0
     assert rows[0]["response"] == "find . -type f"
+
+
+def test_nested_think_residue_never_reaches_a_training_row(config):
+    think_open = gd._LT + "think" + gd._GT
+    think_close = gd._LT + "/think" + gd._GT
+    nested = (
+        think_open + "outer" + think_open + "inner" + think_close
+        + "tail" + think_close + "\nfind . -type f"
+    )
+
+    stripped = gd.strip_think_tags(nested)
+    row = {
+        "prompt": "p",
+        "response": stripped,
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    assert gd.THINK_RESIDUE_RE.search(stripped)
+    assert filter_data.RowValidator(config, dedupe=False).validate(row) == "thinking_leak"

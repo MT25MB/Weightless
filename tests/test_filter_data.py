@@ -901,3 +901,32 @@ def test_think_wrapped_answers_are_rejected_before_task_checks(config_path, resp
     }
 
     assert fd.RowValidator(config, dedupe=False).validate(row) == "thinking_leak"
+
+
+def test_nested_think_tags_are_rejected_as_a_leak(validator):
+    nested = (
+        THINK_OPEN + "outer" + THINK_OPEN + "inner" + THINK_CLOSE + "tail" + THINK_CLOSE
+        + "\nfind . -type f"
+    )
+
+    assert validator.validate(make_row("prompt", nested)) == "thinking_leak"
+
+
+def test_a_nested_multiline_fence_fails_the_single_line_rule_first(validator):
+    response = "```\n```bash\nfind . -type f\n```\n```"
+
+    assert validator.validate(make_row("prompt", response)) == "multi_line"
+
+
+def test_a_blocked_substring_wins_over_an_allowed_first_token(validator):
+    response = "find . -exec rm -rf / {} \\;"
+
+    assert (
+        validator.validate(make_row("prompt", response)) == "blocked_substring:rm -rf /"
+    )
+
+
+def test_json_top_level_wrong_type(json_validator):
+    response = '{"event": 1, "user": "u", "ip": "i", "timestamp": "t"}'
+
+    assert json_validator.validate(make_json_row(response)) == "wrong_type:event"
