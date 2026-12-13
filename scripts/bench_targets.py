@@ -265,6 +265,11 @@ class TierResult:
     def to_dict(self) -> dict:
         data = asdict(self)
         data["passed"] = all(self.gates.values())
+        measured = self.peak_rss_bytes > 0
+        data["peak_rss_measured"] = measured
+        if not measured:
+            # No RSS was measured: never show a human size for it.
+            data["peak_rss_human"] = None
         return data
 
 

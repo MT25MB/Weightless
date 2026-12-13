@@ -270,6 +270,24 @@ def test_percentile_interpolates_and_handles_empty():
     assert bt.percentile([], 0.95) == 0.0
 
 
+def test_an_unmeasured_peak_rss_serializes_as_pending(config, targets, rows):
+    result = bt.benchmark_tier(
+        "tier0_local_rig",
+        targets.tiers["tier0_local_rig"],
+        config,
+        rows,
+        lambda prompt: "find . -type f",
+        1024,
+        0,
+    )
+
+    payload = result.to_dict()
+
+    assert payload["peak_rss_measured"] is False
+    assert payload["peak_rss_human"] is None
+    assert payload["peak_rss_bytes"] == 0
+
+
 def test_benchmark_tier_passes_with_stub_predictor(config, targets, rows):
     clock_values = iter([0.0, 0.0005, 0.001, 0.0014])
     result = bt.benchmark_tier(
