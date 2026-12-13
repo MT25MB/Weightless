@@ -32,6 +32,12 @@ experimental run and are labelled as such.
 - Static project site with measured/unmeasured labelling, and
   `scripts/sync_site.py` to ingest benchmark and evaluation reports.
 - Release manifest builder and a PowerShell Ollama helper.
+- Batch execution in the standalone runner (`--prompts-file`, `--task`,
+  `--json`) with per-item verifier verdicts and errors.
+- Shared storage policy (`weightless.storage`), applied to pipeline, training,
+  export, filtering and profiling outputs so heavy files stay on `D:`.
+- Site benchmark release runners and parity/tier/distill entry points that
+  compose the verified implementations instead of duplicating them.
 
 ### Changed
 
@@ -39,11 +45,24 @@ experimental run and are labelled as such.
   thinking is disabled where supported and stripped where it leaks.
 - Regex answers get a 160-token budget, and the teacher completion cap is 192.
 - Multi-task train/val loading validates each row with its own task rules.
+- The runtime guardrail unwraps tilde fences and attributed think tags, and the
+  CLI enforces each task config's length cap, closed schema and regex cases.
+- Evaluation strips think blocks and fences before scoring, and split reports
+  carry per-task balance. Benchmark tier lists derive from
+  `configs/targets.yaml` instead of duplicated tuples.
+- A CLI `--endpoint` override can no longer bypass the loopback-only policy.
 
 ### Fixed
 
 - Generation variant suffixes ("[variant 2]") are collapsed during prompt
   normalization, so a repeated prompt can no longer sit in both train and val.
+- Malformed report, checkpoint and JSONL inputs are reported instead of
+  crashing: non-object JSON replies, corrupt or truncated checkpoint files,
+  deeply nested JSON, and unreadable seed lines.
+- Export records the true artifact size across every exported file, and
+  duplicate quantization variants are rejected.
+- The Trainer's final train loss is recorded when no step losses are logged.
+- Path assertions pass on Linux CI as well as Windows.
 - Mock benchmark and evaluation reports are never marked as measured on the
   site; they produce a labelled `mock` status instead.
 - The tokens/sec drop gate counts baseline tokens from baseline outputs.
