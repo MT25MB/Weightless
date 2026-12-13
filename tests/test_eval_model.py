@@ -11,7 +11,7 @@ import pytest
 
 from scripts import eval_model as em
 from scripts import generate_data as gd
-from scripts.filter_data import RowValidator
+from scripts.filter_data import THINK_RESIDUE_RE, RowValidator
 from weightless.task_schema import load_task_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -863,6 +863,19 @@ def test_golden_fixture_references_pass_their_verifier(fixture_name):
         assert row["task_id"] == config.task_id
         reason = validator.validate(row)
         assert reason is None, f"{row['prompt']!r}: {reason}"
+
+
+@pytest.mark.parametrize("fixture_name", sorted(GOLDEN_FIXTURES))
+def test_golden_fixture_references_are_clean_and_unique(fixture_name):
+    rows = em.load_golden_rows(GOLDEN_DIR / fixture_name)
+
+    prompts = [row["prompt"] for row in rows]
+    assert len(prompts) == len(set(prompts))
+    for row in rows:
+        response = row["response"]
+        assert not THINK_RESIDUE_RE.search(response)
+        assert "```" not in response and "~~~" not in response
+        assert "`" not in response
 
 
 def test_golden_fixtures_cover_tricky_edge_cases():
