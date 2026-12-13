@@ -1024,3 +1024,18 @@ def test_verifiers_never_raise_on_hostile_input(kind, response):
     reason = validator.validate(row)
 
     assert reason is None or isinstance(reason, str)
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        ("FIND . -type f", None),
+        ("  Git status", None),
+        ("find", None),
+        ("RM -RF /", "blocked_substring:rm -rf /"),
+        ("Mkfs.ext4 /dev/sda1", "blocked_substring:mkfs."),
+        (":(){ :|:& };:", "blocked_substring::(){ :|:& };:"),
+    ],
+)
+def test_cli_token_and_blocked_checks_are_case_insensitive(validator, response, expected):
+    assert validator.validate(make_row("prompt", response)) == expected
