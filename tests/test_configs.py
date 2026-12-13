@@ -52,6 +52,35 @@ def test_tier_p95_budgets_match_the_documented_envelopes(targets):
     }
 
 
+def test_tier_memory_envelopes_match_the_documented_hardware(targets):
+    envelopes = {
+        name: tuple(tier["memory_envelope"][key] for key in ("ram_gb", "vram_gb", "storage_gb"))
+        for name, tier in targets["tiers"].items()
+    }
+
+    assert envelopes == {
+        "tier0_ryzen5900x_32gb_8gbvram": (32, 8, 200),
+        "tier0_local_rig": (32, 8, 20),
+        "tier1_constrained_cpu": (2, 0, 1),
+        "tier2_extreme_edge": (0.5, 0, 0.1),
+    }
+
+
+def test_router_quants_have_export_profiles():
+    from scripts.export_quant import QUANT_COMMANDS
+    from weightless.router import QUANT_SUFFIX, QUANTS
+
+    for quant in QUANTS:
+        assert QUANT_SUFFIX[quant] in QUANT_COMMANDS, quant
+
+
+def test_the_profiler_tasks_are_the_runtime_tasks():
+    from scripts.profile_quants import TASKS as profile_tasks
+    from weightless.guardrails import TASKS as runtime_tasks
+
+    assert tuple(profile_tasks) == tuple(runtime_tasks)
+
+
 def test_workstation_tier_records_cpu_and_memory(targets):
     tier = targets["tiers"]["tier0_ryzen5900x_32gb_8gbvram"]
     assert tier["hardware"]["cpu_cores"] == 12
