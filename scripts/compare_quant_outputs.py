@@ -198,7 +198,11 @@ def main(argv: list[str] | None = None) -> int:
         for path in (args.q8_run, args.q4_run):
             if not path.is_file():
                 parser.error(f"run log not found: {path}")
-        q8, q4 = load_run(args.q8_run), load_run(args.q4_run)
+        try:
+            q8, q4 = load_run(args.q8_run), load_run(args.q4_run)
+        except (OSError, TypeError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         source = f"{args.q8_run} vs {args.q4_run}"
 
     if args.dry_run:

@@ -87,3 +87,15 @@ def test_output_file_is_written(tmp_path):
 
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert payload["clusters"]["invalid_regex"]["count"] == 1
+
+
+def test_a_malformed_report_reports_an_error(tmp_path, capsys):
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+
+    code = cef.main(["--report", str(broken)])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "error:" in captured.err
+    assert "Traceback" not in captured.err

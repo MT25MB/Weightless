@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 MAX_EXAMPLES = 3
@@ -98,7 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.report.is_file():
         parser.error(f"report not found: {args.report}")
-    summary = {"report": str(args.report), **cluster(read_report(args.report), args.top)}
+    try:
+        rows = read_report(args.report)
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    summary = {"report": str(args.report), **cluster(rows, args.top)}
     if args.dry_run:
         print(
             f"[dry-run] {summary['failures']}/{summary['examples']} failures, "

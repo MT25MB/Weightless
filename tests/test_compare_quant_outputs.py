@@ -147,3 +147,15 @@ def test_mock_run_writes_the_summary_report(tmp_path):
     assert regex["prompts"] == 1
     assert regex["guardrail_disagree"] == 1
     assert summary["source"] == "mock fixtures"
+
+
+def test_a_malformed_run_reports_an_error(tmp_path, capsys):
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+
+    code = cqo.main(["--q8-run", str(broken), "--q4-run", str(broken)])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "error:" in captured.err
+    assert "Traceback" not in captured.err
