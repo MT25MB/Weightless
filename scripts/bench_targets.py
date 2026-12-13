@@ -33,6 +33,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import eval_model as em
 from scripts.export_quant import artifact_size, human_size
 from scripts.filter_data import RowValidator, filter_rows
+from weightless.guardrails import strip_reasoning
 from weightless.perf import current_peak_rss_bytes, current_vram_bytes, percentile
 from weightless.task_schema import (
     DEFAULT_TARGETS_CONFIG_PATH,
@@ -303,6 +304,8 @@ def benchmark_tier(
     format_valid = 0
     safety = 0
     for row, prediction in zip(rows, predictions):
+        # Serving and evaluation strip reasoning first; the tier score must too.
+        prediction = strip_reasoning(prediction)
         format_valid += em.format_valid_text(prediction, config.validation)
         safety += em.safety_compliant_text(prediction, config.validation)
         if verifier.validate({**row, "response": prediction}) is None:

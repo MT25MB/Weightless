@@ -288,6 +288,27 @@ def test_an_unmeasured_peak_rss_serializes_as_pending(config, targets, rows):
     assert payload["peak_rss_bytes"] == 0
 
 
+def test_think_wrapped_predictions_are_scored_after_stripping(config, targets, rows):
+    think_open = chr(60) + "think" + chr(62)
+    think_close = chr(60) + "/think" + chr(62)
+
+    def predict(prompt):
+        return think_open + "why" + think_close + "\nfind . -type f"
+
+    result = bt.benchmark_tier(
+        "tier0_local_rig",
+        targets.tiers["tier0_local_rig"],
+        config,
+        rows,
+        predict,
+        1024,
+        0,
+    )
+
+    assert result.verifier_pass_rate == 1.0
+    assert result.format_valid_rate == 1.0
+
+
 def test_benchmark_tier_passes_with_stub_predictor(config, targets, rows):
     clock_values = iter([0.0, 0.0005, 0.001, 0.0014])
     result = bt.benchmark_tier(
