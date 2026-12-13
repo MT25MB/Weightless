@@ -144,3 +144,17 @@ def test_main_writes_deduped_and_quarantined_files(tmp_path):
     assert summary["cli_helper"]["kept"] == 1
     assert summary["cli_helper"]["quarantined"] == 1
     assert (out / "cli_helper.quarantined.jsonl").is_file()
+
+
+def test_non_object_rows_are_skipped_in_protected_sets(tmp_path):
+    path = tmp_path / "val.jsonl"
+    path.write_text(
+        '{"prompt": "p", "response": "find .", "task_id": "cli_helper_v1"}\n'
+        "42\n[1, 2]\n",
+        encoding="utf-8",
+    )
+
+    protected = dc.protected_sets([path])
+
+    assert protected["cli_helper_v1"]["prompt"]
+    assert protected["cli_helper_v1"]["target"]

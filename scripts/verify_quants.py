@@ -47,9 +47,11 @@ def read_jsonl(path: Path) -> list[dict]:
         if not line.strip():
             continue
         try:
-            rows.append(json.loads(line))
+            row = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if isinstance(row, dict):
+            rows.append(row)
     return rows
 
 
@@ -69,8 +71,14 @@ def verify_splits(splits: dict[str, list[dict]]) -> dict:
     """Exact prompt and target overlap for every pair of splits."""
     normalized = {
         name: {
-            "prompt": {clean(row.get("prompt")) for row in rows} - {""},
-            "target": {clean(row.get("response")) for row in rows} - {""},
+            "prompt": {
+                clean(row.get("prompt")) for row in rows if isinstance(row, dict)
+            }
+            - {""},
+            "target": {
+                clean(row.get("response")) for row in rows if isinstance(row, dict)
+            }
+            - {""},
         }
         for name, rows in splits.items()
     }

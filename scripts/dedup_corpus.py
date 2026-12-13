@@ -78,6 +78,8 @@ def protected_sets(paths: list[Path]) -> dict[str, dict[str, set[str]]]:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(row, dict):
+                continue
             task_id = str(row.get("task_id") or "")
             entry = protected.setdefault(task_id, {"prompt": set(), "target": set()})
             entry["prompt"].add(clean(row.get("prompt")))

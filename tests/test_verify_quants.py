@@ -53,6 +53,17 @@ def test_missing_artifact_fails(tmp_path):
     assert "cli_helper:Q8_0" in payload["missing"]
 
 
+def test_non_object_rows_are_ignored_in_split_verification():
+    splits = {
+        "train": [{"prompt": "p", "response": "find ."}, 42, [1, 2]],
+        "val": [{"prompt": "q", "response": "ls"}],
+    }
+
+    report = vq.verify_splits(splits)
+
+    assert report["train & val"] == {"prompt": 0, "target": 0}
+
+
 def test_prompt_and_target_leakage_are_detected(tmp_path):
     root = make_root(tmp_path)
     splits = {
