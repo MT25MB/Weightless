@@ -288,3 +288,42 @@ def test_every_registered_student_is_sub_1b():
 
     assert registry.students
     assert all(entry.params_b < 1.0 for entry in registry.students.values())
+
+
+def test_json_required_keys_all_have_declared_types():
+    from weightless.task_schema import load_task_config
+
+    validation = load_task_config(CONFIGS / "tasks" / "json_formatter.yaml").validation
+
+    # A required key with no declared type would silently skip type checking.
+    assert set(validation.required_keys) == set(validation.key_types)
+    assert validation.allow_extra_keys is False
+
+
+def test_regex_config_cases_hold_for_every_golden_pattern():
+    import re
+
+    from scripts.eval_model import load_golden_rows
+    from weightless.task_schema import load_task_config
+
+    validation = load_task_config(CONFIGS / "tasks" / "regex_builder.yaml").validation
+    rows = load_golden_rows(
+        REPO_ROOT / "tests" / "fixtures" / "golden" / "regex_builder.jsonl"
+    )
+
+    assert rows
+    for row in rows:
+        pattern = re.compile(row["response"])
+        for case in validation.test_cases:
+            assert bool(pattern.search(case.input)) is case.match, (
+                row["response"],
+                case.input,
+            )
+
+
+def test_shell_rule_lists_have_no_case_duplicates(cli_helper):
+    validation = cli_helper["validation"]
+
+    for name in ("allowed_first_tokens", "blocked_substrings"):
+        values = [item.casefold() for item in validation[name]]
+        assert len(values) == len(set(values)), name
