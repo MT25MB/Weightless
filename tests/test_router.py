@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -270,6 +272,18 @@ def test_ollama_defaults_to_the_environment(monkeypatch):
     monkeypatch.setenv("WEIGHTLESS_OLLAMA", "http://127.0.0.1:9999")
 
     assert WeightlessRouter().ollama == "http://127.0.0.1:9999"
+
+
+def test_python_m_weightless_help_runs():
+    completed = subprocess.run(
+        [sys.executable, "-m", "weightless", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0
+    assert "usage: weightless" in completed.stdout
 
 
 @pytest.mark.parametrize(
