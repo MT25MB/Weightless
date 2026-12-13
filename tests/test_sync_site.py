@@ -292,6 +292,21 @@ def test_write_site_data_outputs_json_and_js(tmp_path, targets):
     assert "Do not edit by hand" in script
 
 
+def test_render_js_escapes_javascript_line_separators():
+    script = ss.render_js({"model_path": "a" + chr(0x2028) + "b" + chr(0x2029) + "c"})
+
+    assert chr(0x2028) not in script
+    assert chr(0x2029) not in script
+    assert "\\u2028" in script and "\\u2029" in script
+
+
+def test_candidate_entry_falls_back_to_the_model_field():
+    entry = ss.candidate_entry({"model": "student-q4", "verifier_pass_rate": 1.0})
+
+    assert entry["name"] == "student-q4"
+    assert entry["measured"] is True
+
+
 def test_check_detects_missing_and_stale_data(tmp_path, targets):
     data = ss.build_site_data(targets=targets)
 
