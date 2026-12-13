@@ -1599,3 +1599,32 @@ def test_nested_think_residue_never_reaches_a_training_row(config):
 
     assert gd.THINK_RESIDUE_RE.search(stripped)
     assert filter_data.RowValidator(config, dedupe=False).validate(row) == "thinking_leak"
+
+
+def test_expand_seed_prompts_edges():
+    assert gd.expand_seed_prompts([], 5, 42) == []
+    with pytest.raises(ValueError, match="count"):
+        gd.expand_seed_prompts(["a"], -1, 42)
+    prompts = gd.expand_seed_prompts(["a", "b"], 5, 42)
+    assert len(prompts) == 5
+    assert any("[variant 1]" in prompt for prompt in prompts)
+    assert prompts == gd.expand_seed_prompts(["a", "b"], 5, 42)
+
+
+def test_build_hard_prompts_are_bounded_unique_and_keep_the_prompt(config):
+    assert gd.build_hard_prompts(config, "list logs", 0, 42) == []
+    prompts = gd.build_hard_prompts(config, "list logs", 4, 42)
+    assert len(prompts) == 4
+    assert len(set(prompts)) == 4
+    assert all("list logs" in prompt for prompt in prompts)
+    assert prompts == gd.build_hard_prompts(config, "list logs", 4, 42)
+
+
+def test_build_repair_prompt_carries_the_reason_and_guidance():
+    repair = gd.build_repair_prompt("list logs", None, "markdown_fence")
+
+    assert "list logs" in repair
+    assert "(none)" in repair
+    assert "markdown_fence" in repair
+    assert gd.FAILURE_HINTS["markdown_fence"] in repair
+    assert "find ." in gd.build_repair_prompt("p", "find .", "disallowed_first_token")
