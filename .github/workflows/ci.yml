@@ -46,6 +46,9 @@ jobs:
       - name: Validate links, configs and site assets
         run: python scripts/check_quality.py --skip-tests
 
+      - name: Check site data
+        run: python scripts/sync_site.py --check
+
       - name: Validate workflow YAML
         run: |
           python - <<'PY'

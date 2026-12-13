@@ -62,6 +62,43 @@ experimental run and are labelled as such.
 - The `v0.1.0` tag marks the first tagged release; later changes are listed
   above under Unreleased.
 
+## [0.1.0]
+
+Release line summary. The annotated `v0.1.0` tag was cut at `9829f1e`; later
+changes are listed under Unreleased above.
+
+### Architecture
+
+- Local-first distillation: teacher generation (Ollama, `num_ctx: 2048`,
+  checkpoint sidecars) -> deterministic filtering and deduplication -> 80/10/10
+  splits -> LoRA SFT -> GGUF export (`q4_k_m`, `q8_0`) -> evaluation, parity and
+  hardware-tier benchmarking -> static project site.
+- Installable `weightless` package (router, guardrails, strict pydantic configs,
+  CLI) plus a standalone `runtime/runner.py` harness for single and batch runs.
+
+### Deterministic task verifiers
+
+- `cli_helper_v1`: single line, length cap, no backticks/fences, blocked
+  substrings, allow-listed first token, no shell chaining.
+- `json_formatter_v1`: single line, strict JSON object, required keys, declared
+  types, closed schema, strict constants, no duplicate keys.
+- `regex_builder_v1`: single line, `re.compile` validity, match/reject
+  assertions, catastrophic-backtracking shapes blocked.
+- Think blocks and fences are stripped before evaluation, and rejected when
+  they leak into dataset rows.
+
+### Storage isolation
+
+- Datasets, checkpoints, GGUFs and models live on `D:\Weightless\v0.1.0`
+  (`D:\OllamaModels` for the teacher). Heavy files never enter Git, and the
+  pipeline tools reject `C:` paths outside mock/dry-run modes.
+
+### Measured vs pending ledger
+
+- Only non-mock runs on real hardware count as measured. Unmeasured rows are
+  labelled `unmeasured:`/pending and carry no numbers; the site payload and
+  release manifest are audited for honesty before publishing.
+
 ## [0.2.0] - Planned
 
 - Serve the student with the same raw completion format it was trained on,
