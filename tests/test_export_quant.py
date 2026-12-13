@@ -304,6 +304,24 @@ def test_export_variants_rejects_an_unknown_profile(tmp_path):
         eq.export_variants(checkpoint, tmp_path / "out", ["q2_k"])
 
 
+def test_export_variants_rejects_duplicate_profiles(tmp_path):
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / "model.bin").write_bytes(b"x")
+
+    with pytest.raises(eq.ExportError, match="duplicate"):
+        eq.export_variants(checkpoint, tmp_path / "out", ["q4_k_m", "q4_k_m"])
+
+
+def test_export_variants_requires_at_least_one_profile(tmp_path):
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / "model.bin").write_bytes(b"x")
+
+    with pytest.raises(eq.ExportError, match="no quantization variants"):
+        eq.export_variants(checkpoint, tmp_path / "out", [])
+
+
 def test_main_variants_dry_run_writes_nothing(tmp_path, capsys):
     checkpoint = tmp_path / "student.gguf"
     checkpoint.write_bytes(b"x")

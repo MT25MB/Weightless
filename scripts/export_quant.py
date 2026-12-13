@@ -394,6 +394,8 @@ def export_variants(
     """Export several quantization profiles and record them in one manifest."""
     if not quant_types:
         raise ExportError("no quantization variants requested")
+    if len(set(quant_types)) != len(quant_types):
+        raise ExportError(f"duplicate quantization variants requested: {quant_types}")
     variants: list[dict] = []
     for quant_type in quant_types:
         if quant_type not in QUANT_COMMANDS:
