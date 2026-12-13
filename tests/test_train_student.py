@@ -84,6 +84,26 @@ def test_dry_run_validates_splits_and_writes_nothing(tmp_path, capsys):
     assert not output_dir.exists()
 
 
+def test_non_object_split_rows_are_reported(tmp_path):
+    from weightless.task_schema import load_task_config
+
+    train = tmp_path / "train.jsonl"
+    val = tmp_path / "val.jsonl"
+    train.write_text('42\n[1, 2]\n', encoding="utf-8")
+    val.write_text(
+        '{"prompt": "p", "response": "find .", "task_id": "cli_helper_v1", "teacher_model": "t"}\n',
+        encoding="utf-8",
+    )
+
+    train_rows, val_rows, problems = ts.load_splits(
+        train, val, ts.RowValidator(load_task_config())
+    )
+
+    assert train_rows == []
+    assert val_rows
+    assert problems == ["train:1: invalid_row", "train:2: invalid_row"]
+
+
 def test_duplicate_prompt_across_splits_is_reported(tmp_path):
     train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
     write_split(train_path, ["shared prompt"])
