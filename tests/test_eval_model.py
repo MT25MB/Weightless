@@ -1238,6 +1238,46 @@ def test_a_parity_entry_with_impossible_agreement_is_flagged():
     assert any("agreement must be <= total" in problem for problem in problems)
 
 
+def make_aggregate_metrics(name="c", total=0, p95=1.0, mean=2.0, tps=3.0):
+    return em.CandidateMetrics(
+        name=name, role="student", size_class="0.5B-1.5B", quant="q4_k_m",
+        artifact_bytes=0, total=total, format_valid=0, safety_compliant=0,
+        verifier_pass=0, exact_match=0, structural_match=0,
+        p95_latency_ms=p95, mean_latency_ms=mean, tokens_per_second=tps,
+        peak_rss_bytes=0, vram_bytes=None, gguf_files=[], gguf_total_bytes=0,
+    )
+
+
+def test_aggregate_candidates_handles_empty_and_zero_row_reports():
+    assert em.aggregate_candidates([]) == []
+    report = em.CandidateReport(
+        task_id="t", task_type="shell", test_rows=0,
+        candidates=[make_aggregate_metrics(total=0)],
+    )
+
+    aggregate = em.aggregate_candidates([report])[0]
+
+    assert aggregate.total == 0
+    assert aggregate.mean_latency_ms == 0.0
+    assert aggregate.tokens_per_second == 0.0
+
+
+def test_aggregate_candidates_weights_the_mean_by_rows_and_keeps_worst_p95():
+    small = make_aggregate_metrics(total=1, p95=10.0, mean=100.0)
+    large = make_aggregate_metrics(total=9, p95=50.0, mean=200.0)
+
+    aggregate = em.aggregate_candidates(
+        [
+            em.CandidateReport("a", "shell", 1, [small]),
+            em.CandidateReport("b", "shell", 9, [large]),
+        ]
+    )[0]
+
+    assert aggregate.total == 10
+    assert aggregate.mean_latency_ms == pytest.approx((100 * 1 + 200 * 9) / 10)
+    assert aggregate.p95_latency_ms == 50.0
+
+
 def test_a_negative_parity_regression_count_is_flagged():
     problems = em.validate_eval_report(parity_payload(regressions=-1))
 
