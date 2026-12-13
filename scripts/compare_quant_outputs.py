@@ -106,6 +106,11 @@ def load_run(path: Path) -> dict[tuple[str, str], dict]:
     return run
 
 
+def _pct(value: float | None) -> str:
+    """A rate, or "n/a" when nothing was compared."""
+    return "n/a" if value is None else f"{value:.1%}"
+
+
 def compare(q8: dict, q4: dict, tasks: list[str]) -> dict:
     """Agreement and divergence per task over shared prompts."""
     summary: dict = {}
@@ -135,9 +140,9 @@ def compare(q8: dict, q4: dict, tasks: list[str]) -> dict:
         summary[task] = {
             "prompts": len(keys),
             "exact_match": exact,
-            "exact_match_rate": round(exact / len(keys), 3) if keys else 0.0,
+            "exact_match_rate": round(exact / len(keys), 3) if keys else None,
             "normalized_match": normalized,
-            "normalized_match_rate": round(normalized / len(keys), 3) if keys else 0.0,
+            "normalized_match_rate": round(normalized / len(keys), 3) if keys else None,
             "guardrail_agree": guardrail_agree,
             "guardrail_disagree": len(keys) - guardrail_agree,
             "think_stripping_changed": sum(
@@ -218,8 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     for task, stats in task_summary.items():
         print(
-            f"{task:<15} prompts={stats['prompts']:>3} exact={stats['exact_match_rate']:.1%} "
-            f"normalized={stats['normalized_match_rate']:.1%} "
+            f"{task:<15} prompts={stats['prompts']:>3} exact={_pct(stats['exact_match_rate'])} "
+            f"normalized={_pct(stats['normalized_match_rate'])} "
             f"guardrail_agree={stats['guardrail_agree']} disagree={stats['guardrail_disagree']} "
             f"think_changed={stats['think_stripping_changed']}"
         )

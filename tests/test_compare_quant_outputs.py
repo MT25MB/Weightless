@@ -73,6 +73,19 @@ def test_divergence_list_is_capped():
     assert len(stats["divergences"]) == cqo.MAX_DIVERGENCES
 
 
+def test_no_shared_prompts_leave_the_rates_unmeasured():
+    summary = cqo.compare(
+        {("cli_helper", "p"): {"output": "x", "normalized": "x", "guardrail": "pass"}},
+        {},
+        ["cli_helper"],
+    )
+
+    stats = summary["cli_helper"]
+    assert stats["prompts"] == 0
+    assert stats["exact_match_rate"] is None
+    assert stats["normalized_match_rate"] is None
+
+
 def test_prompts_present_in_only_one_run_are_ignored():
     q8 = run_of(entry("a", prompt="shared"), entry("b", prompt="only-q8"))
     q4 = run_of(entry("a", prompt="shared"))
