@@ -338,6 +338,12 @@ def test_deeply_nested_json_is_rejected_not_crashed():
     assert check_json(payload) == "invalid_json"
 
 
+def test_a_json_boolean_is_not_an_integer():
+    assert check_json('{"n": true}', {"n": "int"}) == "wrong_type:n"
+    assert check_json('{"n": 1}', {"n": "int"}) is None
+    assert check_json('{"n": true}', {"n": "bool"}) is None
+
+
 def test_a_closed_schema_rejects_extra_keys():
     schema = {"event": "str"}
 

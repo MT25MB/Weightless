@@ -1026,6 +1026,28 @@ def test_verifiers_never_raise_on_hostile_input(kind, response):
     assert reason is None or isinstance(reason, str)
 
 
+@pytest.mark.parametrize("response", ['"text"', "42", "null", "true"])
+def test_non_object_json_scalars_are_rejected(json_validator, response):
+    assert json_validator.validate(make_json_row(response)) == "json_not_object"
+
+
+def test_a_json_boolean_is_not_an_integer():
+    from scripts.filter_data import JsonOutputChecker
+    from weightless.task_schema import ValidationRules
+
+    rules = ValidationRules(
+        single_line=True,
+        max_chars=200,
+        forbid_backticks=True,
+        required_keys=["n"],
+        key_types={"n": "int"},
+    )
+    checker = JsonOutputChecker(rules)
+
+    assert checker.check('{"n": true}') == "wrong_type:n"
+    assert checker.check('{"n": 1}') is None
+
+
 @pytest.mark.parametrize(
     ("response", "expected"),
     [
