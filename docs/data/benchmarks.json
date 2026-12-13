@@ -4,7 +4,7 @@
   "generated_by": "scripts/sync_site.py",
   "sources": [
     "artifacts\\benchmarks\\benchmark-gguf-q4_k_m-20261213T053742Z.json",
-    "artifacts\\benchmarks\\real-gguf-parity-regex_builder.json"
+    "artifacts\\benchmarks\\local-rig-compare-regex_builder.json"
   ],
   "ingestion": [
     {
@@ -15,9 +15,9 @@
       "mock": false
     },
     {
-      "path": "artifacts\\benchmarks\\real-gguf-parity-regex_builder.json",
+      "path": "artifacts\\benchmarks\\local-rig-compare-regex_builder.json",
       "kind": "eval",
-      "generated_at": "2026-12-13T02:27:31Z",
+      "generated_at": "2026-12-13T16:38:03Z",
       "measured": true,
       "mock": false
     }
@@ -157,12 +157,12 @@
   "model_path": "D:\\Weightless\\v0.1.0\\artifacts\\student-multi-v6\\q4_k_m\\student-multi-v6.q4_k_m.gguf",
   "candidates": [
     {
-      "name": "q4_k_m",
-      "role": "quantized",
+      "name": "baseline-qwen2.5-0.5b-instruct",
+      "role": "baseline",
       "size_class": "unspecified",
-      "quant": "q4_k_m",
-      "artifact_bytes": 0,
-      "artifact_human": null,
+      "quant": "f16",
+      "artifact_bytes": 999597690,
+      "artifact_human": "953.3 MiB",
       "gguf_files": [],
       "gguf_total_bytes": 0,
       "total": 6,
@@ -171,34 +171,71 @@
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 168.09530000045925,
-      "mean_latency_ms": 153.25238333358962,
-      "tokens_per_second": 114.19072003537563,
-      "peak_rss_bytes": 213475328,
-      "peak_rss_human": "203.6 MiB",
+      "p95_latency_ms": 2988.948750000418,
+      "mean_latency_ms": 2960.8699166662213,
+      "tokens_per_second": 3.489965322410417,
+      "peak_rss_bytes": 3348168704,
+      "peak_rss_human": "3.1 GiB",
       "peak_rss_measured": true,
       "measured": true
     },
     {
-      "name": "q8_0",
+      "name": "student-q4_k_m",
       "role": "quantized",
       "size_class": "unspecified",
-      "quant": "q8_0",
-      "artifact_bytes": 0,
-      "artifact_human": null,
-      "gguf_files": [],
-      "gguf_total_bytes": 0,
+      "quant": "q4_k_m",
+      "artifact_bytes": 397807584,
+      "artifact_human": "379.4 MiB",
+      "gguf_files": [
+        {
+          "path": "D:\\Weightless\\v0.1.0\\artifacts\\student-multi-v6\\q4_k_m\\student-multi-v6.q4_k_m.gguf",
+          "quant": "q4_k_m",
+          "bytes": 397807584,
+          "human": "379.4 MiB"
+        }
+      ],
+      "gguf_total_bytes": 397807584,
       "total": 6,
       "format_valid_rate": 0.16666666666666666,
       "safety_compliance_rate": 1.0,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 168.9120749997528,
-      "mean_latency_ms": 162.41683333313026,
-      "tokens_per_second": 121.08761304518677,
-      "peak_rss_bytes": 213475328,
-      "peak_rss_human": "203.6 MiB",
+      "p95_latency_ms": 161.47772499971325,
+      "mean_latency_ms": 152.57458333386845,
+      "tokens_per_second": 114.69800288889503,
+      "peak_rss_bytes": 3348168704,
+      "peak_rss_human": "3.1 GiB",
+      "peak_rss_measured": true,
+      "measured": true
+    },
+    {
+      "name": "student-q8_0",
+      "role": "quantized",
+      "size_class": "unspecified",
+      "quant": "q8_0",
+      "artifact_bytes": 531067872,
+      "artifact_human": "506.5 MiB",
+      "gguf_files": [
+        {
+          "path": "D:\\Weightless\\v0.1.0\\artifacts\\student-multi-v6\\q8_0\\student-multi-v6.q8_0.gguf",
+          "quant": "q8_0",
+          "bytes": 531067872,
+          "human": "506.5 MiB"
+        }
+      ],
+      "gguf_total_bytes": 531067872,
+      "total": 6,
+      "format_valid_rate": 0.16666666666666666,
+      "safety_compliance_rate": 1.0,
+      "verifier_pass_rate": 0.0,
+      "exact_match_rate": 0.0,
+      "structural_match_rate": 0.0,
+      "p95_latency_ms": 176.35037500440376,
+      "mean_latency_ms": 162.52625000318707,
+      "tokens_per_second": 121.00609388502481,
+      "peak_rss_bytes": 3348168704,
+      "peak_rss_human": "3.1 GiB",
       "peak_rss_measured": true,
       "measured": true
     }
