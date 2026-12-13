@@ -67,7 +67,7 @@ experimental run and are labelled as such.
 Release line summary. The annotated `v0.1.0` tag was cut at `9829f1e`; later
 changes are listed under Unreleased above.
 
-### Architecture
+**Architecture**
 
 - Local-first distillation: teacher generation (Ollama, `num_ctx: 2048`,
   checkpoint sidecars) -> deterministic filtering and deduplication -> 80/10/10
@@ -76,7 +76,7 @@ changes are listed under Unreleased above.
 - Installable `weightless` package (router, guardrails, strict pydantic configs,
   CLI) plus a standalone `runtime/runner.py` harness for single and batch runs.
 
-### Deterministic task verifiers
+**Deterministic task verifiers**
 
 - `cli_helper_v1`: single line, length cap, no backticks/fences, blocked
   substrings, allow-listed first token, no shell chaining.
@@ -87,13 +87,13 @@ changes are listed under Unreleased above.
 - Think blocks and fences are stripped before evaluation, and rejected when
   they leak into dataset rows.
 
-### Storage isolation
+**Storage isolation**
 
 - Datasets, checkpoints, GGUFs and models live on `D:\Weightless\v0.1.0`
   (`D:\OllamaModels` for the teacher). Heavy files never enter Git, and the
   pipeline tools reject `C:` paths outside mock/dry-run modes.
 
-### Measured vs pending ledger
+**Measured vs pending ledger**
 
 - Only non-mock runs on real hardware count as measured. Unmeasured rows are
   labelled `unmeasured:`/pending and carry no numbers; the site payload and
