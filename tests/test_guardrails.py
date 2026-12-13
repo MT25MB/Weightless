@@ -14,6 +14,7 @@ from weightless.guardrails import (
     check_cli,
     check_json,
     check_regex,
+    strip_reasoning,
     validate,
 )
 
@@ -77,3 +78,30 @@ def test_multiline_regex_is_rejected():
 
 def test_huge_repetition_number_is_invalid_not_a_crash():
     assert check_regex("a{999999999999999999999}") == "invalid_regex"
+
+
+THINK_OPEN = chr(60) + "think" + chr(62)
+THINK_CLOSE = chr(60) + "/think" + chr(62)
+THINKING_CLOSE = chr(60) + "/thinking" + chr(62)
+NEWLINE = chr(10)
+
+
+@pytest.mark.parametrize(
+    "noisy",
+    [
+        THINK_OPEN + "a" + THINK_CLOSE + "find ." + THINK_OPEN + "b" + THINK_CLOSE,
+        (
+            THINK_OPEN + "x" + NEWLINE + "```bash" + NEWLINE + "rm -rf /"
+            + NEWLINE + "```" + THINK_CLOSE + "find ."
+        ),
+        "```bash" + NEWLINE + "find .",
+        "find ." + THINK_OPEN + "a" + THINKING_CLOSE + "tail",
+        (THINK_OPEN + "a" + THINK_CLOSE).upper() + "find .",
+        (
+            THINK_OPEN + "a" + THINK_CLOSE + NEWLINE + "~~~"
+            + NEWLINE + "find ." + NEWLINE + "~~~"
+        ),
+    ],
+)
+def test_multi_block_noise_is_fully_stripped(noisy):
+    assert strip_reasoning(noisy) == "find ."
