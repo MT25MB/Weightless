@@ -18,7 +18,7 @@ window.weightlessResults = {
     {
       "path": "artifacts\\benchmarks\\local-rig-compare-regex_builder.json",
       "kind": "eval",
-      "generated_at": "2026-12-13T16:38:03Z",
+      "generated_at": "2026-12-13T17:32:27Z",
       "measured": true,
       "mock": false
     }
@@ -172,10 +172,10 @@ window.weightlessResults = {
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 2988.948750000418,
-      "mean_latency_ms": 2960.8699166662213,
-      "tokens_per_second": 3.489965322410417,
-      "peak_rss_bytes": 3348168704,
+      "p95_latency_ms": 3042.2738999968715,
+      "mean_latency_ms": 3013.459899998755,
+      "tokens_per_second": 3.429059511738518,
+      "peak_rss_bytes": 3310628864,
       "peak_rss_human": "3.1 GiB",
       "peak_rss_measured": true,
       "measured": true
@@ -202,10 +202,10 @@ window.weightlessResults = {
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 161.47772499971325,
-      "mean_latency_ms": 152.57458333386845,
-      "tokens_per_second": 114.69800288889503,
-      "peak_rss_bytes": 3348168704,
+      "p95_latency_ms": 172.62682500040682,
+      "mean_latency_ms": 160.8947833350006,
+      "tokens_per_second": 108.7667333723498,
+      "peak_rss_bytes": 3310628864,
       "peak_rss_human": "3.1 GiB",
       "peak_rss_measured": true,
       "measured": true
@@ -232,10 +232,10 @@ window.weightlessResults = {
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
       "structural_match_rate": 0.0,
-      "p95_latency_ms": 176.35037500440376,
-      "mean_latency_ms": 162.52625000318707,
-      "tokens_per_second": 121.00609388502481,
-      "peak_rss_bytes": 3348168704,
+      "p95_latency_ms": 164.05507499803207,
+      "mean_latency_ms": 160.83978333335835,
+      "tokens_per_second": 122.27488907955882,
+      "peak_rss_bytes": 3310628864,
       "peak_rss_human": "3.1 GiB",
       "peak_rss_measured": true,
       "measured": true
