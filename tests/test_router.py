@@ -67,6 +67,10 @@ def test_strip_reasoning_removes_blocks_and_fences():
     assert strip_reasoning("`df -h`") == "df -h"
 
 
+def test_strip_reasoning_removes_tilde_fences():
+    assert strip_reasoning("~~~bash\nfind . -type f\n~~~") == "find . -type f"
+
+
 def test_cli_guardrail_accepts_safe_and_rejects_unsafe():
     assert check_cli("mkdir -p build") is None
     assert check_cli("find . -type f") is None

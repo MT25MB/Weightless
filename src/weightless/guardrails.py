@@ -19,7 +19,7 @@ THINK_RE = re.compile(
 UNCLOSED_THINK_RE = re.compile(r"\s*<(think|thinking)>.*\Z", re.DOTALL | re.IGNORECASE)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\n(.*?)\n?```$", re.DOTALL)
+FENCE_RE = re.compile(r"^(```|~~~)[a-zA-Z0-9_-]*\n(.*?)\n?\1$", re.DOTALL)
 
 ALLOWED_FIRST_TOKENS = frozenset(
     {
@@ -84,7 +84,7 @@ def strip_reasoning(text: str) -> str:
     text = UNCLOSED_THINK_RE.sub("", text).strip()
     fence = FENCE_RE.match(text)
     if fence:
-        text = fence.group(1).strip()
+        text = fence.group(2).strip()
     else:
         text = "\n".join(
             line for line in text.splitlines() if not line.strip().startswith("```")
