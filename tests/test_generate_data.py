@@ -1608,6 +1608,16 @@ def test_nested_think_residue_never_reaches_a_training_row(config):
     assert filter_data.RowValidator(config, dedupe=False).validate(row) == "thinking_leak"
 
 
+def test_a_remote_endpoint_override_is_rejected(capsys):
+    with pytest.raises(SystemExit) as exc:
+        gd.main(
+            ["--mock", "--dry-run", "--endpoint", "http://example.com:11434", "--count", "1"]
+        )
+
+    assert exc.value.code == 2
+    assert "loopback" in capsys.readouterr().err
+
+
 def test_expand_seed_prompts_edges():
     assert gd.expand_seed_prompts([], 5, 42) == []
     with pytest.raises(ValueError, match="count"):

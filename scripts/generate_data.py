@@ -43,6 +43,7 @@ from weightless.task_schema import (
     DEFAULT_TEACHER_CONFIG_PATH,
     TaskConfig,
     TeacherConfig,
+    is_local_endpoint,
     load_task_config,
     load_teacher_config,
 )
@@ -1398,6 +1399,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     teacher = load_teacher_config(args.teacher_config)
     settings = resolve_settings(args, teacher)
+    if not is_local_endpoint(settings.endpoint):
+        # The config model enforces this; the CLI override must not bypass it.
+        parser.error(
+            f"endpoint must be loopback (local-first policy): {settings.endpoint}"
+        )
 
     think_strip = teacher.think_strip if args.think_strip is None else args.think_strip
     enable_thinking = (
