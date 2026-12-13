@@ -235,6 +235,12 @@ def test_home_defaults_to_the_weightless_home_environment(monkeypatch, tmp_path)
     assert WeightlessRouter().home == tmp_path / "home"
 
 
+def test_ollama_defaults_to_the_environment(monkeypatch):
+    monkeypatch.setenv("WEIGHTLESS_OLLAMA", "http://127.0.0.1:9999")
+
+    assert WeightlessRouter().ollama == "http://127.0.0.1:9999"
+
+
 @pytest.mark.parametrize(
     ("task", "answer"),
     [

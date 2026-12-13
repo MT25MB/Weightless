@@ -296,6 +296,36 @@ def test_prompt_and_prompts_file_are_mutually_exclusive(tmp_path):
         )
 
 
+def test_batch_records_carry_no_invented_metrics(tmp_path, capsys):
+    path = tmp_path / "prompts.txt"
+    path.write_text("one\n", encoding="utf-8")
+
+    code = runner.main(["--prompts-file", str(path), "--mock", "--json"])
+
+    assert code == 0
+    record = json.loads(capsys.readouterr().out.strip())
+    assert not {"latency_ms", "tokens_per_second", "peak_rss_bytes"} & set(record)
+
+
+def test_a_non_object_server_reply_is_reported(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b"[1, 2]"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        runner.urllib.request, "urlopen", lambda request, timeout=None: FakeResponse()
+    )
+
+    with pytest.raises(runner.RunnerError, match="unexpected llama-server response"):
+        runner._llama_server_generate("http://127.0.0.1:1", "p", 8)
+
+
 def test_batch_strips_think_and_fences(tmp_path, monkeypatch, capsys):
     think_open = chr(60) + "think" + chr(62)
     think_close = chr(60) + "/think" + chr(62)
