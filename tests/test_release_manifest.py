@@ -242,3 +242,55 @@ def test_weights_are_only_hashed_on_request(tmp_path, artifact):
 def test_benchmark_quant_reads_the_model_path():
     assert rm.benchmark_quant("x/student-Q4_K_M.gguf") == "q4_k_m"
     assert rm.benchmark_quant("qwen2.5:7b") is None
+
+
+def test_collect_weights_hashes_only_weight_files(artifact):
+    weights = rm.collect_weights(artifact)
+
+    assert {Path(item["path"]).name for item in weights} == {
+        "model.gguf",
+        "adapter.safetensors",
+        "checkpoint.pt",
+    }
+    assert all(len(item["sha256"]) == 64 for item in weights)
+    assert all(item["bytes"] > 0 and item["reason"] for item in weights)
+
+
+def test_hash_weights_is_opt_in_and_still_excluded(tmp_path, artifact):
+    task = write_task_config(tmp_path / "task.yaml")
+
+    default = rm.build_manifest(artifact, task_configs=[task])
+    requested = rm.build_manifest(artifact, task_configs=[task], hash_weights=True)
+
+    assert default["weights"] == []
+    assert len(requested["weights"]) == 3
+    assert {item["path"] for item in requested["weights"]} == {
+        item["path"] for item in requested["excluded_files"]
+    }
+
+
+def test_collect_benchmarks_keeps_measured_reports_and_matches_quant(tmp_path):
+    (tmp_path / "bench.json").write_text(
+        json.dumps(
+            {
+                "mock": False,
+                "model_path": "student-q4_k_m.gguf",
+                "tiers": [
+                    {"tier": "tier0_local_rig", "p95_latency_ms": 5.0}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "mock.json").write_text(
+        json.dumps({"mock": True, "tiers": [{"tier": "t"}]}), encoding="utf-8"
+    )
+
+    matched = rm.collect_benchmarks(tmp_path, "q4_k_m")
+    unmatched = rm.collect_benchmarks(tmp_path, None)
+
+    assert len(matched) == 1
+    assert matched[0]["matches_artifact"] is True
+    assert matched[0]["tier"] == "tier0_local_rig"
+    assert matched[0]["p95_latency_ms"] == 5.0
+    assert unmatched[0]["matches_artifact"] is False
