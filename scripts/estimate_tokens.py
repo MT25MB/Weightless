@@ -120,7 +120,11 @@ def main(argv: list[str] | None = None) -> int:
     if not args.input_path.is_file():
         parser.error(f"input not found: {args.input_path}")
     fields = tuple(item.strip() for item in args.fields.split(",") if item.strip())
-    rows = read_rows(args.input_path)
+    try:
+        rows = read_rows(args.input_path)
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     summary = {
         "input": str(args.input_path),
         **analyze(rows, fields, args.method, args.max_tokens),

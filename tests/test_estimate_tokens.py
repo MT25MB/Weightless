@@ -94,3 +94,27 @@ def test_over_budget_records_are_flagged_individually(tmp_path, capsys):
     assert "record 2" in err
     assert "exceeds the 3 budget" in err
     assert "(1 record(s) over)" in err
+
+
+def test_an_invalid_jsonl_line_reports_an_error(tmp_path, capsys):
+    path = tmp_path / "rows.jsonl"
+    path.write_text("{not json\n", encoding="utf-8")
+
+    code = et.main(["--input", str(path)])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "error:" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_a_non_object_jsonl_row_reports_an_error(tmp_path, capsys):
+    path = tmp_path / "rows.jsonl"
+    path.write_text("[1, 2]\n", encoding="utf-8")
+
+    code = et.main(["--input", str(path)])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "JSON object" in captured.err
+    assert "Traceback" not in captured.err
