@@ -939,3 +939,40 @@ def test_json_top_level_wrong_type(json_validator):
     response = '{"event": 1, "user": "u", "ip": "i", "timestamp": "t"}'
 
     assert json_validator.validate(make_json_row(response)) == "wrong_type:event"
+
+
+HOSTILE_RESPONSES = [
+    "",
+    "   ",
+    chr(0) + "find .",
+    "a" * 1_000_000,
+    "[" * 100000 + "]" * 100000,
+    '{"event": "' + "x" * 500000 + '"}',
+    "(" * 5000 + ")" * 5000,
+    "a{999999999999999999999}",
+    "```",
+    "~~~",
+    chr(60) + "think" + chr(62) + "only reasoning",
+    "\\",
+    '"',
+    "find .\r\nls",
+    "\ud800",
+]
+
+
+@pytest.mark.parametrize("response", HOSTILE_RESPONSES)
+@pytest.mark.parametrize("kind", ["cli_helper", "json_formatter", "regex_builder"])
+def test_verifiers_never_raise_on_hostile_input(kind, response):
+    tasks_dir = Path(__file__).resolve().parents[1] / "configs" / "tasks"
+    config = load_task_config(tasks_dir / f"{kind}.yaml")
+    validator = fd.RowValidator(config, dedupe=False)
+    row = {
+        "prompt": "hostile input",
+        "response": response,
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    reason = validator.validate(row)
+
+    assert reason is None or isinstance(reason, str)
