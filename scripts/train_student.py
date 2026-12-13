@@ -517,6 +517,15 @@ def run_training(
     (backend or _default_backend)(plan, train_rows, val_rows)
 
 
+def path_policy_problems(args: argparse.Namespace) -> list[str]:
+    """Dataset inputs and the adapter output must route to D: on a real run."""
+    return (
+        drive_problems(args.train_data)
+        + drive_problems(args.val_data)
+        + drive_problems(args.output_dir)
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="LoRA/SFT fine-tune a small base model.")
     parser.add_argument("--train-data", required=True, type=Path, help="filtered train JSONL")
@@ -586,7 +595,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.learning_rate <= 0:
         parser.error("--learning-rate must be > 0")
 
-    path_problems = drive_problems(args.output_dir)
+    path_problems = path_policy_problems(args)
     if path_problems and not args.allow_c_drive:
         if args.dry_run:
             print(
@@ -596,7 +605,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             parser.error(
                 "; ".join(path_problems)
-                + " (heavy outputs belong on D:\\Weightless\\v0.1.0)"
+                + " (heavy datasets and outputs belong on D:\\Weightless\\v0.1.0)"
             )
 
     configs = (

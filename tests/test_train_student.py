@@ -404,6 +404,39 @@ def test_a_c_output_dir_is_labelled_in_dry_run(tmp_path, capsys):
     assert "dry-run: C:" in capsys.readouterr().err
 
 
+def test_c_dataset_inputs_are_part_of_the_path_policy():
+    args = ts.build_parser().parse_args(
+        [
+            "--train-data", r"C:\data\train.jsonl",
+            "--val-data", r"C:\data\val.jsonl",
+            "--output-dir", r"D:\Weightless\v0.1.0\build\student",
+        ]
+    )
+
+    problems = ts.path_policy_problems(args)
+
+    assert len(problems) == 2
+    assert all("routed to C:" in problem for problem in problems)
+
+
+def test_a_c_dataset_input_is_labelled_in_dry_run(tmp_path, capsys):
+    train_path, val_path = tmp_path / "train.jsonl", tmp_path / "val.jsonl"
+    write_split(train_path, ["prompt one"])
+    write_split(val_path, ["prompt two"])
+
+    code = ts.main(
+        [
+            "--train-data", str(train_path),
+            "--val-data", str(val_path),
+            "--output-dir", r"D:\Weightless\v0.1.0\build\student",
+            "--dry-run",
+        ]
+    )
+
+    assert code == 0
+    assert "train.jsonl" in capsys.readouterr().err
+
+
 def test_a_missing_split_reports_a_clear_error(tmp_path, capsys):
     code = ts.main(
         [
