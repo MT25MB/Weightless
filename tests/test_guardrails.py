@@ -105,3 +105,10 @@ NEWLINE = chr(10)
 )
 def test_multi_block_noise_is_fully_stripped(noisy):
     assert strip_reasoning(noisy) == "find ."
+
+
+@pytest.mark.parametrize("blank", ["   ", "\t", " \t "])
+def test_whitespace_only_cli_answer_is_rejected_not_a_crash(blank):
+    from weightless.guardrails import check_cli
+
+    assert check_cli(blank) == "empty_response"

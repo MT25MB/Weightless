@@ -426,3 +426,15 @@ def test_invalid_cli_arguments_exit_2(args):
         wc.main(args)
 
     assert exc.value.code == 2
+
+
+def test_empty_env_vars_fall_back_to_the_d_defaults(monkeypatch):
+    from weightless import router as router_module
+
+    monkeypatch.setenv("WEIGHTLESS_HOME", "")
+    monkeypatch.setenv("WEIGHTLESS_OLLAMA", "")
+
+    instance = router_module.WeightlessRouter()
+
+    assert instance.home == Path(router_module.DEFAULT_HOME)
+    assert instance.ollama == router_module.DEFAULT_OLLAMA

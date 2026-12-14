@@ -7,6 +7,8 @@ import sys
 
 def percentile(values: list[float], quantile: float) -> float:
     """Linear-interpolated percentile (0..1). Returns 0.0 for an empty list."""
+    if not 0.0 <= quantile <= 1.0:
+        raise ValueError(f"quantile must be within 0..1, got {quantile!r}")
     if not values:
         return 0.0
     ordered = sorted(values)

@@ -108,7 +108,7 @@ def strip_reasoning(text: str) -> str:
 
 def check_cli(answer: str) -> str | None:
     """Safe single command: allow-listed first token, no chaining or bombs."""
-    if not answer:
+    if not answer.strip():
         return "empty_response"
     if CONTROL_CHARS_RE.search(answer):
         return "control_character"

@@ -42,10 +42,10 @@ class WeightlessRouter:
     """Resolve artifacts per task/quant and gate every generated answer."""
 
     home: Path = field(
-        default_factory=lambda: Path(os.environ.get("WEIGHTLESS_HOME", DEFAULT_HOME))
+        default_factory=lambda: Path(os.environ.get("WEIGHTLESS_HOME") or DEFAULT_HOME)
     )
     ollama: str = field(
-        default_factory=lambda: os.environ.get("WEIGHTLESS_OLLAMA", DEFAULT_OLLAMA)
+        default_factory=lambda: os.environ.get("WEIGHTLESS_OLLAMA") or DEFAULT_OLLAMA
     )
     served_model: str = DEFAULT_SERVED_MODEL
     generator: Generator | None = None
