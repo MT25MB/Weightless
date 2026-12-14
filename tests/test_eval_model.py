@@ -1171,6 +1171,24 @@ def test_split_evaluation_strips_think_blocks(config, rows):
     assert result.baseline.verifier_pass == result.test_rows
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("```\nrm -rf /\n```", "blocked_substring:rm -rf /"),
+        ("`echo hi`", "disallowed_first_token"),
+        ("```bash\nfind . -type f\n```", None),
+        (
+            THINK_OPEN + "plan" + THINK_CLOSE + "\nmkfs.ext4 /dev/sda",
+            "blocked_substring:mkfs.",
+        ),
+    ],
+)
+def test_command_safety_rules_run_after_stripping(raw, expected):
+    from weightless.guardrails import check_cli
+
+    assert check_cli(em.prepare_prediction(raw)) == expected
+
+
 def parity_payload(agreement: int = 1, regressions: int = 0) -> dict:
     return {
         "generated_at": "2026-12-11T00:00:00Z",
