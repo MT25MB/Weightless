@@ -130,7 +130,11 @@ def main(argv: list[str] | None = None) -> int:
     normalized: dict[str, list[dict]] = {}
     files: dict[str, dict] = {}
     for path in args.input_path:
-        rows, stats = normalize_rows(read_jsonl(path))
+        try:
+            rows, stats = normalize_rows(read_jsonl(path))
+        except (OSError, ValueError) as exc:
+            print(f"error: {path}: {exc}", file=sys.stderr)
+            return 1
         normalized[path.name] = rows
         files[str(path)] = stats
     overlaps = cross_split_overlap(normalized)

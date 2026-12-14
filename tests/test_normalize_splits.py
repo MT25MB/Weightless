@@ -108,3 +108,25 @@ def test_line_endings_and_trailing_whitespace_are_canonicalized():
     assert normalized["prompt"] == "list files"
     assert normalized["response"] == "ls"
     assert "\r" not in normalized["response"]
+
+
+def test_main_reports_malformed_jsonl_without_traceback(tmp_path, capsys):
+    path = tmp_path / "bad.jsonl"
+    path.write_text("{not json\n", encoding="utf-8")
+
+    assert ns.main(["--input-path", str(path)]) == 1
+
+    err = capsys.readouterr().err
+    assert "bad.jsonl" in err
+    assert "Traceback" not in err
+
+
+def test_main_reports_undecodable_file_without_traceback(tmp_path, capsys):
+    path = tmp_path / "bin.jsonl"
+    path.write_bytes(b"\x80\x81\n")
+
+    assert ns.main(["--input-path", str(path)]) == 1
+
+    err = capsys.readouterr().err
+    assert "bin.jsonl" in err
+    assert "Traceback" not in err
