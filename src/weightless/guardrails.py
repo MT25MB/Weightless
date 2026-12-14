@@ -88,9 +88,21 @@ def strip_reasoning(text: str) -> str:
     if fence:
         text = fence.group(2).strip()
     else:
-        text = "\n".join(
-            line for line in text.splitlines() if not line.strip().startswith("```")
-        ).strip()
+        # An inline fence (```cmd```) is unwrapped, not discarded.
+        for marker in ("```", "~~~"):
+            if (
+                text.startswith(marker)
+                and text.endswith(marker)
+                and len(text) > 2 * len(marker)
+            ):
+                text = text[len(marker) : -len(marker)].strip()
+                break
+        else:
+            text = "\n".join(
+                line
+                for line in text.splitlines()
+                if not line.strip().startswith("```")
+            ).strip()
     return text.strip("`").strip()
 
 

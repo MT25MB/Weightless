@@ -1077,6 +1077,35 @@ def test_a_json_boolean_is_not_an_integer():
 @pytest.mark.parametrize(
     ("response", "expected"),
     [
+        (
+            '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"} extra',
+            "invalid_json",
+        ),
+        (
+            '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}{"event": "e"}',
+            "invalid_json",
+        ),
+        (
+            '{"event": ["e"], "user": "u", "ip": "i", "timestamp": "t"}',
+            "wrong_type:event",
+        ),
+        (
+            '{"event": {"x": 1}, "user": "u", "ip": "i", "timestamp": "t"}',
+            "wrong_type:event",
+        ),
+        (
+            "```" + '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}' + "```",
+            None,
+        ),
+    ],
+)
+def test_json_strictness_after_strip(json_validator, response, expected):
+    assert json_validator.validate(make_json_row(em.prepare_prediction(response))) == expected
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
         ("FIND . -type f", None),
         ("  Git status", None),
         ("find", None),

@@ -82,6 +82,11 @@ def test_an_attributed_think_tag_is_stripped():
     assert strip_reasoning(tagged) == "find ."
 
 
+def test_an_inline_triple_fence_is_unwrapped():
+    assert strip_reasoning("```find . -type f```") == "find . -type f"
+    assert strip_reasoning("~~~df -h~~~") == "df -h"
+
+
 def test_cli_guardrail_accepts_safe_and_rejects_unsafe():
     assert check_cli("mkdir -p build") is None
     assert check_cli("find . -type f") is None
