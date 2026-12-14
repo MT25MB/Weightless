@@ -419,6 +419,16 @@ def test_regex_builder_rejects_invalid_syntax(regex_validator):
     assert regex_validator.validate(make_regex_row("[unclosed")) == "invalid_regex"
 
 
+def test_empty_and_uncompilable_patterns_are_rejected(regex_validator):
+    assert regex_validator.validate(make_regex_row("")) == "empty_response"
+    assert regex_validator.validate(make_regex_row("\\")) == "invalid_regex"
+    assert regex_validator.validate(make_regex_row("*abc")) == "invalid_regex"
+
+
+def test_anchored_and_escaped_patterns_compile(regex_validator):
+    assert regex_validator.validate(make_regex_row(r"^\[a-z\]\+$")) is None
+
+
 def test_regex_blocked_catastrophic_shapes(regex_validator):
     assert regex_validator.validate(make_regex_row("(.*)+")) == "blocked_substring:(.*)+"
     assert regex_validator.validate(make_regex_row("(.+)+")) == "blocked_substring:(.+)+"

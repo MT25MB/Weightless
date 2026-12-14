@@ -355,6 +355,13 @@ def test_regex_samples_flag_false_positives_and_negatives():
     assert check_regex(r"^\d+$", positive=["123"], negative=["abc"]) is None
 
 
+def test_regex_guardrail_handles_empty_and_uncompilable_patterns():
+    assert check_regex("") == "empty_response"
+    assert check_regex("\\") == "invalid_regex"
+    assert check_regex("*abc") == "invalid_regex"
+    assert check_regex(r"^\[a-z\]\+$") is None
+
+
 def test_a_closed_schema_rejects_extra_keys():
     schema = {"event": "str"}
 
