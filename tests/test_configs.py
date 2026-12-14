@@ -269,6 +269,24 @@ def test_local_endpoint_validation_accepts_loopback_hosts():
         )
         assert teacher.endpoint == endpoint
 
+def test_heavy_storage_defaults_point_at_d(monkeypatch):
+    from scripts import profile_quants as pq
+    from scripts import run_live_quant_build as rlb
+    from scripts import run_multitask_distill as rmd
+    from weightless import router
+
+    monkeypatch.delenv("WEIGHTLESS_HOME", raising=False)
+    monkeypatch.delenv("WEIGHTLESS_OLLAMA", raising=False)
+
+    assert pq.DEFAULT_MODEL_DIR == Path(r"D:\Weightless\v0.1.0")
+    assert rmd.DEFAULT_WORK_DIR == Path(r"D:\Weightless\v0.1.0")
+    assert rmd.DEFAULT_OLLAMA_DIR == Path(r"D:\OllamaModels")
+    assert rlb.DEFAULT_WORK_DIR == Path(r"D:\Weightless\v0.1.0")
+    assert rlb.DEFAULT_OLLAMA_DIR == Path(r"D:\OllamaModels")
+    assert router.WeightlessRouter().home == Path(router.DEFAULT_HOME)
+    assert router.WeightlessRouter().ollama == router.DEFAULT_OLLAMA
+
+
 def test_pyproject_readme_is_the_public_readme():
     import tomllib
 
