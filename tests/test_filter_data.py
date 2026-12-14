@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from scripts import eval_model as em
 from scripts import filter_data as fd
 from weightless.task_schema import (
     ValidationRules,
@@ -873,6 +874,17 @@ THINK_OPEN = chr(60) + "think" + chr(62)
 THINK_CLOSE = chr(60) + "/think" + chr(62)
 
 
+def test_the_length_cap_applies_after_stripping(validator):
+    cap = validator.rules.max_chars
+    inner = "find " + "a" * (cap - 5)
+    raw = "```bash\n" + inner + "\n```"
+
+    assert len(raw) > cap
+    stripped = em.prepare_prediction(raw)
+    assert len(stripped) <= cap
+    assert validator.validate(make_row("prompt", stripped)) is None
+
+
 def test_a_response_at_the_length_cap_is_accepted(validator):
     cap = validator.rules.max_chars
     response = "find " + "a" * (cap - 5)
@@ -880,6 +892,14 @@ def test_a_response_at_the_length_cap_is_accepted(validator):
     assert len(response) == cap
     assert validator.validate(make_row("prompt", response)) is None
     assert validator.validate(make_row("other prompt", response + "a")) == "too_long"
+
+
+def test_a_response_one_below_the_length_cap_is_accepted(validator):
+    cap = validator.rules.max_chars
+    response = "find " + "a" * (cap - 6)
+
+    assert len(response) == cap - 1
+    assert validator.validate(make_row("prompt", response)) is None
 
 
 def test_a_json_response_at_the_length_cap_is_accepted(json_validator):
