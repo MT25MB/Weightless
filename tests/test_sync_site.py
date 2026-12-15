@@ -756,3 +756,21 @@ def test_an_explicitly_unmeasured_candidate_stays_unmeasured(tmp_path, targets):
     assert by_name["measured-student"]["measured"] is True
     assert by_name["pending-student"]["measured"] is False
     assert by_name["pending-student"]["verifier_pass_rate"] is None
+
+
+def test_row_measured_truth_table():
+    assert ss.row_measured(False, {}) is False
+    assert ss.row_measured(False, {"measured": True}) is False
+    assert ss.row_measured(True, {}) is True
+    assert ss.row_measured(True, {"measured": False}) is False
+    assert ss.row_measured(True, {"measured": True}) is True
+
+
+def test_non_object_report_rows_are_skipped():
+    normalized = ss.normalize_benchmark(
+        {"mock": False, "tiers": ["junk", 3], "artifacts": [None], "system": "x"}
+    )
+
+    assert normalized["tiers"] == []
+    assert normalized["artifacts"] == []
+    assert normalized["system"] is None
