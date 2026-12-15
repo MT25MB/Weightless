@@ -152,3 +152,9 @@ def test_json_guardrail_rejects_multi_line_like_the_others():
     assert check_json('{' + NEWLINE + '  "a": 1' + NEWLINE + '}') == "multi_line"
     assert check_json('{"a": 1}' + chr(13)) == "multi_line"
     assert check_json('{"a": 1}') is None
+
+
+def test_overflowing_repetition_is_an_invalid_regex():
+    from weightless.guardrails import check_regex
+
+    assert check_regex("a{9999999999}") == "invalid_regex"

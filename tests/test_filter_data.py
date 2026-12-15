@@ -1316,3 +1316,7 @@ def test_the_regex_length_cap_agrees_between_runtime_and_config():
     with pytest.raises(GuardrailError) as excinfo:
         validate("regex_builder", long_pattern, max_chars=rules.max_chars)
     assert str(excinfo.value) == "too_long:241>240"
+
+
+def test_an_overflowing_repetition_is_an_invalid_regex(regex_validator):
+    assert regex_validator.validate(make_regex_row("a{9999999999}")) == "invalid_regex"
