@@ -374,3 +374,21 @@ def test_shell_rule_lists_have_no_case_duplicates(cli_helper):
     for name in ("allowed_first_tokens", "blocked_substrings"):
         values = [item.casefold() for item in validation[name]]
         assert len(values) == len(set(values)), name
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    model_id: org/tiny\n    params_b: 0\n",
+        "    model_id: org/tiny\n    params_b: 0.1\n    max_seq_len: 0\n",
+        "    model_id: ''\n    params_b: 0.1\n",
+    ],
+)
+def test_student_entries_reject_invalid_values(tmp_path, body):
+    from weightless.task_schema import load_student_registry
+
+    path = tmp_path / "student.yaml"
+    path.write_text("default: tiny\nstudents:\n  tiny:\n" + body, encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_student_registry(path)
