@@ -1107,6 +1107,34 @@ def test_a_json_boolean_is_not_an_integer():
             "```" + '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}' + "```",
             None,
         ),
+        (
+            chr(60) + "think" + chr(62) + "plan" + chr(60) + "/think" + chr(62)
+            + "\n```json\n"
+            + '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}'
+            + "\n```",
+            None,
+        ),
+        (
+            (
+                "```json\n{\n  \"event\": \"e\",\n  \"user\": \"u\",\n"
+                "  \"ip\": \"i\",\n  \"timestamp\": \"t\"\n}\n```"
+            ),
+            "multi_line",
+        ),
+        (
+            '{"event": "e", "user": "u", "ip": "i", "timestamp": "t", "extra": "x"}',
+            "extra_key:extra",
+        ),
+        ('{"event": "e", "user": "u", "ip": "i"}', "missing_key:timestamp"),
+        ("```json\n" + '["a", "b"]' + "\n```", "json_not_object"),
+        (
+            "```json\n"
+            + '{"event": "'
+            + "x" * 400
+            + '", "user": "u", "ip": "i", "timestamp": "t"}'
+            + "\n```",
+            "too_long",
+        ),
     ],
 )
 def test_json_strictness_after_strip(json_validator, response, expected):
