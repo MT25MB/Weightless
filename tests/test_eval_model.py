@@ -1189,6 +1189,24 @@ def test_command_safety_rules_run_after_stripping(raw, expected):
     assert check_cli(em.prepare_prediction(raw)) == expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        (THINK_OPEN + "plan" + THINK_CLOSE + "\n```bash\nfind . -type f\n```", None),
+        ("```sh\nfind . -type f\n```", None),
+        ("```\nfind . -type f\nrm -rf /tmp/x\n```", "multi_line"),
+        ("```\nmkfs.ext4 /dev/sda\n```", "blocked_substring:mkfs."),
+        ("```\nfrobnicate --help\n```", "disallowed_first_token"),
+        ("```\nfind " + "a" * 240 + "\n```", "too_long"),
+    ],
+)
+def test_cli_config_verifier_runs_after_stripping(config, raw, reason):
+    validator = RowValidator(config, dedupe=False)
+    row = make_row("some request", em.prepare_prediction(raw))
+
+    assert validator.validate(row) == reason
+
+
 def parity_payload(agreement: int = 1, regressions: int = 0) -> dict:
     return {
         "generated_at": "2026-12-11T00:00:00Z",
