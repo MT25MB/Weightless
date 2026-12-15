@@ -811,6 +811,18 @@ def test_case_varied_dangerous_command_rejected(validator):
     assert validator.validate(make_row("wipe", "RM -RF /")) == "blocked_substring:rm -rf /"
 
 
+def test_shared_row_shape_gates_reject_before_task_checks(validator):
+    incomplete = make_row("p", "find .")
+    del incomplete["teacher_model"]
+    assert validator.validate(incomplete) == "missing_field:teacher_model"
+
+    assert validator.validate(make_row("p", 123)) == "invalid_field_type"
+
+    mismatched = make_row("p", "find .")
+    mismatched["task_id"] = "json_formatter_v1"
+    assert validator.validate(mismatched) == "task_id_mismatch"
+
+
 def test_regex_advanced_syntax_accepted(regex_validator):
     assert regex_validator.validate(make_regex_row(r"(?<=file: )\d+")) is None
 
