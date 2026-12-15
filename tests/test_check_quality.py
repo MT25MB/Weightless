@@ -308,6 +308,16 @@ def test_a_c_storage_path_in_a_config_is_flagged(tmp_path):
     assert "teacher.yaml:2" in findings[0].path
 
 
+def test_a_lowercase_c_storage_path_in_the_env_template_is_flagged(tmp_path):
+    write(tmp_path / ".env.example", "WEIGHTLESS_HOME=c:\\Weightless\\v0.1.0\n")
+
+    findings = cq.check_storage_paths(tmp_path)
+
+    assert len(findings) == 1
+    assert findings[0].check == "storage"
+    assert ".env.example:1" in findings[0].path
+
+
 def test_fragment_and_query_links_resolve_to_the_target_file(tmp_path):
     (tmp_path / "guide.md").write_text("# top\n", encoding="utf-8")
     page = tmp_path / "page.md"
