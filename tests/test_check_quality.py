@@ -361,3 +361,24 @@ def test_the_real_configs_route_storage_to_d():
 
     repo_root = Path(__file__).resolve().parents[1]
     assert cq.check_storage_paths(repo_root) == []
+
+
+def test_missing_git_metadata_skips_only_the_tracked_checks(tmp_path):
+    (tmp_path / "artifacts").mkdir()
+    (tmp_path / "artifacts" / "model.gguf").write_bytes(b"w")
+
+    findings = cq.check_artifacts(tmp_path, None)
+
+    assert [finding.severity for finding in findings] == ["warning"]
+    assert findings[0].check == "artifact"
+
+
+def test_a_failing_pytest_run_is_an_error_finding(tmp_path):
+    class Result:
+        returncode = 2
+
+    finding = cq.run_pytest(tmp_path, runner=lambda command, cwd: Result())
+
+    assert finding.check == "pytest"
+    assert finding.severity == "error"
+    assert "exit code 2" in finding.message
