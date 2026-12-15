@@ -109,6 +109,48 @@ def test_validate_report_flags_bad_timing_fields():
     assert "cold_latency_ms must be a non-negative number" in problems
 
 
+@pytest.mark.parametrize(
+    ("mutate", "expected"),
+    [
+        (lambda report: "nope", "report is not an object"),
+        (lambda report: {**report, "tiers": {}}, "tiers must be a list"),
+        (lambda report: {**report, "tiers": ["t"]}, "tier[0] is not an object"),
+        (
+            lambda report: {
+                **report,
+                "tiers": [{**report["tiers"][0], "gates": {}}],
+            },
+            "gates must be a non-empty object",
+        ),
+        (
+            lambda report: {
+                **report,
+                "tiers": [{**report["tiers"][0], "verifier_pass_rate": True}],
+            },
+            "verifier_pass_rate must be a number",
+        ),
+        (
+            lambda report: {
+                **report,
+                "tiers": [{**report["tiers"][0], "mean_latency_ms": -2}],
+            },
+            "mean_latency_ms must be >= 0",
+        ),
+        (
+            lambda report: {
+                **report,
+                "tiers": [{**report["tiers"][0], "cold_latency_ms": "cold"}],
+            },
+            "cold_latency_ms must be a non-negative number",
+        ),
+    ],
+)
+def test_validate_report_flags_structural_drift(mutate, expected):
+    problems = " ".join(bt.validate_report(mutate(minimal_report())))
+
+    assert expected in problems
+
+
 def test_written_reports_satisfy_the_validator(tmp_path, targets, rows, config):
     result = bt.benchmark_tier(
         "tier1_constrained_cpu",
