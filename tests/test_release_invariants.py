@@ -8,7 +8,9 @@ published JS embeds exactly the checked-in JSON payload.
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -129,4 +131,21 @@ def test_published_js_embeds_the_checked_in_payload():
 def test_storage_policy_rejects_c_drive():
     assert drive_problems(Path(r"C:\Users\someone\.ollama\models"))
     assert drive_problems(Path(r"D:\OllamaModels")) == []
+
+
+def test_no_script_routes_storage_to_c():
+    c_paths = set()
+    for path in sorted((REPO_ROOT / "scripts").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and re.match(r"^[Cc]:[\\/]", node.value)
+            ):
+                c_paths.add((path.name, node.value))
+
+    # The only allowed C: literal is the llama.cpp server executable, a tool
+    # binary - never a weights, dataset or checkpoint destination.
+    assert c_paths == {("profile_quants.py", r"C:\tools\llama.cpp\llama-server.exe")}
 
