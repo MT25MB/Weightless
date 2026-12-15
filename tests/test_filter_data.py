@@ -1153,6 +1153,15 @@ def test_non_object_json_scalars_are_rejected(json_validator, response):
     assert json_validator.validate(make_json_row(response)) == "json_not_object"
 
 
+@pytest.mark.parametrize("value", ["1", "true", "null", "[]", "{}"])
+def test_json_string_fields_reject_every_non_string_value(json_validator, value):
+    row = make_json_row(
+        '{"event": ' + value + ', "user": "u", "ip": "i", "timestamp": "t"}'
+    )
+
+    assert json_validator.validate(row) == "wrong_type:event"
+
+
 def test_a_json_boolean_is_not_an_integer():
     from scripts.filter_data import JsonOutputChecker
     from weightless.task_schema import ValidationRules
