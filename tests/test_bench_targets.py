@@ -1015,3 +1015,39 @@ def test_a_non_object_tags_response_is_ignored(monkeypatch):
     monkeypatch.setattr(bt.urllib.request, "urlopen", lambda url, timeout=None: FakeResponse())
 
     assert bt.ollama_model_size("m", "http://127.0.0.1:1") is None
+
+
+def test_delta_reference_prefers_the_baseline_and_handles_empty(tmp_path, config, targets, rows):
+    assert bt.compute_artifact_deltas([]) == {}
+
+    artifact = tmp_path / "student-q4_k_m"
+    artifact.mkdir()
+    (artifact / "model.bin").write_bytes(b"x" * 512)
+    baseline = tmp_path / "baseline"
+    baseline.mkdir()
+    (baseline / "model.bin").write_bytes(b"x" * 1024)
+
+    reordered = bt.compare_artifacts(
+        [("student-q4_k_m", artifact), ("baseline", baseline)],
+        targets.tiers,
+        config,
+        rows,
+        predictor_factory=lambda name, path: em.make_mock_predictors()[1],
+        rss_fn=lambda: 0,
+        clock=lambda: 0.0,
+    )
+    deltas = bt.compute_artifact_deltas(reordered)
+    assert deltas["reference"] == "baseline"
+    assert list(deltas["artifacts"]) == ["student-q4_k_m"]
+    assert set(deltas["artifacts"]["student-q4_k_m"]) == set(bt.ARTIFACT_DELTA_FIELDS)
+
+    unnamed = bt.compare_artifacts(
+        [("q8", artifact), ("q4", artifact)],
+        targets.tiers,
+        config,
+        rows,
+        predictor_factory=lambda name, path: em.make_mock_predictors()[1],
+        rss_fn=lambda: 0,
+        clock=lambda: 0.0,
+    )
+    assert bt.compute_artifact_deltas(unnamed)["reference"] == "q8"
