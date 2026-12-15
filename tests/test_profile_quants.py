@@ -252,3 +252,44 @@ def test_a_server_that_ignores_terminate_is_killed(tmp_path, monkeypatch):
 
     assert process.killed is True
     assert len(profiles) == 1
+
+
+def test_the_model_dir_policy_spares_mock_but_not_real_runs(capsys):
+    from pathlib import Path
+
+    c_path = Path(r"C:\models")
+
+    assert pq.model_dir_problems(c_path, mock=False)
+    assert pq.model_dir_problems(c_path, mock=True) == []
+    assert "mock: C: path allowed" in capsys.readouterr().err
+    assert pq.model_dir_problems(Path(r"D:\Weightless\v0.1.0"), mock=False) == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ("not a report", ["report is not an object"]),
+        (
+            {},
+            [
+                "missing field: generated_at",
+                "missing field: mock",
+                "mock must be a boolean",
+                "results must be a list",
+            ],
+        ),
+        ({"generated_at": "t", "mock": "yes", "results": []}, ["mock must be a boolean"]),
+        ({"generated_at": "t", "mock": True, "results": {}}, ["results must be a list"]),
+        ({"generated_at": "t", "mock": True, "results": ["nope"]}, ["results[0] is not an object"]),
+        (
+            {"generated_at": "t", "mock": True, "results": [{"task": "t", "measured": True}]},
+            ["results[0].quant must be a non-empty string"],
+        ),
+        (
+            {"generated_at": "t", "mock": True, "results": [{"quant": "q", "task": "", "measured": True}]},
+            ["results[0].task must be a non-empty string"],
+        ),
+    ],
+)
+def test_malformed_profile_reports_are_flagged(payload, expected):
+    assert pq.validate_profile_report(payload) == expected
