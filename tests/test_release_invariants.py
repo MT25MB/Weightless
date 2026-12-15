@@ -66,6 +66,24 @@ def test_manifest_exclusion_covers_every_gitignored_weight_pattern():
         assert brm.classify_file(Path("weights" + suffix)) is not None
 
 
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "runs/",
+        "artifacts/",
+        "reports/",
+        "data/",
+        ".hf_cache/",
+        "hf-cache/",
+        "*.checkpoint.json",
+    ],
+)
+def test_gitignore_covers_large_run_and_cache_outputs(pattern):
+    patterns = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    assert pattern in patterns
+
+
 def test_site_payload_unmeasured_rows_carry_no_numbers():
     payload = json.loads(PAYLOAD_JSON.read_text(encoding="utf-8"))
     rows = list(payload["tiers"]) + list(payload["candidates"])
