@@ -1256,3 +1256,45 @@ def test_runtime_and_config_json_verdicts_agree(response):
     )
 
     assert runtime == checker.check(response)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"[a-z]+@[a-z]+\.[a-z]+",
+        r"\d+",
+        r".*",
+        "[unclosed",
+        r"(a+)+$",
+        r"(.*)*x",
+    ],
+)
+def test_runtime_and_config_regex_verdicts_agree(pattern):
+    from weightless.guardrails import check_regex
+
+    rules = load_task_config(TASKS_DIR / "regex_builder.yaml").validation
+    checker = fd.CHECKERS["regex"](rules)
+    positive = [case.input for case in rules.test_cases if case.match]
+    negative = [case.input for case in rules.test_cases if not case.match]
+
+    runtime = check_regex(pattern, positive, negative)
+    configured = checker.check(pattern)
+
+    assert (runtime is None) == (configured is None), (runtime, configured)
+    if runtime == "catastrophic_backtracking":
+        assert configured == "catastrophic_backtracking"
+    if runtime == "invalid_regex":
+        assert configured == "invalid_regex"
+
+
+def test_the_regex_length_cap_agrees_between_runtime_and_config():
+    from weightless.guardrails import GuardrailError, validate
+
+    rules = load_task_config(TASKS_DIR / "regex_builder.yaml").validation
+    checker = fd.CHECKERS["regex"](rules)
+    long_pattern = "a" * 241
+
+    assert checker.check(long_pattern) == "too_long"
+    with pytest.raises(GuardrailError) as excinfo:
+        validate("regex_builder", long_pattern, max_chars=rules.max_chars)
+    assert str(excinfo.value) == "too_long:241>240"
