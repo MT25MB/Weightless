@@ -112,3 +112,21 @@ def test_whitespace_only_cli_answer_is_rejected_not_a_crash(blank):
     from weightless.guardrails import check_cli
 
     assert check_cli(blank) == "empty_response"
+
+
+@pytest.mark.parametrize(
+    ("noisy", "expected"),
+    [
+        (THINK_OPEN + "a " + THINK_OPEN + "b" + THINK_CLOSE + " c" + THINK_CLOSE + " find .", "find ."),
+        (
+            THINK_OPEN + "a " + THINK_OPEN + "b " + THINK_OPEN + "c"
+            + THINK_CLOSE + " d" + THINK_CLOSE + " e" + THINK_CLOSE + "ls",
+            "ls",
+        ),
+        (THINK_OPEN + "a " + THINK_OPEN + "b" + THINK_CLOSE + " find .", ""),
+        ("find . " + THINK_OPEN + "x " + THINK_OPEN + "y" + THINK_CLOSE + THINK_CLOSE + " | tail", "find .| tail"),
+        (THINK_CLOSE + " find .", THINK_CLOSE + " find ."),
+    ],
+)
+def test_nested_think_blocks_are_fully_stripped(noisy, expected):
+    assert strip_reasoning(noisy) == expected

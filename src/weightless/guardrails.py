@@ -13,12 +13,7 @@ from collections.abc import Iterable
 
 TASKS = ("cli_helper", "json_formatter", "regex_builder")
 
-THINK_RE = re.compile(
-    r"\s*<(think|thinking)(?:\s[^>]*)?>.*?</\1>\s*", re.DOTALL | re.IGNORECASE
-)
-UNCLOSED_THINK_RE = re.compile(
-    r"\s*<(think|thinking)(?:\s[^>]*)?>.*\Z", re.DOTALL | re.IGNORECASE
-)
+THINK_TAG_RE = re.compile(r"<(/?)(think|thinking)(?:\s[^>]*)?>", re.IGNORECASE)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 FENCE_RE = re.compile(r"^(```|~~~)[a-zA-Z0-9_-]*\n(.*?)\n?\1$", re.DOTALL)
@@ -80,10 +75,46 @@ def reject_constant(value: str) -> None:
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+def strip_think_blocks(text: str) -> str:
+    """Drop think blocks - nested, repeated or unclosed - with a tag stack.
+
+    Content inside any block is dropped and an unclosed block runs to the end.
+    A closing tag with no open block is kept literally so the residue checks
+    downstream still reject it. Whitespace hugging a removed block collapses
+    the way the previous regex did.
+    """
+    kept: list[str] = []
+    stack: list[str] = []
+    position = 0
+    for tag in THINK_TAG_RE.finditer(text):
+        chunk = text[position : tag.start()]
+        closing = tag.group(1) == "/"
+        name = tag.group(2).casefold()
+        if not stack:
+            if closing:
+                kept.append(chunk + tag.group(0))
+            else:
+                kept.append(chunk.rstrip())
+                stack.append(name)
+            position = tag.end()
+            continue
+        if closing and stack[-1] == name:
+            stack.pop()
+        elif not closing:
+            stack.append(name)
+        # A mismatched close or a nested open stays inside the dropped region.
+        position = tag.end()
+        if not stack:
+            while position < len(text) and text[position].isspace():
+                position += 1
+    if not stack:
+        kept.append(text[position:])
+    return "".join(kept)
+
+
 def strip_reasoning(text: str) -> str:
     """Remove think blocks (closed or unclosed) and markdown fences."""
-    text = THINK_RE.sub("", text)
-    text = UNCLOSED_THINK_RE.sub("", text).strip()
+    text = strip_think_blocks(text).strip()
     fence = FENCE_RE.match(text)
     if fence:
         text = fence.group(2).strip()
