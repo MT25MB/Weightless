@@ -18,3 +18,17 @@ def test_percentile_endpoints_and_interpolation():
 def test_percentile_rejects_quantiles_outside_0_to_1(bad):
     with pytest.raises(ValueError):
         percentile([1, 2, 3], bad)
+
+
+def test_peak_rss_is_a_positive_measurement():
+    from weightless.perf import current_peak_rss_bytes
+
+    assert current_peak_rss_bytes() > 0
+
+
+def test_vram_is_none_or_positive():
+    from weightless.perf import current_vram_bytes
+
+    vram = current_vram_bytes()
+
+    assert vram is None or vram > 0
