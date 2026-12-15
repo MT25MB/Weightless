@@ -86,6 +86,38 @@ def test_gitignore_covers_large_run_and_cache_outputs(pattern):
     assert pattern in patterns
 
 
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "weights/model.gguf",
+        "weights/model.safetensors",
+        "weights/model.bin",
+        "weights/adapter.pt",
+        "weights/adapter.pth",
+        "weights/checkpoint.ckpt",
+        "runs/run-1/adapter_model.safetensors",
+        "artifacts/benchmarks/report.json",
+        "reports/release-manifest.json",
+        "data/raw/cli_helper.jsonl",
+        ".hf_cache/blob",
+        "hf-cache/blob",
+        "runs/train.checkpoint.json",
+    ],
+)
+def test_git_really_ignores_heavy_paths(relative):
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+
+    result = subprocess.run(
+        ["git", "check-ignore", "-q", relative],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+    )
+
+    assert result.returncode == 0, f"{relative} is not ignored"
+
+
 def test_site_payload_unmeasured_rows_carry_no_numbers():
     payload = json.loads(PAYLOAD_JSON.read_text(encoding="utf-8"))
     rows = list(payload["tiers"]) + list(payload["candidates"])
