@@ -1347,3 +1347,36 @@ def test_validate_eval_report_rejects_non_objects_and_empty_payloads():
     assert "report has neither per_example nor candidates" in em.validate_eval_report(
         {"generated_at": "t", "mock": False}
     )
+
+
+TASK_ANSWERS = {
+    "cli_helper": "find . -name '*.log'",
+    "json_formatter": '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}',
+    "regex_builder": r"[a-z]+@[a-z]+\.[a-z]+",
+}
+
+
+@pytest.mark.parametrize("task", sorted(TASK_ANSWERS))
+@pytest.mark.parametrize("variant", ["clean", "think_fenced", "multi_line"])
+def test_eval_and_filter_make_the_same_decision(task, variant):
+    from scripts import filter_data as fd
+    from weightless.guardrails import strip_reasoning
+
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / f"{task}.yaml")
+    answer = TASK_ANSWERS[task]
+    raw = {
+        "clean": answer,
+        "think_fenced": THINK_OPEN + "plan" + THINK_CLOSE + "\n```x\n" + answer + "\n```",
+        "multi_line": answer + "\nsecond command",
+    }[variant]
+
+    stripped = em.prepare_prediction(raw)
+    row = make_row("some request", stripped)
+    row["task_id"] = config.task_id
+
+    eval_verdict = RowValidator(config, dedupe=False).validate(row)
+    filter_verdict = fd.CHECKERS[config.task_type](config.validation).check(stripped)
+
+    assert eval_verdict == filter_verdict
+    assert strip_reasoning(stripped) == stripped
+    assert (eval_verdict is None) is (variant != "multi_line")
