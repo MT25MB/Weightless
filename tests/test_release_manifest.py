@@ -350,3 +350,26 @@ def test_collect_benchmarks_keeps_measured_reports_and_matches_quant(tmp_path):
     assert matched[0]["tier"] == "tier0_local_rig"
     assert matched[0]["p95_latency_ms"] == 5.0
     assert unmatched[0]["matches_artifact"] is False
+
+
+def test_read_export_manifest_handles_missing_corrupt_and_non_object(tmp_path):
+    assert rm.read_export_manifest(tmp_path) == {}
+
+    path = tmp_path / "manifest.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert rm.read_export_manifest(tmp_path) == {}
+
+    path.write_text("[1, 2]", encoding="utf-8")
+    assert rm.read_export_manifest(tmp_path) == {}
+
+    path.write_text('{"base_model": "org/model"}', encoding="utf-8")
+    assert rm.read_export_manifest(tmp_path) == {"base_model": "org/model"}
+
+
+@pytest.mark.parametrize("label", ["q8_0", "q4_k_m", "q4_k_s", "q5_k_m", "f16"])
+def test_benchmark_quant_recognizes_every_label(label):
+    assert rm.benchmark_quant(f"D:\\x\\student.{label}.gguf") == label
+
+
+def test_benchmark_quant_returns_none_for_an_unlabelled_path():
+    assert rm.benchmark_quant(r"D:\x\student.gguf") is None
