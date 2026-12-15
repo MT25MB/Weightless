@@ -429,6 +429,27 @@ def test_anchored_and_escaped_patterns_compile(regex_validator):
     assert regex_validator.validate(make_regex_row(r"^\[a-z\]\+$")) is None
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            chr(60) + "think" + chr(62) + "plan" + chr(60) + "/think" + chr(62)
+            + "\n```\n[a-z]+@[a-z]+\\.[a-z]+\n```",
+            None,
+        ),
+        ("```sh\n[a-z]+@[a-z]+\\.[a-z]+\n```", None),
+        ("`[a-z]+@[a-z]+\\.[a-z]+`", None),
+        ("```\n[unclosed\n```", "invalid_regex"),
+        ("```\n\\d+\n```", "test_case_failed:zz9-plural-q-0000"),
+        ("```\n.*\n```", "test_case_failed:"),
+        ("```\n[a-z]+\n[b-c]+\n```", "multi_line"),
+        ("```\n" + "a" * 241 + "\n```", "too_long"),
+    ],
+)
+def test_regex_strictness_after_strip(regex_validator, raw, expected):
+    assert regex_validator.validate(make_regex_row(em.prepare_prediction(raw))) == expected
+
+
 def test_regex_blocked_catastrophic_shapes(regex_validator):
     assert regex_validator.validate(make_regex_row("(.*)+")) == "blocked_substring:(.*)+"
     assert regex_validator.validate(make_regex_row("(.+)+")) == "blocked_substring:(.+)+"
