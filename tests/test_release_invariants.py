@@ -97,6 +97,16 @@ def test_site_payload_unmeasured_rows_carry_no_numbers():
                 assert row[field] is None, f"{names} has a fabricated {field}"
 
 
+def test_every_configured_tier_appears_in_the_payload():
+    from weightless.task_schema import load_targets_config
+
+    payload = json.loads(PAYLOAD_JSON.read_text(encoding="utf-8"))
+    published = {row["tier"] for row in payload["tiers"]}
+    configured = set(load_targets_config().tiers)
+
+    assert configured <= published, f"missing from the payload: {sorted(configured - published)}"
+
+
 def test_site_payload_measured_rows_have_a_verdict():
     payload = json.loads(PAYLOAD_JSON.read_text(encoding="utf-8"))
     rows = list(payload["tiers"]) + list(payload["candidates"])
