@@ -66,6 +66,10 @@ experimental run and are labelled as such.
   `D:` / loopback defaults instead of the current directory and an empty URL.
 - `weightless.perf.percentile` rejects quantiles outside 0..1 instead of
   returning a wrong number or raising an index error.
+- Nested, repeated and unclosed `think` blocks are stripped with a name-aware
+  tag stack, language tags glued onto inline fences are dropped, CRLF fences
+  unwrap, and multi-line JSON answers are rejected consistently with the other
+  runtime checkers.
 - Export records the true artifact size across every exported file, and
   duplicate quantization variants are rejected.
 - The Trainer's final train loss is recorded when no step losses are logged.
