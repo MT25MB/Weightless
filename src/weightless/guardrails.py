@@ -186,6 +186,8 @@ def check_json(
     """Strictly parse one JSON object and check declared key types."""
     if CONTROL_CHARS_RE.search(answer):
         return "control_character"
+    if "\n" in answer or "\r" in answer:
+        return "multi_line"
     try:
         payload = json.loads(
             answer, parse_constant=reject_constant, object_pairs_hook=unique_object

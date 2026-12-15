@@ -146,3 +146,9 @@ def test_nested_think_blocks_are_fully_stripped(noisy, expected):
 )
 def test_language_tags_and_crlf_fences_are_stripped(noisy, expected):
     assert strip_reasoning(noisy) == expected
+
+
+def test_json_guardrail_rejects_multi_line_like_the_others():
+    assert check_json('{' + NEWLINE + '  "a": 1' + NEWLINE + '}') == "multi_line"
+    assert check_json('{"a": 1}' + chr(13)) == "multi_line"
+    assert check_json('{"a": 1}') is None

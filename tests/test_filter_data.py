@@ -1231,3 +1231,28 @@ def test_json_strictness_after_strip(json_validator, response, expected):
 )
 def test_cli_token_and_blocked_checks_are_case_insensitive(validator, response, expected):
     assert validator.validate(make_row("prompt", response)) == expected
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}',
+        '{"event": "e", "user": "u", "ip": "i", "timestamp": "t", "extra": "x"}',
+        '{"event": 1, "user": "u", "ip": "i", "timestamp": "t"}',
+        '{"event": "e", "event": "f", "user": "u", "ip": "i", "timestamp": "t"}',
+        '{\n  "event": "e",\n  "user": "u",\n  "ip": "i",\n  "timestamp": "t"\n}',
+        "[1, 2]",
+        '{"event": NaN}',
+    ],
+)
+def test_runtime_and_config_json_verdicts_agree(response):
+    from weightless.guardrails import check_json
+
+    rules = load_task_config(TASKS_DIR / "json_formatter.yaml").validation
+    checker = fd.CHECKERS["json"](rules)
+
+    runtime = check_json(
+        response, dict(rules.key_types), allow_extra_keys=rules.allow_extra_keys
+    )
+
+    assert runtime == checker.check(response)
