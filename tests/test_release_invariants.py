@@ -149,3 +149,14 @@ def test_no_script_routes_storage_to_c():
     # binary - never a weights, dataset or checkpoint destination.
     assert c_paths == {("profile_quants.py", r"C:\tools\llama.cpp\llama-server.exe")}
 
+
+
+def test_published_tier_verdicts_match_their_gates():
+    payload = json.loads(PAYLOAD_JSON.read_text(encoding="utf-8"))
+
+    for row in payload["tiers"]:
+        if row["measured"]:
+            assert row["gates"], row["tier"]
+            assert row["passed"] == all(row["gates"].values()), row["tier"]
+        else:
+            assert row["gates"] is None, row["tier"]

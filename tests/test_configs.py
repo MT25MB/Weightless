@@ -392,3 +392,18 @@ def test_student_entries_reject_invalid_values(tmp_path, body):
 
     with pytest.raises(ValueError):
         load_student_registry(path)
+
+
+def test_tighter_tiers_have_looser_gates():
+    from weightless.task_schema import load_targets_config
+
+    ordered = sorted(
+        load_targets_config().tiers.values(),
+        key=lambda tier: tier.memory_envelope.ram_gb,
+    )
+
+    accuracies = [tier.benchmark_thresholds.min_task_accuracy for tier in ordered]
+    latencies = [tier.benchmark_thresholds.max_p95_latency_ms for tier in ordered]
+
+    assert accuracies == sorted(accuracies)
+    assert latencies == sorted(latencies, reverse=True)
