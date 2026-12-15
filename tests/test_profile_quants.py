@@ -293,3 +293,39 @@ def test_the_model_dir_policy_spares_mock_but_not_real_runs(capsys):
 )
 def test_malformed_profile_reports_are_flagged(payload, expected):
     assert pq.validate_profile_report(payload) == expected
+
+
+@pytest.mark.parametrize("task", ["cli_helper", "json_formatter", "regex_builder"])
+def test_golden_rows_load_through_their_validators(task):
+    rows = pq.load_rows(task)
+
+    assert rows
+    for row in rows:
+        assert {"prompt", "response", "task_id"} <= set(row)
+
+
+def test_unmeasured_profiles_serialize_without_numbers():
+    row = pq.placeholder("Q4_K_M", "cli_helper", "artifact missing").to_dict()
+
+    assert row["measured"] is False
+    assert row["note"] == "artifact missing"
+    for field in pq.PROFILE_METRIC_FIELDS:
+        assert row[field] is None
+    assert row["peak_rss_human"] is None
+    assert row["artifact_human"] is None
+
+
+def test_measured_profiles_render_human_sizes():
+    profile = pq.QuantProfile(
+        quant="Q4_K_M",
+        task="cli_helper",
+        measured=True,
+        mock=False,
+        peak_rss_bytes=2 * 1024**2,
+        artifact_bytes=3 * 1024**2,
+    )
+
+    row = profile.to_dict()
+
+    assert row["peak_rss_human"] == "2.0 MiB"
+    assert row["artifact_human"] == "3.0 MiB"
