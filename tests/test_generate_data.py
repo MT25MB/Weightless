@@ -1652,6 +1652,7 @@ def test_teacher_requests_carry_no_credentials():
         "http://localhost:11434", "qwen3.8:27b", "hello", 42, num_ctx=2048
     )
 
+    assert url == "http://localhost:11434/api/chat"
     text = json.dumps(payload).casefold()
     assert "api_key" not in text
     assert "authorization" not in text
