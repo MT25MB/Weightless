@@ -1645,3 +1645,15 @@ def test_build_repair_prompt_carries_the_reason_and_guidance():
     assert "markdown_fence" in repair
     assert gd.FAILURE_HINTS["markdown_fence"] in repair
     assert "find ." in gd.build_repair_prompt("p", "find .", "disallowed_first_token")
+
+
+def test_teacher_requests_carry_no_credentials():
+    url, payload = gd.build_request(
+        "http://localhost:11434", "qwen3.8:27b", "hello", 42, num_ctx=2048
+    )
+
+    text = json.dumps(payload).casefold()
+    assert "api_key" not in text
+    assert "authorization" not in text
+    assert "bearer" not in text
+    assert payload["options"]["num_ctx"] == 2048
