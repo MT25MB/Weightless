@@ -90,7 +90,8 @@ def read_export_manifest(artifact_dir: Path) -> dict:
         return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError:
+    except ValueError:
+        # JSONDecodeError and UnicodeDecodeError both mean an unusable manifest.
         return {}
     return payload if isinstance(payload, dict) else {}
 

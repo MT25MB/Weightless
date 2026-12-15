@@ -121,7 +121,7 @@ TASK_FIELDS = (
 def load_json(path: Path) -> dict:
     try:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError(f"invalid JSON in {path}: {exc}") from exc
     if not isinstance(payload, dict):
         raise TypeError(f"expected a JSON object in {path}")

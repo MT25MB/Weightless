@@ -373,3 +373,9 @@ def test_benchmark_quant_recognizes_every_label(label):
 
 def test_benchmark_quant_returns_none_for_an_unlabelled_path():
     assert rm.benchmark_quant(r"D:\x\student.gguf") is None
+
+
+def test_read_export_manifest_ignores_undecodable_bytes(tmp_path):
+    (tmp_path / "manifest.json").write_bytes(b"\xff\xfe\x00bad")
+
+    assert rm.read_export_manifest(tmp_path) == {}
