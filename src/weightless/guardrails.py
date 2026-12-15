@@ -17,6 +17,16 @@ THINK_TAG_RE = re.compile(r"<(/?)(think|thinking)(?:\s[^>]*)?>", re.IGNORECASE)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 FENCE_RE = re.compile(r"^(```|~~~)[a-zA-Z0-9_-]*\n(.*?)\n?\1$", re.DOTALL)
+# Language tags a model may glue onto an inline fence (```json{...}```).
+LANGUAGE_TAGS = frozenset(
+    {
+        "bash", "sh", "shell", "zsh", "cmd", "powershell", "ps1", "pwsh",
+        "json", "jsonc", "json5", "regex", "re", "python", "py",
+        "javascript", "js", "typescript", "ts", "yaml", "yml", "sql",
+        "text", "txt", "plaintext", "markdown", "md", "html", "xml", "css",
+        "console", "terminal", "diff",
+    }
+)
 
 ALLOWED_FIRST_TOKENS = frozenset(
     {
@@ -114,6 +124,7 @@ def strip_think_blocks(text: str) -> str:
 
 def strip_reasoning(text: str) -> str:
     """Remove think blocks (closed or unclosed) and markdown fences."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = strip_think_blocks(text).strip()
     fence = FENCE_RE.match(text)
     if fence:
@@ -126,7 +137,15 @@ def strip_reasoning(text: str) -> str:
                 and text.endswith(marker)
                 and len(text) > 2 * len(marker)
             ):
-                text = text[len(marker) : -len(marker)].strip()
+                inner = text[len(marker) : -len(marker)].strip()
+                tag = re.match(r"[A-Za-z0-9_+.#-]+", inner)
+                if (
+                    tag
+                    and tag.group(0).casefold() in LANGUAGE_TAGS
+                    and inner[tag.end() :].strip()
+                ):
+                    inner = inner[tag.end() :].lstrip()
+                text = inner
                 break
         else:
             text = "\n".join(

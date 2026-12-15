@@ -130,3 +130,19 @@ def test_whitespace_only_cli_answer_is_rejected_not_a_crash(blank):
 )
 def test_nested_think_blocks_are_fully_stripped(noisy, expected):
     assert strip_reasoning(noisy) == expected
+
+
+@pytest.mark.parametrize(
+    ("noisy", "expected"),
+    [
+        ("```json" + '{"a": 1}' + "```", '{"a": 1}'),
+        ("```bash find .```", "find ."),
+        ("```bash\r\nfind .\r\n```", "find ."),
+        ("```\r\nls\r\n```", "ls"),
+        ("```find .```", "find ."),
+        ("```x{y}```", "x{y}"),
+        ("```json```", "json"),
+    ],
+)
+def test_language_tags_and_crlf_fences_are_stripped(noisy, expected):
+    assert strip_reasoning(noisy) == expected
