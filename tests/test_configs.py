@@ -136,6 +136,18 @@ def test_teacher_config_defaults_are_local_and_conservative():
     assert teacher.max_tokens == 192
     assert teacher.temperature == pytest.approx(0.7)
     assert teacher.top_p == pytest.approx(0.8)
+
+
+def test_teacher_endpoint_is_loopback_and_carries_no_api_key():
+    from weightless.task_schema import is_local_endpoint
+
+    teacher = load_teacher_config()
+
+    assert is_local_endpoint(teacher.endpoint)
+    assert not is_local_endpoint("http://192.168.1.10:11434")
+    assert not is_local_endpoint("")
+    fields = set(type(teacher).model_fields)
+    assert not {"api_key", "api_token", "token", "secret"} & fields
     assert teacher.top_k == 20
     assert teacher.presence_penalty == pytest.approx(1.5)
     assert teacher.checkpoint_every == 25
