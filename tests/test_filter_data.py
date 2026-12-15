@@ -823,6 +823,50 @@ def test_shared_row_shape_gates_reject_before_task_checks(validator):
     assert validator.validate(mismatched) == "task_id_mismatch"
 
 
+def test_runtime_and_config_cli_rules_agree():
+    from weightless.guardrails import ALLOWED_FIRST_TOKENS, BLOCKED_SUBSTRINGS
+
+    rules = load_task_config(TASKS_DIR / "cli_helper.yaml").validation
+
+    assert {token.casefold() for token in rules.allowed_first_tokens} == set(
+        ALLOWED_FIRST_TOKENS
+    )
+    assert tuple(rules.blocked_substrings) == BLOCKED_SUBSTRINGS
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "find . -name '*.log'",
+        "rm -rf /",
+        "mkfs.ext4 /dev/sda",
+        ":(){ :|:& };:",
+        "frobnicate --help",
+        "find .\nrm -rf /tmp/x",
+    ],
+)
+def test_runtime_and_config_cli_verdicts_agree(command):
+    from weightless.guardrails import check_cli
+
+    config = load_task_config(TASKS_DIR / "cli_helper.yaml")
+    checker = fd.CHECKERS[config.task_type](config.validation)
+
+    assert check_cli(command) == checker.check(command)
+
+
+def test_the_length_cap_agrees_between_runtime_and_config():
+    from weightless.guardrails import GuardrailError, validate
+
+    config = load_task_config(TASKS_DIR / "cli_helper.yaml")
+    checker = fd.CHECKERS[config.task_type](config.validation)
+    long_command = "find " + "a" * 240
+
+    assert checker.check(long_command) == "too_long"
+    with pytest.raises(GuardrailError) as excinfo:
+        validate("cli_helper", long_command, max_chars=config.validation.max_chars)
+    assert str(excinfo.value) == "too_long:245>240"
+
+
 def test_regex_advanced_syntax_accepted(regex_validator):
     assert regex_validator.validate(make_regex_row(r"(?<=file: )\d+")) is None
 
