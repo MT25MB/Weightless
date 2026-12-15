@@ -120,6 +120,15 @@ def test_response_over_max_chars_rejected(validator):
     assert validator.validate(make_row("prompt", response)) == "too_long"
 
 
+def test_the_length_cap_boundary_is_exact(validator):
+    at_cap = "find " + "a" * (240 - 5)
+    over_cap = at_cap + "a"
+
+    assert len(at_cap) == 240
+    assert validator.validate(make_row("prompt", at_cap)) is None
+    assert validator.validate(make_row("prompt", over_cap)) == "too_long"
+
+
 def test_exact_and_normalized_duplicate_prompts_rejected(validator):
     first = "Find all .log files modified in the last 7 days"
     assert validator.validate(make_row(first, "find . -name '*.log'")) is None
