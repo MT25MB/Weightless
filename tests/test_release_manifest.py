@@ -66,6 +66,17 @@ def test_classify_file_excludes_weights_and_archives(tmp_path):
     assert rm.classify_file(tmp_path / "manifest.json") is None
 
 
+def test_display_path_is_repo_relative_inside_and_verbatim_outside(tmp_path):
+    inside = rm.REPO_ROOT / "docs" / "data" / "benchmarks.json"
+    assert rm.display_path(inside) == "docs/data/benchmarks.json"
+
+    dotted = rm.REPO_ROOT / "docs" / ".." / "docs" / "data" / "benchmarks.json"
+    assert rm.display_path(dotted) == "docs/data/benchmarks.json"
+
+    outside = tmp_path / "reports" / "release-manifest.json"
+    assert rm.display_path(outside) == str(outside)
+
+
 def test_collect_checksums_hashes_metadata_only(artifact):
     checksums, excluded = rm.collect_checksums(artifact)
 
