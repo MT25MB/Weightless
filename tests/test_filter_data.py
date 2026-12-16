@@ -1366,3 +1366,26 @@ def test_regex_length_boundaries(regex_validator, length, expected):
     assert len(pattern) == length
 
     assert regex_validator.validate(make_regex_row(pattern)) == expected
+
+
+LINE_BREAK_ANSWERS = {
+    "cli_helper": "find . -type f",
+    "json_formatter": '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}',
+    "regex_builder": r"[a-z]+@[a-z]+\.[a-z]+",
+}
+
+
+@pytest.mark.parametrize("task", sorted(LINE_BREAK_ANSWERS))
+@pytest.mark.parametrize("break_char", ["\n", "\r"])
+def test_line_breaks_are_rejected_by_both_verifiers(task, break_char):
+    from weightless.guardrails import check_cli, check_json, check_regex
+
+    config = load_task_config(TASKS_DIR / f"{task}.yaml")
+    checker = fd.CHECKERS[config.task_type](config.validation)
+    runtime = {"shell": check_cli, "json": check_json, "regex": check_regex}[
+        config.task_type
+    ]
+    response = LINE_BREAK_ANSWERS[task] + break_char + "tail"
+
+    assert checker.check(response) == "multi_line"
+    assert runtime(response) == "multi_line"
