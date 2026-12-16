@@ -1442,3 +1442,19 @@ def test_every_allow_listed_first_token_is_accepted(validator, token):
 @pytest.mark.parametrize("token", ["ls", "cat", "echo", "python"])
 def test_tokens_outside_the_allow_list_are_rejected(validator, token):
     assert validator.validate(make_row("p", token + " -h")) == "disallowed_first_token"
+
+
+@pytest.mark.parametrize("key", ["event", "user", "ip", "timestamp"])
+def test_each_required_json_key_is_enforced(json_validator, key):
+    payload = {"event": "e", "user": "u", "ip": "i", "timestamp": "t"}
+    del payload[key]
+
+    assert json_validator.validate(make_json_row(json.dumps(payload))) == f"missing_key:{key}"
+
+
+@pytest.mark.parametrize("key", ["event", "user", "ip", "timestamp"])
+def test_each_declared_json_type_is_enforced(json_validator, key):
+    payload = {"event": "e", "user": "u", "ip": "i", "timestamp": "t"}
+    payload[key] = 1
+
+    assert json_validator.validate(make_json_row(json.dumps(payload))) == f"wrong_type:{key}"
