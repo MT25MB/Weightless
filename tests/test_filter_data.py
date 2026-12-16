@@ -1389,3 +1389,39 @@ def test_line_breaks_are_rejected_by_both_verifiers(task, break_char):
 
     assert checker.check(response) == "multi_line"
     assert runtime(response) == "multi_line"
+
+
+def test_allow_c_drive_permits_test_outputs(tmp_path):
+    source = tmp_path / "raw.jsonl"
+    source.write_text(json.dumps(make_row("p", "df -h")) + "\n", encoding="utf-8")
+    out, rejected = tmp_path / "clean.jsonl", tmp_path / "rejected.jsonl"
+
+    code = fd.main(
+        [
+            "--in", str(source),
+            "--out", str(out),
+            "--rejected", str(rejected),
+            "--allow-c-drive",
+        ]
+    )
+
+    assert code == 0
+    assert out.is_file()
+    assert rejected.is_file()
+
+
+def test_a_d_output_path_is_accepted_in_dry_run(tmp_path, capsys):
+    source = tmp_path / "raw.jsonl"
+    source.write_text(json.dumps(make_row("p", "df -h")) + "\n", encoding="utf-8")
+
+    code = fd.main(
+        [
+            "--in", str(source),
+            "--out", r"D:\Weightless\v0.1.0\clean.jsonl",
+            "--rejected", r"D:\Weightless\v0.1.0\rejected.jsonl",
+            "--dry-run",
+        ]
+    )
+
+    assert code == 0
+    assert "dry-run: C:" not in capsys.readouterr().err
