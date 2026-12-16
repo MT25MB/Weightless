@@ -395,3 +395,16 @@ def test_unknown_status_and_unflagged_entries_are_errors(tmp_path):
         path, {"status": "synced", "tiers": ["junk", {"tier": "t"}]}
     )
     assert [finding.message for finding in findings] == ["t: missing measured flag"]
+
+
+def test_collect_doc_files_gathers_docs_and_site_pages(tmp_path):
+    (tmp_path / "README.md").write_text("# r\n", encoding="utf-8")
+    (tmp_path / "MODEL_CARD.md").write_text("# m\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "b.html").write_text("<html></html>", encoding="utf-8")
+    (tmp_path / "docs" / "a.html").write_text("<html></html>", encoding="utf-8")
+
+    files = cq.collect_doc_files(tmp_path)
+
+    assert [path.name for path in files] == ["README.md", "MODEL_CARD.md", "a.html", "b.html"]
+    assert cq.collect_doc_files(tmp_path / "missing") == []
