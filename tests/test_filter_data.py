@@ -1425,3 +1425,20 @@ def test_a_d_output_path_is_accepted_in_dry_run(tmp_path, capsys):
 
     assert code == 0
     assert "dry-run: C:" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "find", "ps", "tar", "grep", "rg", "awk", "sed", "curl", "jq", "rsync",
+        "ss", "lsof", "du", "df", "head", "tail", "sort", "uniq", "xargs",
+        "chmod", "mkdir", "git",
+    ],
+)
+def test_every_allow_listed_first_token_is_accepted(validator, token):
+    assert validator.validate(make_row("p", token + " -h")) is None
+
+
+@pytest.mark.parametrize("token", ["ls", "cat", "echo", "python"])
+def test_tokens_outside_the_allow_list_are_rejected(validator, token):
+    assert validator.validate(make_row("p", token + " -h")) == "disallowed_first_token"
