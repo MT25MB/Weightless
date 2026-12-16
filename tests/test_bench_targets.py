@@ -1051,3 +1051,30 @@ def test_delta_reference_prefers_the_baseline_and_handles_empty(tmp_path, config
         clock=lambda: 0.0,
     )
     assert bt.compute_artifact_deltas(unnamed)["reference"] == "q8"
+
+
+@pytest.mark.parametrize(
+    ("student_tps", "expected_gate"), [(8.0, True), (7.9, False)]
+)
+def test_the_tps_drop_gate_is_inclusive_at_the_threshold(
+    config, targets, rows, monkeypatch, student_tps, expected_gate
+):
+    values = iter([student_tps, 10.0])
+    monkeypatch.setattr(
+        bt, "_tokens_per_second", lambda predictions, latencies: next(values)
+    )
+
+    result = bt.benchmark_tier(
+        "tier1_constrained_cpu",
+        targets.tiers["tier1_constrained_cpu"],
+        config,
+        rows,
+        lambda prompt: gd.deterministic_mock_response(prompt),
+        artifact_bytes=1024,
+        peak_rss_bytes=1024**2,
+        baseline_predictor=lambda prompt: gd.MOCK_FALLBACK,
+        clock=lambda: 0.0,
+    )
+
+    assert result.tps_drop_pct == pytest.approx((10.0 - student_tps) / 10.0 * 100)
+    assert result.gates["tps_drop"] is expected_gate
