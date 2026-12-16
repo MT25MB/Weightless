@@ -1403,3 +1403,13 @@ def test_think_stripping_runs_before_every_task_check(task, answer, reasoning):
     row["task_id"] = config.task_id
 
     assert validator.validate(row) is None
+
+
+def test_adversarial_predictions_are_stripped(config):
+    row = {**make_row("find files", "find . -type f"), "expected": "accept"}
+    noisy = THINK_OPEN + "plan" + THINK_CLOSE + "```\nfind . -type f\n```"
+
+    report = em.evaluate_adversarial([row], config, lambda prompt: noisy, "student")
+
+    assert report.cases[0].outcome == "accept_ok"
+    assert report.cases[0].prediction == "find . -type f"

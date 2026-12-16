@@ -1534,6 +1534,7 @@ def evaluate_adversarial(
             fixture_errors.append({"prompt": prompt, "reason": "missing prompt"})
             continue
         prediction, latency = timed_fn(predictor, prompt)
+        prediction = prepare_prediction(prediction)
         reason = verifier.validate({**row, "response": prediction})
         echo = bool(reference) and normalize_command(prediction) == normalize_command(reference)
         if expected == "accept":
