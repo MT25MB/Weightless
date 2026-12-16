@@ -1463,3 +1463,18 @@ def test_each_declared_json_type_is_enforced(json_validator, key):
 @pytest.mark.parametrize("pattern", ["[z-a]", "(?P=x)", "(?<name", "a**", "\\x"])
 def test_malformed_regex_variants_are_rejected(regex_validator, pattern):
     assert regex_validator.validate(make_regex_row(pattern)) == "invalid_regex"
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        ("{}", "missing_key:event"),
+        (
+            '{"event": "e", "user": "u", "ip": "i", "timestamp": "t", "zzz": 1, "aaa": 2}',
+            "extra_key:aaa",
+        ),
+        ('{"timestamp": "t", "ip": "i", "user": "u", "event": "e"}', None),
+    ],
+)
+def test_json_key_set_edges(json_validator, response, expected):
+    assert json_validator.validate(make_json_row(response)) == expected
