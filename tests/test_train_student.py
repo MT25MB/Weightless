@@ -533,3 +533,15 @@ def test_a_training_manifest_missing_lora_settings_is_flagged():
 
     assert "missing field: lora_r" in problems
     assert any("learning_rate" in problem for problem in problems)
+
+
+def test_d_paths_pass_the_training_policy():
+    args = ts.build_parser().parse_args(
+        [
+            "--train-data", r"D:\Weightless\v0.1.0\build\train.jsonl",
+            "--val-data", r"D:\Weightless\v0.1.0\build\val.jsonl",
+            "--output-dir", r"D:\Weightless\v0.1.0\build\student",
+        ]
+    )
+
+    assert ts.path_policy_problems(args) == []
