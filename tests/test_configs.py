@@ -407,3 +407,13 @@ def test_tighter_tiers_have_looser_gates():
 
     assert accuracies == sorted(accuracies)
     assert latencies == sorted(latencies, reverse=True)
+
+
+def test_teacher_config_locks_the_runtime_defaults():
+    teacher = load_teacher_config()
+
+    assert teacher.enable_thinking is False
+    assert teacher.think_strip is True
+    assert teacher.checkpoint_every == 25
+    assert teacher.seed == 42
+    assert teacher.timeout_sec == 180
