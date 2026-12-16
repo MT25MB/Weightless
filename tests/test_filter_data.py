@@ -1458,3 +1458,8 @@ def test_each_declared_json_type_is_enforced(json_validator, key):
     payload[key] = 1
 
     assert json_validator.validate(make_json_row(json.dumps(payload))) == f"wrong_type:{key}"
+
+
+@pytest.mark.parametrize("pattern", ["[z-a]", "(?P=x)", "(?<name", "a**", "\\x"])
+def test_malformed_regex_variants_are_rejected(regex_validator, pattern):
+    assert regex_validator.validate(make_regex_row(pattern)) == "invalid_regex"
