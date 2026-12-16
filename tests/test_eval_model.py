@@ -1198,6 +1198,8 @@ def test_command_safety_rules_run_after_stripping(raw, expected):
         ("```\nmkfs.ext4 /dev/sda\n```", "blocked_substring:mkfs."),
         ("```\nfrobnicate --help\n```", "disallowed_first_token"),
         ("```\nfind " + "a" * 240 + "\n```", "too_long"),
+        ("find ." + chr(13) + "find /etc", "multi_line"),
+        ("find ." + chr(13), None),
     ],
 )
 def test_cli_config_verifier_runs_after_stripping(config, raw, reason):
