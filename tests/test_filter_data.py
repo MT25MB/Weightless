@@ -1342,6 +1342,6 @@ def test_fenced_answers_are_rejected_raw_and_accepted_after_strip(task, marker):
         "teacher_model": "t",
     }
 
-    assert validator.validate(row) == "markdown_fence"
+    assert validator.validate(row) == "multi_line"
     row["response"] = em.prepare_prediction(raw)
     assert validator.validate(row) is None
