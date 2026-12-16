@@ -1320,3 +1320,28 @@ def test_the_regex_length_cap_agrees_between_runtime_and_config():
 
 def test_an_overflowing_repetition_is_an_invalid_regex(regex_validator):
     assert regex_validator.validate(make_regex_row("a{9999999999}")) == "invalid_regex"
+
+
+FENCED_ANSWERS = {
+    "cli_helper": "find . -name '*.log'",
+    "json_formatter": '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}',
+    "regex_builder": r"[a-z]+@[a-z]+\.[a-z]+",
+}
+
+
+@pytest.mark.parametrize("task", sorted(FENCED_ANSWERS))
+@pytest.mark.parametrize("marker", ["```", "```json", "```bash", "```sh"])
+def test_fenced_answers_are_rejected_raw_and_accepted_after_strip(task, marker):
+    config = load_task_config(TASKS_DIR / f"{task}.yaml")
+    validator = fd.RowValidator(config, dedupe=False)
+    raw = marker + "\n" + FENCED_ANSWERS[task] + "\n```"
+    row = {
+        "prompt": "some request",
+        "response": raw,
+        "task_id": config.task_id,
+        "teacher_model": "t",
+    }
+
+    assert validator.validate(row) == "markdown_fence"
+    row["response"] = em.prepare_prediction(raw)
+    assert validator.validate(row) is None
