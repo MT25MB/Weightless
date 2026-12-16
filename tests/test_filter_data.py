@@ -1478,3 +1478,12 @@ def test_malformed_regex_variants_are_rejected(regex_validator, pattern):
 )
 def test_json_key_set_edges(json_validator, response, expected):
     assert json_validator.validate(make_json_row(response)) == expected
+
+
+def test_the_first_failing_regex_case_is_reported():
+    import re
+
+    pattern = re.compile("a")
+
+    assert fd.check_regex_cases(pattern, [("b", True), ("c", True)]) == "test_case_failed:b"
+    assert fd.check_regex_cases(pattern, [("a", True), ("b", False)]) is None
