@@ -798,3 +798,15 @@ def test_a_deeply_nested_report_is_a_clean_error(tmp_path):
 
     with pytest.raises(ValueError, match="invalid JSON"):
         ss.load_json(path)
+
+
+def test_verify_site_data_flags_a_js_payload_that_differs(tmp_path):
+    out = tmp_path / "site"
+    ss.write_site_data({"status": "synced", "tiers": []}, out)
+    (out / ss.JS_NAME).write_text(
+        ss.render_js({"status": "synced", "tiers": [{"tier": "t"}]}), encoding="utf-8"
+    )
+
+    problems = ss.verify_site_data(out)
+
+    assert any("does not match" in problem for problem in problems)

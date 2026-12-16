@@ -463,6 +463,8 @@ def verify_site_data(out_dir: Path = SITE_DATA_DIR) -> list[str]:
     except (ValueError, OSError):
         problems.append("site payload is not valid JSON")
         return problems
+    if payload != js_payload:
+        problems.append(f"{js_path.name} does not match {json_path.name}")
     for name, item in ((json_path.name, payload), (js_path.name, js_payload)):
         if isinstance(item, dict):
             problems.extend(
