@@ -379,3 +379,27 @@ def test_read_export_manifest_ignores_undecodable_bytes(tmp_path):
     (tmp_path / "manifest.json").write_bytes(b"\xff\xfe\x00bad")
 
     assert rm.read_export_manifest(tmp_path) == {}
+
+
+def test_collect_benchmarks_fails_closed_on_ambiguous_reports(tmp_path):
+    cases = {
+        "no_mock_flag.json": {"tiers": [{"tier": "t"}]},
+        "empty_tiers.json": {"mock": False, "tiers": []},
+        "tier_not_object.json": {"mock": False, "tiers": ["t"]},
+        "not_object.json": [1, 2],
+    }
+    for name, payload in cases.items():
+        (tmp_path / name).write_text(json.dumps(payload), encoding="utf-8")
+    (tmp_path / "corrupt.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "ok.json").write_text(
+        json.dumps({"mock": False, "tiers": [{"tier": "t"}], "model_path": "m.gguf"}),
+        encoding="utf-8",
+    )
+
+    entries = rm.collect_benchmarks(tmp_path)
+
+    assert [Path(entry["report"]).name for entry in entries] == ["ok.json"]
+
+
+def test_collect_benchmarks_without_a_report_dir(tmp_path):
+    assert rm.collect_benchmarks(tmp_path / "missing") == []
