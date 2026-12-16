@@ -382,3 +382,16 @@ def test_a_failing_pytest_run_is_an_error_finding(tmp_path):
     assert finding.check == "pytest"
     assert finding.severity == "error"
     assert "exit code 2" in finding.message
+
+
+def test_unknown_status_and_unflagged_entries_are_errors(tmp_path):
+    path = tmp_path / "benchmarks.json"
+
+    unknown = cq.check_benchmark_labels(path, {"status": "weird", "tiers": []})
+    assert [finding.severity for finding in unknown] == ["error"]
+    assert "unknown benchmark status" in unknown[0].message
+
+    findings = cq.check_benchmark_labels(
+        path, {"status": "synced", "tiers": ["junk", {"tier": "t"}]}
+    )
+    assert [finding.message for finding in findings] == ["t: missing measured flag"]
