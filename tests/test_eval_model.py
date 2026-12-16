@@ -1380,3 +1380,24 @@ def test_eval_and_filter_make_the_same_decision(task, variant):
     assert eval_verdict == filter_verdict
     assert strip_reasoning(stripped) == stripped
     assert (eval_verdict is None) is (variant != "multi_line")
+
+
+@pytest.mark.parametrize(
+    ("task", "answer", "reasoning"),
+    [
+        ("cli_helper", "find . -type f", "x" * 400),
+        ("json_formatter", '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}', '{"broken"'),
+        ("regex_builder", r"[a-z]+@[a-z]+\.[a-z]+", "([unclosed"),
+    ],
+)
+def test_think_stripping_runs_before_every_task_check(task, answer, reasoning):
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / f"{task}.yaml")
+    validator = RowValidator(config, dedupe=False)
+    raw = (
+        "  \n  " + THINK_OPEN + reasoning + "\nmore lines\n" + THINK_CLOSE + "  \n  " + answer + "  "
+    )
+
+    row = make_row("some request", em.prepare_prediction(raw))
+    row["task_id"] = config.task_id
+
+    assert validator.validate(row) is None
