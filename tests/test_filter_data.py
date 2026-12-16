@@ -1345,3 +1345,16 @@ def test_fenced_answers_are_rejected_raw_and_accepted_after_strip(task, marker):
     assert validator.validate(row) == "multi_line"
     row["response"] = em.prepare_prediction(raw)
     assert validator.validate(row) is None
+
+
+def _json_row_of_length(length: int) -> str:
+    prefix = '{"event": "'
+    suffix = '", "user": "u", "ip": "i", "timestamp": "t"}'
+    return prefix + "e" * (length - len(prefix) - len(suffix)) + suffix
+
+
+def test_the_json_length_cap_boundary_is_exact(json_validator):
+    assert len(_json_row_of_length(400)) == 400
+
+    assert json_validator.validate(make_json_row(_json_row_of_length(400))) is None
+    assert json_validator.validate(make_json_row(_json_row_of_length(401))) == "too_long"
