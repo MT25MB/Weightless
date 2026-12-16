@@ -182,6 +182,37 @@ def test_no_script_routes_storage_to_c():
     assert c_paths == {("profile_quants.py", r"C:\tools\llama.cpp\llama-server.exe")}
 
 
+def _code_c_literals(root: Path) -> set[tuple[str, str]]:
+    """C: path literals outside docstrings, which may legitimately discuss paths."""
+    found: set[tuple[str, str]] = set()
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+        docstrings = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                first = node.body[0] if node.body else None
+                if (
+                    isinstance(first, ast.Expr)
+                    and isinstance(first.value, ast.Constant)
+                    and isinstance(first.value.value, str)
+                ):
+                    docstrings.add(id(first.value))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in docstrings
+                and re.match(r"^[Cc]:[\\/]", node.value)
+            ):
+                found.add((path.name, node.value))
+    return found
+
+
+def test_the_core_package_has_no_c_drive_code_literals():
+    assert _code_c_literals(REPO_ROOT / "src") == set()
+    assert _code_c_literals(REPO_ROOT / "runtime") == set()
+
+
 
 def test_published_tier_verdicts_match_their_gates():
     payload = json.loads(PAYLOAD_JSON.read_text(encoding="utf-8"))
