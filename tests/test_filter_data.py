@@ -1358,3 +1358,11 @@ def test_the_json_length_cap_boundary_is_exact(json_validator):
 
     assert json_validator.validate(make_json_row(_json_row_of_length(400))) is None
     assert json_validator.validate(make_json_row(_json_row_of_length(401))) == "too_long"
+
+
+@pytest.mark.parametrize(("length", "expected"), [(239, None), (240, None), (241, "too_long")])
+def test_regex_length_boundaries(regex_validator, length, expected):
+    pattern = "^Q" + "a" * (length - 2)
+    assert len(pattern) == length
+
+    assert regex_validator.validate(make_regex_row(pattern)) == expected
