@@ -126,7 +126,15 @@ def test_a_valid_profile_report_passes_the_schema():
         "model_dir": r"D:\Weightless\v0.1.0",
         "results": [
             pq.QuantProfile(
-                "Q4_K_M", "cli_helper", measured=True, mock=True, rows=1, p95_latency_ms=1.0
+                "Q4_K_M",
+                "cli_helper",
+                measured=True,
+                mock=True,
+                rows=1,
+                p95_latency_ms=1.0,
+                mean_latency_ms=1.0,
+                tokens_per_second=1.0,
+                guardrail_pass_rate=1.0,
             ).to_dict()
         ],
     }
@@ -283,11 +291,23 @@ def test_the_model_dir_policy_spares_mock_but_not_real_runs(capsys):
         ({"generated_at": "t", "mock": True, "results": ["nope"]}, ["results[0] is not an object"]),
         (
             {"generated_at": "t", "mock": True, "results": [{"task": "t", "measured": True}]},
-            ["results[0].quant must be a non-empty string"],
+            [
+                "results[0].quant must be a non-empty string",
+                "results[0]: measured but missing p95_latency_ms",
+                "results[0]: measured but missing mean_latency_ms",
+                "results[0]: measured but missing tokens_per_second",
+                "results[0]: measured but missing guardrail_pass_rate",
+            ],
         ),
         (
             {"generated_at": "t", "mock": True, "results": [{"quant": "q", "task": "", "measured": True}]},
-            ["results[0].task must be a non-empty string"],
+            [
+                "results[0].task must be a non-empty string",
+                "results[0]: measured but missing p95_latency_ms",
+                "results[0]: measured but missing mean_latency_ms",
+                "results[0]: measured but missing tokens_per_second",
+                "results[0]: measured but missing guardrail_pass_rate",
+            ],
         ),
     ],
 )
@@ -329,3 +349,15 @@ def test_measured_profiles_render_human_sizes():
 
     assert row["peak_rss_human"] == "2.0 MiB"
     assert row["artifact_human"] == "3.0 MiB"
+
+
+def test_a_measured_row_without_metrics_is_flagged():
+    payload = {
+        "generated_at": "t",
+        "mock": False,
+        "results": [{"quant": "q", "task": "t", "measured": True}],
+    }
+
+    problems = pq.validate_profile_report(payload)
+
+    assert "results[0]: measured but missing p95_latency_ms" in problems

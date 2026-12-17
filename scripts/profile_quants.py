@@ -196,6 +196,13 @@ PROFILE_METRIC_FIELDS = (
     "guardrail_pass_rate",
     "artifact_bytes",
 )
+# A row that claims a measurement must carry the core timing figures.
+MEASURED_REQUIRED_FIELDS = (
+    "p95_latency_ms",
+    "mean_latency_ms",
+    "tokens_per_second",
+    "guardrail_pass_rate",
+)
 
 
 def validate_profile_report(payload: object) -> list[str]:
@@ -226,6 +233,12 @@ def validate_profile_report(payload: object) -> list[str]:
                 if row.get(field_name) is not None:
                     problems.append(
                         f"results[{index}]: unmeasured but has {field_name}"
+                    )
+        else:
+            for field_name in MEASURED_REQUIRED_FIELDS:
+                if row.get(field_name) is None:
+                    problems.append(
+                        f"results[{index}]: measured but missing {field_name}"
                     )
     return problems
 
