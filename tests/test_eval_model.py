@@ -1437,7 +1437,8 @@ def test_cli_edge_shapes_after_stripping(config, raw, expected):
         "{" + chr(9) + '"event": "e", "user": "u", "ip": "i", "timestamp": "t"}',
     ],
 )
-def test_json_edge_shapes_after_stripping(config, raw):
+def test_json_edge_shapes_after_stripping(raw):
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / "json_formatter.yaml")
     row = make_row("some request", em.prepare_prediction(raw))
     row["task_id"] = config.task_id
 
