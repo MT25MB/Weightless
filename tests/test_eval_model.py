@@ -1443,3 +1443,12 @@ def test_json_edge_shapes_after_stripping(raw):
     row["task_id"] = config.task_id
 
     assert RowValidator(config, dedupe=False).validate(row) is None
+
+
+@pytest.mark.parametrize("raw", ["   ^Q[a-z]+$   ", "^Q" + chr(9) + "[a-z]+$"])
+def test_regex_edge_shapes_after_stripping(raw):
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / "regex_builder.yaml")
+    row = make_row("some request", em.prepare_prediction(raw))
+    row["task_id"] = config.task_id
+
+    assert RowValidator(config, dedupe=False).validate(row) is None
