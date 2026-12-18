@@ -288,3 +288,16 @@ def test_main_stops_before_writing_when_the_work_dir_is_on_c(tmp_path, capsys):
     assert code == 1
     assert "routed to C:" in captured.err
     assert not target.exists()
+
+
+def test_split_rows_boundaries_and_determinism():
+    rows = [{"i": i} for i in range(10)]
+
+    train, val, test = rp.split_rows(rows, 42)
+
+    assert (len(train), len(val), len(test)) == (8, 1, 1)
+    assert sorted(row["i"] for row in train + val + test) == list(range(10))
+    assert rp.split_rows(rows, 42) == (train, val, test)
+
+    with pytest.raises(ValueError, match="at least 10"):
+        rp.split_rows(rows[:9], 42)
