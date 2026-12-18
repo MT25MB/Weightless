@@ -367,7 +367,7 @@ def _payload_rows(text: str) -> list[dict]:
     stripped = text.lstrip()
     try:
         payload = json.loads(stripped)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         payload = None
     if isinstance(payload, list):
         return [item for item in payload if isinstance(item, dict)]
@@ -382,7 +382,7 @@ def _payload_rows(text: str) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
         if isinstance(row, dict):
             rows.append(row)
@@ -636,7 +636,7 @@ def request_completion(url: str, payload: dict, timeout: float = DEFAULT_TIMEOUT
         ) from exc
     try:
         data = json.loads(body)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise GenerationError(f"non-JSON response from {url}: {exc}") from exc
     if not isinstance(data, dict):
         raise GenerationError(f"unexpected response type from {url}: {type(data).__name__}")
@@ -796,7 +796,7 @@ def load_existing_prompts(path: Path) -> set[str]:
             continue
         try:
             row = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
         if isinstance(row, dict) and isinstance(row.get("prompt"), str):
             seen.add(normalize_prompt(row["prompt"]))

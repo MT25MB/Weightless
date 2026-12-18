@@ -148,7 +148,7 @@ def filter_audit(tasks: list[str], work_dir: Path) -> dict:
                     continue
                 try:
                     row = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
                     failed += 1
                     reasons["invalid_json_line"] = reasons.get("invalid_json_line", 0) + 1
                     continue

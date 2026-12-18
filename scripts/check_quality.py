@@ -262,7 +262,7 @@ def check_site_assets(repo_root: Path) -> list[Finding]:
             continue
         try:
             json.loads(text[start : end + 1])
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             findings.append(
                 Finding("site", "error", str(path), "data payload is not valid JSON")
             )

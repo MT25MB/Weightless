@@ -76,7 +76,7 @@ def protected_sets(paths: list[Path]) -> dict[str, dict[str, set[str]]]:
                 continue
             try:
                 row = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 continue
             if not isinstance(row, dict):
                 continue
@@ -140,7 +140,7 @@ def read_jsonl(path: Path) -> list[dict]:
             continue
         try:
             rows.append(json.loads(line))
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
     return rows
 

@@ -57,12 +57,12 @@ def validate_line(
     """Classify one JSONL record."""
     try:
         row = json.loads(line)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         return {
             "line": line_number,
             "task": None,
             "valid": False,
-            "reason": f"invalid_json:{exc.msg}",
+            "reason": f"invalid_json:{exc!s}",
         }
     if not isinstance(row, dict):
         return {"line": line_number, "task": None, "valid": False, "reason": "invalid_row"}

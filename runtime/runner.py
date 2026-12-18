@@ -214,7 +214,7 @@ def _llama_server_generate(
             data = json.loads(_read_capped(response).decode("utf-8-sig"))
     except OSError as exc:
         raise RunnerError(f"llama-server request failed: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise RunnerError(f"llama-server returned non-JSON: {exc}") from exc
     content = data.get("content") if isinstance(data, dict) else None
     if not isinstance(content, str):
@@ -378,7 +378,7 @@ def load_prompts(path: Path) -> list[str]:
             continue
         try:
             row = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             row = None
         if isinstance(row, dict) and isinstance(row.get("prompt"), str):
             prompts.append(row["prompt"])

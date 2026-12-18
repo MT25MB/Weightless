@@ -254,7 +254,7 @@ def load_splits(
                 continue
             try:
                 row = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 problems.append(f"{label}:{line_number}: invalid_json")
                 continue
             task_id = row.get("task_id") if isinstance(row, dict) else None

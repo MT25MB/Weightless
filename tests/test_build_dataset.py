@@ -171,3 +171,13 @@ def test_dedup_metrics_are_reported(tmp_path, capsys):
     assert task["kept"] == 1
     assert task["dedup"]["near_duplicate_prompt"] == 1
     assert "dedup: near_duplicate_prompt=1" in capsys.readouterr().out
+
+
+def test_a_deeply_nested_line_is_rejected_not_a_crash(tmp_path):
+    path = tmp_path / "raw.jsonl"
+    path.write_text("[" * 100000 + "]" * 100000 + "\n", encoding="utf-8")
+
+    rows, invalid = bd.read_jsonl(path)
+
+    assert rows == []
+    assert invalid[0]["reject_reason"] == "invalid_json"

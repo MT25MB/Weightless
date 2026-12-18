@@ -1331,7 +1331,7 @@ def load_golden_rows(path: Path) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
             raise ValueError(f"{path}:{line_number}: invalid JSON: {exc}") from exc
         if not isinstance(row, dict):
             raise TypeError(f"{path}:{line_number}: expected a JSON object")
@@ -1861,7 +1861,7 @@ def read_jsonl_rows(path: Path) -> tuple[list[dict], list[dict]]:
             continue
         try:
             rows.append(json.loads(line))
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             rejected.append({"line": line_number, "reject_reason": "invalid_json"})
     return rows, rejected
 

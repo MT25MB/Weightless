@@ -509,7 +509,7 @@ def filter_jsonl(
         total += 1
         try:
             row = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             invalid_reason = "invalid_json"
             rejected.append(
                 {"line": line_number, "raw": line, "reject_reason": invalid_reason}

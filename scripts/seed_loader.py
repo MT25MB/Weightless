@@ -76,7 +76,7 @@ def read_local(path: Path) -> list[dict]:
                 continue
             try:
                 row = json.loads(line)
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, RecursionError) as exc:
                 raise ValueError(f"{path}:{number}: invalid JSON: {exc}") from exc
             # Only object rows are usable downstream (extract_prompt uses .get).
             if isinstance(row, dict):
@@ -85,7 +85,7 @@ def read_local(path: Path) -> list[dict]:
     if suffix == ".json":
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
             raise ValueError(f"{path}: invalid JSON: {exc}") from exc
         if isinstance(payload, dict):
             for key in ("data", "rows", "records"):

@@ -82,8 +82,8 @@ def read_rows(path: Path) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"{path}:{line_number}: invalid JSON: {exc.msg}") from exc
+        except (json.JSONDecodeError, RecursionError) as exc:
+            raise ValueError(f"{path}:{line_number}: invalid JSON: {exc!s}") from exc
         if not isinstance(row, dict):
             raise TypeError(f"{path}:{line_number}: expected a JSON object")
         rows.append(row)
