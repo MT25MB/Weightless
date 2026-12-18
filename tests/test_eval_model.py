@@ -1427,3 +1427,18 @@ def test_cli_edge_shapes_after_stripping(config, raw, expected):
     row = make_row("some request", em.prepare_prediction(raw))
 
     assert RowValidator(config, dedupe=False).validate(row) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "  " + '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}' + "  ",
+        "`" + '{"event": "e", "user": "u", "ip": "i", "timestamp": "t"}' + "`",
+        "{" + chr(9) + '"event": "e", "user": "u", "ip": "i", "timestamp": "t"}',
+    ],
+)
+def test_json_edge_shapes_after_stripping(config, raw):
+    row = make_row("some request", em.prepare_prediction(raw))
+    row["task_id"] = config.task_id
+
+    assert RowValidator(config, dedupe=False).validate(row) is None
