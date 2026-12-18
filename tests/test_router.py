@@ -438,3 +438,24 @@ def test_empty_env_vars_fall_back_to_the_d_defaults(monkeypatch):
 
     assert instance.home == Path(router_module.DEFAULT_HOME)
     assert instance.ollama == router_module.DEFAULT_OLLAMA
+
+
+@pytest.mark.parametrize("body", [b"not json", b"\xff\xfe\x00", b"[" * 100000 + b"]" * 100000])
+def test_a_malformed_http_response_is_a_clean_error(monkeypatch, body):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        "weightless.router.urllib.request.urlopen",
+        lambda request, timeout=None: FakeResponse(),
+    )
+
+    with pytest.raises(OSError, match="unexpected response"):
+        WeightlessRouter(ollama="http://127.0.0.1:1")._http_generate("cli_helper", "Q4_K_M", "p")

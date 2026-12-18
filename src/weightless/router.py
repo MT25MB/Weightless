@@ -87,7 +87,11 @@ class WeightlessRouter:
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=600) as response:
-            data = json.loads(_read_capped(response).decode("utf-8-sig"))
+            raw = _read_capped(response)
+        try:
+            data = json.loads(raw.decode("utf-8-sig"))
+        except (ValueError, RecursionError) as exc:
+            raise OSError(f"unexpected response from {self.ollama}: {exc}") from exc
         if not isinstance(data, dict):
             raise OSError(
                 f"unexpected response from {self.ollama}: expected a JSON object, "
