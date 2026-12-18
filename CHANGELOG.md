@@ -70,6 +70,12 @@ experimental run and are labelled as such.
   tag stack, language tags glued onto inline fences are dropped, CRLF fences
   unwrap, and multi-line JSON answers are rejected consistently with the other
   runtime checkers.
+- Adversarial scoring strips think blocks and fences like every other
+  evaluation mode, and a profile row claiming `measured: true` must carry its
+  core timing metrics.
+- Report ingestion tolerates deeply nested JSON and undecodable export
+  manifests, and the site verifier flags a `benchmarks.js` payload that
+  disagrees with `benchmarks.json`.
 - Export records the true artifact size across every exported file, and
   duplicate quantization variants are rejected.
 - The Trainer's final train loss is recorded when no step losses are logged.
