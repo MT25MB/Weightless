@@ -58,7 +58,8 @@ experimental run and are labelled as such.
   normalization, so a repeated prompt can no longer sit in both train and val.
 - Malformed report, checkpoint and JSONL inputs are reported instead of
   crashing: non-object JSON replies, corrupt or truncated checkpoint files,
-  deeply nested JSON, and unreadable seed lines.
+  deeply nested JSON in every report and dataset reader, and unreadable seed
+  lines.
 - Split normalization reports malformed JSONL and undecodable files as a clean
   CLI error instead of a traceback.
 - A whitespace-only CLI answer is rejected as `empty_response` instead of
