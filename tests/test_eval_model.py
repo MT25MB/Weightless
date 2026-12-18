@@ -1413,3 +1413,17 @@ def test_adversarial_predictions_are_stripped(config):
 
     assert report.cases[0].outcome == "accept_ok"
     assert report.cases[0].prediction == "find . -type f"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("   find . -type f   ", None),
+        ("find", None),
+        ("find" + chr(9) + ". -type f", None),
+    ],
+)
+def test_cli_edge_shapes_after_stripping(config, raw, expected):
+    row = make_row("some request", em.prepare_prediction(raw))
+
+    assert RowValidator(config, dedupe=False).validate(row) == expected
