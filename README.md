@@ -4,7 +4,7 @@ Weightless is a compact, open-source language model distilled from a stronger lo
 
 Three tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, and `regex_builder_v1` turns a pattern request into one Python regular expression. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
-[Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Repository](https://github.com/MT25MB/Weightless)
+[Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Technical write-up](docs/technical_writeup.md) · [Repository](https://github.com/MT25MB/Weightless)
 
 ## What it does
 
