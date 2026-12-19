@@ -231,6 +231,7 @@ scripts/check_quality.py          release gate: pytest, links, site assets, arti
 scripts/sync_site.py              syncs report JSON into the site data
 scripts/build_release_manifest.py records release identity and metadata checksums
 scripts/run_ollama.ps1            PowerShell: check/serve Ollama, run a workflow stage
+scripts/preflight_weightless.ps1  PowerShell: preflight storage, teacher, ledger and gates
 runtime/runner.py                 single-prompt inference runner
 docs/                             static project site (GitHub Pages ready)
 docs/data/                        site data (benchmark payload and task examples)

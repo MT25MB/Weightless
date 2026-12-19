@@ -83,3 +83,66 @@ def test_powershell_helper_pipeline_mock(tmp_path):
     assert (work / "pipeline_summary.json").is_file()
     assert list(reports.glob("eval-*.json"))
     assert list(reports.glob("benchmark-*.json"))
+
+
+PREFLIGHT_SCRIPT = REPO_ROOT / "scripts" / "preflight_weightless.ps1"
+
+
+def test_preflight_script_parses():
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    env = {**os.environ, "WEIGHTLESS_PS_SCRIPT": str(PREFLIGHT_SCRIPT)}
+    command = (
+        "$tokens = $null; $errors = $null; "
+        "[System.Management.Automation.Language.Parser]::ParseFile("
+        "$env:WEIGHTLESS_PS_SCRIPT, [ref]$tokens, [ref]$errors) | Out-Null; "
+        "if ($errors.Count -gt 0) { "
+        "$errors | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }"
+    )
+
+    completed = run_powershell(shell, ["-Command", command], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_preflight_passes_offline_without_gates(tmp_path):
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    arguments = [
+        "-File", str(PREFLIGHT_SCRIPT),
+        "-RepoRoot", str(REPO_ROOT),
+        "-WeightlessHome", str(tmp_path),
+        "-OllamaModelsDir", str(tmp_path),
+        "-SkipGates",
+    ]
+    if os.name == "nt":
+        arguments = ["-ExecutionPolicy", "Bypass", *arguments]
+
+    env = {k: v for k, v in os.environ.items() if k != 'OLLAMA_MODELS'}
+    completed = run_powershell(shell, arguments, env=env)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "preflight passed" in completed.stdout
+
+
+def test_preflight_fails_on_a_missing_store(tmp_path):
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    arguments = [
+        "-File", str(PREFLIGHT_SCRIPT),
+        "-RepoRoot", str(REPO_ROOT),
+        "-WeightlessHome", str(tmp_path / "missing"),
+        "-OllamaModelsDir", str(tmp_path),
+        "-SkipGates",
+    ]
+    if os.name == "nt":
+        arguments = ["-ExecutionPolicy", "Bypass", *arguments]
+
+    env = {k: v for k, v in os.environ.items() if k != 'OLLAMA_MODELS'}
+    completed = run_powershell(shell, arguments, env=env)
+
+    assert completed.returncode == 1
+    assert "FAIL" in completed.stdout
