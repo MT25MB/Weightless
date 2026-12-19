@@ -32,6 +32,7 @@ param(
     [string]$WeightlessHome = 'D:\Weightless\v0.1.0',
     [string]$OllamaModelsDir = 'D:\OllamaModels',
     [string]$ExpectedTeacher = 'qwen3.8:27b',
+    [string]$OllamaEndpoint = 'http://localhost:11434',
     [switch]$RequireOllamaRunning,
     [switch]$SkipGates
 )
@@ -114,17 +115,25 @@ if (Test-Path -LiteralPath $ledgerPath) {
 }
 Write-Check 'pending/unmeasured rows' $pendingOk $pendingDetail
 
-# 6. Optionally require the local Ollama endpoint.
+# 6. Optionally require the local Ollama endpoint to serve the teacher.
 if ($RequireOllamaRunning) {
     $running = $false
+    $served = $false
+    $detail = $OllamaEndpoint
     try {
-        $null = Invoke-RestMethod -Uri 'http://localhost:11434/api/tags' -TimeoutSec 3
+        $tags = Invoke-RestMethod -Uri ($OllamaEndpoint.TrimEnd('/') + '/api/tags') -TimeoutSec 3
         $running = $true
+        $names = @($tags.models | ForEach-Object { $_.name })
+        $served = @($names | Where-Object { $_ -eq $ExpectedTeacher -or $_ -eq ($ExpectedTeacher + ':latest') }).Count -gt 0
+        if (-not $served) {
+            $detail = ("{0} answers but does not list {1} (check OLLAMA_MODELS)" -f $OllamaEndpoint, $ExpectedTeacher)
+        }
     }
     catch {
         $running = $false
     }
-    Write-Check 'ollama running' $running 'http://localhost:11434'
+    Write-Check 'ollama running' $running $OllamaEndpoint
+    Write-Check 'teacher served' $served $detail
 }
 
 # 7. Offline gates, run from the checkout.
