@@ -538,6 +538,7 @@ def build_request(
     presence_penalty: float | None = None,
     max_tokens: int | None = None,
     enable_thinking: bool | None = None,
+    stop: list[str] | None = None,
 ) -> tuple[str, dict]:
     """Build an Ollama chat/generate or OpenAI-compatible completion request.
 
@@ -560,6 +561,8 @@ def build_request(
             payload["num_ctx"] = num_ctx
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
+        if stop is not None:
+            payload["stop"] = stop
         if top_p is not None:
             payload["top_p"] = top_p
         if presence_penalty is not None:
@@ -572,6 +575,8 @@ def build_request(
             options["num_ctx"] = num_ctx
         if max_tokens is not None:
             options["num_predict"] = max_tokens
+        if stop is not None:
+            options["stop"] = stop
         if top_p is not None:
             options["top_p"] = top_p
         if top_k is not None:

@@ -51,6 +51,9 @@ experimental run and are labelled as such.
   carry per-task balance. Benchmark tier lists derive from
   `configs/targets.yaml` instead of duplicated tuples.
 - A CLI `--endpoint` override can no longer bypass the loopback-only policy.
+- Evaluation HTTP predictors are bounded to each task's one-line token
+  budget with a newline stop, so a student answer can no longer run away into
+  multi-minute, multi-line completions.
 
 ### Fixed
 

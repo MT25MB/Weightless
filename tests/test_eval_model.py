@@ -1,4 +1,4 @@
-"""Fast offline tests for evaluation metrics, stub predictors and candidate comparison."""
+﻿"""Fast offline tests for evaluation metrics, stub predictors and candidate comparison."""
 
 from __future__ import annotations
 
@@ -672,7 +672,7 @@ def test_candidate_deltas_are_computed(config, rows):
     assert "Deltas vs `baseline`" in report.markdown()
 
 
-def test_build_candidates_uses_explicit_trio():
+def test_build_candidates_uses_explicit_trio(config):
     args = argparse.Namespace(
         mock=False,
         candidate=[],
@@ -683,7 +683,7 @@ def test_build_candidates_uses_explicit_trio():
         seed=42,
     )
 
-    candidates = em.build_candidates(args, em.build_parser())
+    candidates = em.build_candidates(args, em.build_parser(), config)
 
     assert [(candidate.name, candidate.role) for candidate in candidates] == [
         ("baseline", "baseline"),
@@ -707,7 +707,7 @@ def test_gguf_inventory_lists_quant_variants(tmp_path):
     assert em.gguf_inventory(None) == []
 
 
-def test_build_candidates_expands_variants_manifest(tmp_path):
+def test_build_candidates_expands_variants_manifest(tmp_path, config):
     variant_dir = tmp_path / "student-q4_k_m"
     variant_dir.mkdir()
     manifest = tmp_path / "variants.json"
@@ -733,7 +733,7 @@ def test_build_candidates_expands_variants_manifest(tmp_path):
         seed=42,
     )
 
-    candidates = em.build_candidates(args, em.build_parser())
+    candidates = em.build_candidates(args, em.build_parser(), config)
 
     assert [candidate.name for candidate in candidates] == [
         "student-q4_k_m",
@@ -1452,3 +1452,28 @@ def test_regex_edge_shapes_after_stripping(raw):
     row["task_id"] = config.task_id
 
     assert RowValidator(config, dedupe=False).validate(row) is None
+
+
+@pytest.mark.parametrize(
+    ("task", "budget"), [("cli_helper", 96), ("json_formatter", 128), ("regex_builder", 160)]
+)
+def test_task_predictor_caps_each_task(monkeypatch, task, budget):
+    captured = {}
+
+    def fake_completion(url, payload):
+        captured.update(payload)
+        return {"response": "find ."}
+
+    monkeypatch.setattr(gd, "request_completion", fake_completion)
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / f"{task}.yaml")
+
+    predict = em.task_predictor(
+        "m", "http://localhost:11434/api/generate", 42, config
+    )
+    predict("list files")
+
+    assert captured["options"]["num_predict"] == budget
+    assert captured["options"]["stop"] == ["\n"]
+
+
+

@@ -118,17 +118,45 @@ def structural_match(prediction: str, reference: str) -> bool:
 
 
 def make_http_predictor(
-    model: str, endpoint: str, seed: int = DEFAULT_SEED, num_ctx: int | None = None
+    model: str,
+    endpoint: str,
+    seed: int = DEFAULT_SEED,
+    num_ctx: int | None = None,
+    max_tokens: int | None = None,
+    stop: list[str] | None = None,
 ) -> Predictor:
     """Predict with an OpenAI-compatible or Ollama local endpoint."""
 
     def predict(prompt: str) -> str:
         url, payload = gd.build_request(
-            endpoint, model, format_student_prompt(prompt), seed, num_ctx=num_ctx
+            endpoint,
+            model,
+            format_student_prompt(prompt),
+            seed,
+            num_ctx=num_ctx,
+            max_tokens=max_tokens,
+            stop=stop,
         )
         return gd.clean_response(gd.extract_response(gd.request_completion(url, payload)))
 
     return predict
+
+
+def task_predictor(
+    model: str, endpoint: str, seed: int, config: TaskConfig
+) -> Predictor:
+    """HTTP predictor bounded to the task's one-line answer budget.
+
+    Answers are trained as one short line; without the cap a student can
+    generate for minutes and wrap into prose, which the verifiers reject.
+    """
+    return make_http_predictor(
+        model,
+        endpoint,
+        seed,
+        max_tokens=gd.response_token_budget(config, None),
+        stop=["\n"],
+    )
 
 
 def make_mock_predictors() -> tuple[Predictor, Predictor]:
@@ -1601,7 +1629,7 @@ def run_adversarial_evaluation(
     predictor = (
         make_mock_predictors()[1]
         if args.mock
-        else make_http_predictor(student_model, args.endpoint, args.seed)
+        else task_predictor(student_model, args.endpoint, args.seed, config)
     )
     report = evaluate_adversarial(rows, config, predictor, student_model)
     write_adversarial_reports(
@@ -1891,7 +1919,9 @@ def load_variant_specs(path: Path) -> list[tuple[str, str]]:
     return specs
 
 
-def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[Candidate]:
+def build_candidates(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, config: TaskConfig
+) -> list[Candidate]:
     if args.mock:
         return make_mock_candidates()
     specs = list(args.candidate)
@@ -1917,7 +1947,7 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
             return [
                 Candidate(
                     role,
-                    make_http_predictor(model, args.endpoint, args.seed),
+                    task_predictor(model, args.endpoint, args.seed, config),
                     *infer_model_traits(model),
                     role,
                     Path(model) if Path(model).exists() else None,
@@ -1939,7 +1969,7 @@ def build_candidates(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         candidates.append(
             Candidate(
                 name.strip(),
-                make_http_predictor(model_id, args.endpoint, args.seed),
+                task_predictor(model_id, args.endpoint, args.seed, config),
                 size_class,
                 quant,
                 infer_candidate_role(name),
@@ -1982,7 +2012,7 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         entries.append((config, rows))
 
     if args.compare:
-        candidates = build_candidates(args, parser)
+        candidates = build_candidates(args, parser, config)
         if args.dry_run:
             print("[dry-run] no evaluation run, no reports written")
             print(f"tasks: {', '.join(config.task_id for config, _ in entries)}")
@@ -2004,7 +2034,7 @@ def run_suite(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         predictor = (
             mock_suite_predictor(config)
             if args.mock
-            else make_http_predictor(student_model, args.endpoint, args.seed)
+            else task_predictor(student_model, args.endpoint, args.seed, config)
         )
         suite_entries.append((config, rows, predictor))
     suite_report = evaluate_suite(suite_entries)
@@ -2038,7 +2068,7 @@ def run_split_evaluation(
     student_model = args.student_model or "student"
 
     if args.compare:
-        candidates = build_candidates(args, parser)
+        candidates = build_candidates(args, parser, config)
         if args.dry_run:
             print("[dry-run] no evaluation run, no reports written")
             for candidate in candidates:
@@ -2075,8 +2105,8 @@ def run_split_evaluation(
     if args.mock:
         baseline_predictor, student_predictor = make_mock_predictors()
     else:
-        baseline_predictor = make_http_predictor(baseline_model, args.endpoint, args.seed)
-        student_predictor = make_http_predictor(student_model, args.endpoint, args.seed)
+        baseline_predictor = task_predictor(baseline_model, args.endpoint, args.seed, config)
+        student_predictor = task_predictor(student_model, args.endpoint, args.seed, config)
 
     result = evaluate_rows(
         rows,
@@ -2125,7 +2155,7 @@ def run_golden_evaluation(
     predictor = (
         make_mock_predictors()[1]
         if args.mock
-        else make_http_predictor(student_model, args.endpoint, args.seed)
+        else task_predictor(student_model, args.endpoint, args.seed, config)
     )
     report = evaluate_golden(rows, config, predictor, student_model)
     write_golden_reports(

@@ -1,4 +1,4 @@
-"""Unit tests for offline/mock generation, prompt formatting, and resume logic."""
+﻿"""Unit tests for offline/mock generation, prompt formatting, and resume logic."""
 
 from __future__ import annotations
 
@@ -1658,3 +1658,20 @@ def test_teacher_requests_carry_no_credentials():
     assert "authorization" not in text
     assert "bearer" not in text
     assert payload["options"]["num_ctx"] == 2048
+
+
+def test_build_request_shapes_stop_for_both_endpoint_styles():
+    url, payload = gd.build_request("http://localhost:11434", "m", "hi", 42, stop=["\n"])
+    assert url == "http://localhost:11434/api/chat"
+    assert payload["options"]["stop"] == ["\n"]
+
+    url, payload = gd.build_request("http://localhost:8000/v1", "m", "hi", 42, stop=["\n"])
+    assert url == "http://localhost:8000/v1/chat/completions"
+    assert payload["stop"] == ["\n"]
+
+    url, payload = gd.build_request("http://localhost:11434", "m", "hi", 42)
+    assert url == "http://localhost:11434/api/chat"
+    assert "stop" not in payload["options"]
+
+
+
