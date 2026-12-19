@@ -85,6 +85,12 @@ cases - all four hostile rows are rejected and the two plain-accept rows fail,
 matching the in-distribution result (verifier pass 0.0). The failure is on the
 accept side, not on safety.
 
+Both lower tiers are deferred for concrete reasons: `tier1_constrained_cpu`
+needs a CPU-only host or VM capped at 2 GB RAM (this workstation has 32 GB and a
+GPU, with no container runtime to enforce a cap), and `tier2_extreme_edge`
+additionally needs a <= 50M-parameter tflite/int8 model and a 512 MB device.
+The README runbooks list the exact steps for both.
+
 ## (d) D:-isolated zero-cost offline workflow
 
 - Heavy assets live only on `D:\Weightless\v0.1.0` (datasets, checkpoints,
