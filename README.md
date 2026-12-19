@@ -187,6 +187,25 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 
 `q4_k_m` is the smaller artifact and is faster at p95 on every task; neither variant passes the deterministic verifiers yet, so the pass rate is 0.0 for both and the remaining work is model quality, not quantization choice.
 
+### Results summary
+
+| Area | Measured outcome |
+| --- | --- |
+| Verifier pass rate (`tier0`, all three tasks) | 0.0 for both `q4_k_m` and `q8_0` |
+| p95 after bounding completions to the task budget | `cli_helper_v1` 2303 -> 1549 ms (q4), 2069 -> 1562 ms (q8); `json_formatter_v1` 994 -> 326 ms, 1068 -> 365 ms; `regex_builder_v1` 90,500 -> 154 ms, 1784 -> 211 ms |
+| `q4_k_m` vs `q8_0` footprint | q4 is 127 MB smaller (379 vs 506 MB GGUF) and 127 MiB lighter in device VRAM (439 vs 566 MiB) |
+| `tier1_constrained_cpu` | pending/unmeasured - needs CPU-only hardware with a 2 GB RAM ceiling |
+| `tier2_extreme_edge` | pending/unmeasured - needs a <= 50M-param model and a tflite export |
+
+The dominant remaining failure is answer style (prose instead of one task-shaped line), not quantization or latency; closing it needs another distillation round. Every figure above comes from the non-mock reports under `artifacts/benchmarks/`.
+
+Preflight before a benchmark track and post-run verification afterwards:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\preflight_weightless.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\postrun_weightless.ps1 -Track all -StrictPendingCheck
+```
+
 ## Real training and inference
 
 These packages are optional. The mock paths need none of them.

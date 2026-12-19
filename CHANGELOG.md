@@ -141,6 +141,19 @@ changes are listed under Unreleased above.
   labelled `unmeasured:`/pending and carry no numbers; the site payload and
   release manifest are audited for honesty before publishing.
 
+**Results (measured)**
+
+- Tier0 verifier pass rate is 0.0 for both `q4_k_m` and `q8_0` on all three
+  tasks; bounding completions to the task budget cut p95 to 154-1562 ms from
+  994-90,500 ms.
+- `q4_k_m` is 379 MB against 506 MB for `q8_0` and uses 439 MiB against 566 MiB
+  of device VRAM.
+- `tier1_constrained_cpu` and `tier2_extreme_edge` remain `pending/unmeasured`:
+  neither has run on matching hardware.
+- The `v0.1.0` tag is immutable at `9829f1e`; the next release is tagged with
+  `git tag -a v0.1.1 -m "Weightless v0.1.1"` and `git push origin v0.1.1`
+  (never bundling weights).
+
 ## [0.2.0] - Planned
 
 - Serve the student with the same raw completion format it was trained on,
