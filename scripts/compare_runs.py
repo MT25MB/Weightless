@@ -30,7 +30,7 @@ LABELS = {
 def load_snapshot(path: Path) -> dict:
     payload = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(payload, dict):
-        raise ValueError(f"{path}: expected a JSON object")
+        raise TypeError(f"{path}: expected a JSON object")
     return payload
 
 
@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         base = load_snapshot(args.base)
         candidate = load_snapshot(args.candidate)
-    except (OSError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     markdown = render_markdown(

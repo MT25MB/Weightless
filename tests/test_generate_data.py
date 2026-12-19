@@ -1675,3 +1675,15 @@ def test_build_request_shapes_stop_for_both_endpoint_styles():
 
 
 
+
+
+def test_dedupe_prompts_keeps_the_first_original_in_order():
+    prompts = [
+        "Find log files",
+        "find  LOG files",
+        "Count lines",
+        "Find log files",
+    ]
+
+    assert gd.dedupe_prompts(prompts) == ["Find log files", "Count lines"]
+    assert gd.dedupe_prompts([]) == []
