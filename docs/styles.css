@@ -1,23 +1,31 @@
-/* Hallmark · v2.0.0 */
-/* critique: paper-and-ink editorial with one rust accent; type does the work, no circuit graphics */
+/* Hallmark · v3.0.0 */
+/* critique: paper-and-ink editorial kept, but the surface is now layered: warm paper, hairline rules, soft elevation, one rust accent; type and space do the work */
 /* note: 58 · docs/index.html · a documentation page, not a landing page: tab panels hold the pipeline, tier and benchmark detail a reader came for, one visible at a time with JavaScript */
 
 /* ---- tokens ---------------------------------------------------------- */
 :root {
   color-scheme: light;
 
-  --paper: #f5f2ea;
-  --paper-raised: #fcfaf4;
-  --ink: #1c1b18;
-  --ink-soft: #55524a;
-  --ink-faint: #7d786c;
-  --rule: #d8d2c3;
-  --rule-strong: #b9b2a0;
-  --accent: #a8451f;
-  --accent-soft: rgb(168 69 31 / 0.08);
-  --pass: #2e6647;
-  --code-bg: #eee9dc;
-  --code-ink: #33302a;
+  --paper: #f6f2e9;
+  --paper-raised: #fdfbf5;
+  --paper-sunken: #efeadf;
+  --ink: #191813;
+  --ink-soft: #56524a;
+  --ink-faint: #837d6f;
+  --rule: #ddd6c6;
+  --rule-strong: #bdb5a2;
+  --accent: #a4421d;
+  --accent-deep: #7f3116;
+  --accent-soft: rgb(164 66 29 / 0.08);
+  --accent-line: rgb(164 66 29 / 0.22);
+  --pass: #2c6545;
+  --pass-soft: rgb(44 101 69 / 0.1);
+  --code-bg: #ece6d8;
+  --code-ink: #322f28;
+
+  --shadow-sm: 0 1px 2px rgb(25 24 19 / 0.05);
+  --shadow-md: 0 1px 2px rgb(25 24 19 / 0.05), 0 10px 30px -18px rgb(25 24 19 / 0.35);
+  --shadow-lg: 0 2px 4px rgb(25 24 19 / 0.06), 0 24px 60px -30px rgb(25 24 19 / 0.45);
 
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -26,31 +34,43 @@
   --container: 1120px;
   --gutter: clamp(1.1rem, 4vw, 2.5rem);
   --measure: 68ch;
-  --radius: 8px;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --radius-pill: 999px;
 
-  --step-hero: clamp(2.5rem, 6.2vw, 4.4rem);
-  --step-h2: clamp(1.55rem, 2.6vw, 2.1rem);
-  --step-h3: 1.3rem;
+  --step-hero: clamp(2.6rem, 6.4vw, 4.6rem);
+  --step-h2: clamp(1.6rem, 2.7vw, 2.2rem);
+  --step-h3: 1.32rem;
 
   --section-pad: clamp(3rem, 7vw, 5.25rem);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-standard: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
 
-    --paper: #16150f;
-    --paper-raised: #1d1c15;
-    --ink: #ece8dc;
-    --ink-soft: #b8b3a4;
-    --ink-faint: #948f80;
-    --rule: #343126;
-    --rule-strong: #4c4839;
-    --accent: #e07a4d;
-    --accent-soft: rgb(224 122 77 / 0.12);
+    --paper: #14130e;
+    --paper-raised: #1c1b14;
+    --paper-sunken: #100f0b;
+    --ink: #eeeadd;
+    --ink-soft: #b9b4a5;
+    --ink-faint: #948e7f;
+    --rule: #333025;
+    --rule-strong: #4d4838;
+    --accent: #e28055;
+    --accent-deep: #f0a17e;
+    --accent-soft: rgb(226 128 85 / 0.12);
+    --accent-line: rgb(226 128 85 / 0.3);
     --pass: #7fc49b;
-    --code-bg: #201f17;
-    --code-ink: #d6d1c2;
+    --pass-soft: rgb(127 196 155 / 0.12);
+    --code-bg: #1e1d15;
+    --code-ink: #d7d2c3;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 30px -18px rgb(0 0 0 / 0.8);
+    --shadow-lg: 0 2px 4px rgb(0 0 0 / 0.5), 0 24px 60px -30px rgb(0 0 0 / 0.9);
   }
 }
 
@@ -64,6 +84,8 @@
 html {
   overflow-x: clip;
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -73,9 +95,10 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 1rem;
-  line-height: 1.6;
+  line-height: 1.62;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  font-kerning: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -99,6 +122,15 @@ h3 {
   color: var(--ink);
   margin: 0;
   text-wrap: balance;
+  font-optical-sizing: auto;
+}
+
+h1 {
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  letter-spacing: -0.015em;
 }
 
 p {
@@ -110,16 +142,19 @@ a {
   color: var(--accent);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
+  text-decoration-color: var(--accent-line);
+  transition: color 140ms ease, text-decoration-color 140ms ease;
 }
 
 a:hover {
-  color: var(--ink);
+  color: var(--accent-deep);
+  text-decoration-color: currentColor;
 }
 
 :focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+  outline-offset: 3px;
+  border-radius: 3px;
 }
 
 ::selection {
@@ -137,6 +172,7 @@ a:hover {
   padding: 0.5rem 0.9rem;
   border-radius: 0 0 var(--radius) var(--radius);
   text-decoration: none;
+  transition: top 120ms ease;
 }
 
 .skip-link:focus {
@@ -152,7 +188,18 @@ a:hover {
 
 /* ---- header ---------------------------------------------------------- */
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  backdrop-filter: blur(10px) saturate(1.1);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .site-header {
+    background: var(--paper);
+  }
 }
 
 .header-inner {
@@ -160,15 +207,16 @@ a:hover {
   align-items: baseline;
   justify-content: space-between;
   gap: 1.5rem;
-  padding-block: 1.1rem;
+  padding-block: 1rem;
 }
 
 .wordmark {
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: 1.32rem;
   color: var(--ink);
   text-decoration: none;
   letter-spacing: -0.01em;
+  transition: color 140ms ease;
 }
 
 .wordmark:hover {
@@ -178,7 +226,7 @@ a:hover {
 .nav-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 1.3rem;
+  gap: 0.3rem 1.3rem;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -188,11 +236,14 @@ a:hover {
 .nav-list a {
   color: var(--ink-soft);
   text-decoration: none;
+  padding-block: 0.15rem;
+  border-bottom: 1px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
 }
 
 .nav-list a:hover {
   color: var(--ink);
-  text-decoration: underline;
+  border-bottom-color: var(--accent);
 }
 
 .nav-ext {
@@ -201,13 +252,25 @@ a:hover {
 
 /* ---- hero ------------------------------------------------------------ */
 .hero {
+  position: relative;
   padding-block: clamp(3.5rem, 9vw, 6.5rem) clamp(3rem, 6vw, 4.5rem);
+  background:
+    radial-gradient(
+      60rem 30rem at 12% -10%,
+      var(--accent-soft),
+      transparent 60%
+    ),
+    radial-gradient(
+      50rem 26rem at 90% 0%,
+      color-mix(in srgb, var(--pass) 7%, transparent),
+      transparent 55%
+    );
 }
 
 .hero h1 {
   font-size: var(--step-hero);
-  line-height: 1.04;
-  letter-spacing: -0.025em;
+  line-height: 1.03;
+  letter-spacing: -0.03em;
   max-width: 16ch;
 }
 
@@ -216,6 +279,7 @@ a:hover {
   max-width: 46ch;
   font-size: clamp(1.05rem, 1.6vw, 1.2rem);
   color: var(--ink-soft);
+  line-height: 1.55;
 }
 
 .hero-actions {
@@ -226,12 +290,16 @@ a:hover {
 }
 
 .button {
-  display: inline-block;
-  padding: 0.62rem 1.1rem;
-  border-radius: var(--radius);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.64rem 1.15rem;
+  border-radius: var(--radius-pill);
   font-size: 0.92rem;
+  font-weight: 500;
   text-decoration: none;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
 }
 
 .button.primary {
@@ -244,22 +312,25 @@ a:hover {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--paper);
+  box-shadow: var(--shadow-md);
 }
 
 .button.ghost {
   border: 1px solid var(--rule-strong);
   color: var(--ink);
+  background: var(--paper-raised);
 }
 
 .button.ghost:hover {
   border-color: var(--ink);
   color: var(--ink);
+  box-shadow: var(--shadow-md);
 }
 
 .button:active,
 .tablist button:active,
 .copy-button:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.995);
 }
 
 .button:disabled,
@@ -268,6 +339,7 @@ a:hover {
   opacity: 0.55;
   cursor: not-allowed;
   transform: none;
+  box-shadow: none;
 }
 
 .hero-facts {
@@ -275,7 +347,7 @@ a:hover {
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: 1rem 2rem;
   margin: clamp(2.5rem, 6vw, 4rem) 0 0;
-  padding-top: 1.1rem;
+  padding-top: 1.2rem;
   border-top: 1px solid var(--rule);
 }
 
@@ -284,15 +356,17 @@ a:hover {
 }
 
 .hero-facts dt {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--ink-faint);
+  letter-spacing: 0.01em;
 }
 
 .hero-facts dd {
-  margin: 0.15rem 0 0;
+  margin: 0.2rem 0 0;
   font-family: var(--font-display);
-  font-size: 1.02rem;
+  font-size: 1.05rem;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- sections -------------------------------------------------------- */
@@ -303,8 +377,8 @@ a:hover {
 
 .section-head {
   display: grid;
-  gap: 1rem;
-  margin-bottom: 1rem;
+  gap: 0.9rem;
+  margin-bottom: 1.4rem;
 }
 
 .section-head h2 {
@@ -313,16 +387,11 @@ a:hover {
 }
 
 .section-head p {
-  color: var(--ink-soft);
-  max-width: 52ch;
-}
-
-.section-head p {
   max-width: 52ch;
   text-wrap: balance;
   font-family: var(--font-display);
   font-style: italic;
-  font-size: 1.05rem;
+  font-size: 1.06rem;
   color: var(--ink-soft);
 }
 
@@ -472,14 +541,14 @@ a:hover {
 }
 
 .aside-label {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ink-faint);
   margin-bottom: 0.3rem;
 }
 
 .aside-card p {
   color: var(--ink-soft);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
 }
 
 .aside-glyph {
@@ -510,17 +579,18 @@ a:hover {
   color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  padding: 0.95rem 1.05rem;
+  box-shadow: var(--shadow-sm);
+  padding: 1rem 1.1rem;
   font-size: 0.86rem;
 }
 
 .io-card dt {
   color: var(--ink-faint);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
 }
 
 .io-card dd {
-  margin: 0.15rem 0 0.8rem;
+  margin: 0.18rem 0 0.85rem;
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--ink);
@@ -632,6 +702,7 @@ a:hover {
   fill: var(--ink);
   font-family: var(--font-body);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart .chart-title {
@@ -728,21 +799,24 @@ a:hover {
   border: 0;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
-  padding: 0.6rem 0.8rem;
+  padding: 0.6rem 0.85rem;
   font-family: var(--font-mono);
   font-size: 0.85rem;
   color: var(--ink-soft);
   cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
 .tablist button:hover {
   color: var(--ink);
+  background: var(--accent-soft);
 }
 
 .tablist button[aria-selected="true"] {
   color: var(--ink);
   border-bottom-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 html:not(.js) .tablist {
@@ -800,6 +874,10 @@ html.js .tabpanel + .tabpanel {
   font-family: var(--font-mono);
   font-size: 0.9em;
   color: var(--ink);
+  background: var(--paper-sunken);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 0.05em 0.35em;
 }
 
 /* ---- tables ---------------------------------------------------------- */
@@ -815,14 +893,15 @@ th,
 td {
   text-align: left;
   vertical-align: top;
-  padding: 0.55rem 0.7rem;
+  padding: 0.6rem 0.75rem;
   border-bottom: 1px solid var(--rule);
 }
 
 thead th {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
   color: var(--ink-faint);
+  border-bottom-color: var(--rule-strong);
 }
 
 tbody th {
@@ -835,9 +914,18 @@ tbody td {
   color: var(--ink);
 }
 
+tbody tr {
+  transition: background-color 120ms ease;
+}
+
+tbody tr:hover {
+  background: var(--accent-soft);
+}
+
 td.num {
   font-family: var(--font-mono);
   font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .tier-note {
@@ -849,17 +937,22 @@ td.num {
 /* ---- synced results --------------------------------------------------- */
 .results-heading {
   font-family: var(--font-display);
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   margin: 1.6rem 0 0.5rem;
 }
 
 .table-scroll {
   overflow-x: auto;
   margin-bottom: 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-sm);
 }
 
 .table-scroll table {
   min-width: 640px;
+  margin-bottom: 0;
 }
 
 .pending-table td {
@@ -873,11 +966,12 @@ td.num {
 
 .bar-chart {
   display: grid;
-  gap: 0.55rem;
-  padding: 0.9rem 1rem;
+  gap: 0.6rem;
+  padding: 1rem 1.1rem;
   background: var(--paper-raised);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
 }
 
 .bar-row {
@@ -897,9 +991,10 @@ td.num {
 
 .bar-track {
   position: relative;
-  height: 0.65rem;
-  background: var(--rule);
-  border-radius: 999px;
+  height: 0.6rem;
+  background: var(--paper-sunken);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
 }
 
 .bar-fill {
@@ -907,6 +1002,7 @@ td.num {
   inset: 0 auto 0 0;
   background: var(--ink);
   border-radius: inherit;
+  transition: width 400ms var(--ease-out);
 }
 
 .bar-fill.pending {
@@ -929,10 +1025,11 @@ td.num {
 
 .bar-gate {
   position: absolute;
-  top: -0.3rem;
-  bottom: -0.3rem;
+  top: -0.35rem;
+  bottom: -0.35rem;
   width: 2px;
   background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .bar-value {
@@ -941,6 +1038,7 @@ td.num {
   color: var(--ink-soft);
   min-width: 4.5rem;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 560px) {
@@ -966,20 +1064,29 @@ td.num {
 
 .example-card {
   border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent-line);
   border-radius: var(--radius);
   background: var(--paper-raised);
   color: var(--ink);
-  padding: 0.9rem 1rem;
+  padding: 1rem 1.1rem;
+  box-shadow: var(--shadow-sm);
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out), border-color 160ms ease;
+}
+
+.example-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-left-color: var(--accent);
 }
 
 .example-prompt {
   margin: 0 0 0.6rem;
-  font-size: 0.92rem;
+  font-size: 0.94rem;
 }
 
 .example-label {
   margin-right: 0.45rem;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ink-faint);
 }
 
@@ -997,7 +1104,7 @@ td.num {
 }
 
 .example-row dt {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ink-faint);
 }
 
@@ -1027,7 +1134,7 @@ td.num {
 .example-verdict {
   display: inline-block;
   margin-top: 0.15rem;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
 }
 
 .example-verdict.match {
@@ -1058,7 +1165,7 @@ td.num {
 }
 
 .quickstart-grid h3 {
-  font-size: 1.15rem;
+  font-size: 1.16rem;
   margin-bottom: 0.7rem;
 }
 
@@ -1072,8 +1179,9 @@ td.num {
   color: var(--code-ink);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  padding: 0.95rem 1.05rem;
+  padding: 1rem 1.1rem;
   overflow-x: auto;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), var(--shadow-sm);
 }
 
 .code-block pre {
@@ -1083,7 +1191,7 @@ td.num {
 .code-block code {
   font-family: var(--font-mono);
   font-size: 0.84rem;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--code-ink);
   white-space: pre;
 }
@@ -1108,25 +1216,29 @@ td.num {
   border: 1px solid var(--rule-strong);
   background: var(--paper-raised);
   color: var(--ink-soft);
-  border-radius: 5px;
-  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  padding: 0.22rem 0.6rem;
   font-family: var(--font-body);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease;
+  box-shadow: var(--shadow-sm);
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
 .copy-button:hover {
   color: var(--ink);
   border-color: var(--ink);
+  background: var(--paper);
 }
 
 /* ---- comparison explorers -------------------------------------------- */
 .explorer {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  padding: 1rem 1.1rem;
+  padding: 1.1rem 1.2rem;
   margin-bottom: 1.6rem;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-sm);
 }
 
 .control-row {
@@ -1144,7 +1256,7 @@ td.num {
 }
 
 .control-label {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ink-faint);
   margin-right: 0.25rem;
 }
@@ -1152,14 +1264,14 @@ td.num {
 .chip {
   appearance: none;
   border: 1px solid var(--rule-strong);
-  background: none;
+  background: var(--paper);
   color: var(--ink-soft);
-  border-radius: 999px;
-  padding: 0.25rem 0.7rem;
+  border-radius: var(--radius-pill);
+  padding: 0.26rem 0.72rem;
   font-family: var(--font-body);
   font-size: 0.8rem;
   cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
 }
 
 .chip:hover {
@@ -1189,7 +1301,7 @@ html:not(.js) .explorer .control-row {
 
 .explorer-title {
   font-family: var(--font-display);
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   margin-bottom: 0.6rem;
 }
 
@@ -1201,7 +1313,7 @@ html:not(.js) .explorer .control-row {
 }
 
 .explorer-facts dt {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ink-faint);
 }
 
@@ -1210,6 +1322,7 @@ html:not(.js) .explorer .control-row {
   font-family: var(--font-mono);
   font-size: 0.85rem;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- motion ---------------------------------------------------------- */
@@ -1291,12 +1404,12 @@ html:not(.js) .explorer .control-row {
 
 /* Tab switches are occasional, so a short bridge beats a jarring swap. */
 html.js .tabpanel:not([hidden]) {
-  animation: rise-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  animation: rise-in 180ms var(--ease-out);
 }
 
 /* Explanatory visuals reveal once, when they first appear. */
 .aside-visual svg {
-  animation: rise-in 450ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: rise-in 450ms var(--ease-out) both;
 }
 
 /* Data bars grow from their baseline; scaleX keeps it off the layout path. */
@@ -1309,7 +1422,7 @@ html.js .tabpanel:not([hidden]) {
 .chart .bar-placeholder-b {
   transform-box: fill-box;
   transform-origin: left center;
-  animation: grow-x 600ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: grow-x 600ms var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1332,6 +1445,7 @@ html.js .tabpanel:not([hidden]) {
 .site-footer {
   border-top: 1px solid var(--rule);
   padding-block: 2rem 2.5rem;
+  background: var(--paper-sunken);
 }
 
 .footer-inner {
