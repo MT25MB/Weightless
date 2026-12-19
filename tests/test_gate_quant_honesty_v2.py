@@ -102,6 +102,8 @@ def test_linkage_is_not_checked_in_mock_mode():
 
 
 def test_real_records_are_clean(local_reports):
+    if not (gq2.DEFAULT_MODEL_DIR.is_absolute() and gq2.DEFAULT_MODEL_DIR.is_dir()):
+        pytest.skip("the D: model store is not available here")
     gate = gq2.build_gate(
         gq2.DEFAULT_MODEL_DIR, gq2.DEFAULT_BENCHMARKS_DIR,
         ["Q8_0", "Q4_K_M"], list(gq2.TASKS), mock=False,

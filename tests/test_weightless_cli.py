@@ -91,7 +91,7 @@ def test_mock_mode_is_offline_and_labelled(capsys):
 
 
 def test_the_default_model_lives_on_d():
-    assert wc.DEFAULT_MODEL_PATH.drive == "D:"
+    assert str(wc.DEFAULT_MODEL_PATH).upper().startswith("D:")
     assert "q4_k_m" in wc.DEFAULT_MODEL_PATH.name
 
 
