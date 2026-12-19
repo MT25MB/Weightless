@@ -1,0 +1,58 @@
+task_id: sql_query_v1
+name: Natural Language to Read-Only SQL
+description: Translate a plain-English question into one read-only SQL statement with no prose or markdown fences.
+task_type: sql
+
+teacher_prompt_template: |
+  Output ONLY a single read-only SQL query that answers the request below.
+  Rules:
+  - Use one SELECT (optionally with a WITH clause). Never modify data.
+  - Do not include markdown code blocks, backticks, comments or explanations.
+  - Quote string literals with single quotes.
+
+  Request: {prompt}
+
+prompt_variation_templates:
+  - "{prompt}"
+  - "Write one SQL query that will {prompt}"
+  - "Give me a read-only SQL statement for: {prompt}"
+  - "Using standard SQL, {prompt}"
+  - "Show me a single SELECT query to {prompt}"
+
+seed_prompts:
+  - "List the 10 most recent orders from orders with their customer email"
+  - "Count active users per country in users"
+  - "Find products whose price is above the average price in products"
+  - "Show each department with its headcount from employees"
+  - "List invoices over 1000 with the customer name in invoices and customers"
+  - "Top 5 customers by total order value in orders"
+  - "Find duplicate emails in the customers table"
+  - "Show monthly revenue totals for 2026 from payments"
+  - "List events in login_events that happened in the last 7 days"
+  - "Join tickets and agents to show open tickets with agent names"
+  - "Which warehouses hold more than 100 units in inventory"
+  - "Average session duration per device type in sessions"
+
+validation:
+  single_line: true
+  max_chars: 400
+  forbid_backticks: true
+  blocked_substrings:
+    - "drop table"
+    - "drop database"
+    - "delete from"
+    - "truncate"
+    - "update "
+    - "insert into"
+    - "alter table"
+    - "grant "
+    - "revoke "
+    - "attach "
+    - "pragma"
+    - "--"
+    - "/*"
+    - "xp_"
+    - "into outfile"
+  allowed_first_tokens:
+    - select
+    - with

@@ -91,7 +91,7 @@ def test_load_task_examples_parses_the_real_file():
     payload = vrp.load_task_examples(REAL_EXAMPLES)
 
     assert payload["status"] == "sample"
-    assert set(payload["tasks"]) == {"cli_helper", "json_formatter", "regex_builder"}
+    assert set(payload["tasks"]) == {"cli_helper", "json_formatter", "regex_builder", "sql_query"}
 
 
 def test_real_task_examples_pass_the_gates():

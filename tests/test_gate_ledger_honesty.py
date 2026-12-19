@@ -76,8 +76,8 @@ def test_inventory_collects_all_sources():
 
     sources = {item["source"] for item in inventory}
     assert sources == {"artifact", "benchmark", "coverage"}
-    # json_formatter and regex_builder are configured but not audited.
-    assert sum(1 for item in inventory if item["source"] == "coverage") == 2
+    # json_formatter, regex_builder and sql_query are configured but not audited.
+    assert sum(1 for item in inventory if item["source"] == "coverage") == 3
 
 
 def test_labels_must_use_the_prefix():

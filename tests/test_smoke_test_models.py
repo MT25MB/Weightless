@@ -14,7 +14,7 @@ def test_mock_matrix_passes_every_task_and_quant(capsys):
     assert stm.main(["--mock"]) == 0
 
     out = capsys.readouterr().out
-    assert "smoke: 6/6 passed" in out
+    assert "smoke: 8/8 passed" in out
     assert "PASS  Q8_0    regex_builder" in out
 
 

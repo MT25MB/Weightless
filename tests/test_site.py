@@ -373,7 +373,7 @@ def test_task_explorer_is_wired_and_complete(parser):
     text = (SITE_DIR / "data" / "task_examples.js").read_text(encoding="utf-8")
     payload = json.loads(text[text.index("{") : text.rindex("}") + 1])
     assert payload["status"] == "sample"
-    assert set(payload["tasks"]) == {"cli_helper", "json_formatter", "regex_builder"}
+    assert set(payload["tasks"]) == {"cli_helper", "json_formatter", "regex_builder", "sql_query"}
     for task in payload["tasks"].values():
         assert task["cases"]
         for case in task["cases"]:

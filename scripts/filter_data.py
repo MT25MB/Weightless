@@ -62,6 +62,8 @@ def classify_reason(reason: str) -> str:
         return "empty"
     if base in {"multi_line", "markdown_fence", "backtick", "too_long", "control_character"}:
         return "format"
+    if base in {"multiple_statements", "unbalanced_parens", "unbalanced_quotes", "missing_select", "missing_from"}:
+        return "format"
     if base == "thinking_leak":
         return "thinking_leak"
     if base in {
@@ -271,11 +273,45 @@ class RegexPatternChecker:
         )
 
 
-ResponseChecker = ShellCommandChecker | JsonOutputChecker | RegexPatternChecker
-CHECKERS: dict[str, type[ShellCommandChecker | JsonOutputChecker | RegexPatternChecker]] = {
+class SqlQueryChecker:
+    """One read-only SQL statement: format, blocked keywords and structure."""
+
+    def __init__(self, rules: ValidationRules) -> None:
+        self.rules = rules
+        self.allowed_first_tokens = {token.casefold() for token in rules.allowed_first_tokens}
+
+    def check(self, response: str) -> str | None:
+        reason = _format_reason(response, self.rules) or _blocked_reason(
+            response, self.rules
+        )
+        if reason is not None:
+            return reason
+        lowered = response.casefold()
+        if ";" in response.rstrip(";"):
+            return "multiple_statements"
+        if response.count("(") != response.count(")"):
+            return "unbalanced_parens"
+        if response.count("'") % 2 or response.count('"') % 2:
+            return "unbalanced_quotes"
+        if first_token(response) not in self.allowed_first_tokens:
+            return "disallowed_first_token"
+        if "select" not in lowered:
+            return "missing_select"
+        if "from" not in lowered:
+            return "missing_from"
+        return None
+
+
+ResponseChecker = (
+    ShellCommandChecker | JsonOutputChecker | RegexPatternChecker | SqlQueryChecker
+)
+CHECKERS: dict[
+    str, type[ShellCommandChecker | JsonOutputChecker | RegexPatternChecker | SqlQueryChecker]
+] = {
     "shell": ShellCommandChecker,
     "json": JsonOutputChecker,
     "regex": RegexPatternChecker,
+    "sql": SqlQueryChecker,
 }
 
 

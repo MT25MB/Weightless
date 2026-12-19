@@ -48,11 +48,13 @@ VALID_ANSWERS = {
     "cli_helper": "mkdir -p build",
     "json_formatter": '{"event": "login", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}',
     "regex_builder": r"^\d{4}$",
+    "sql_query": "select id, email from users where active = true",
 }
 INVALID_ANSWERS = {
     "cli_helper": "sudo find .",
     "json_formatter": "{bad",
     "regex_builder": "(a+)+",
+    "sql_query": "delete from users",
 }
 
 
@@ -65,6 +67,10 @@ def boundary_answer(task: str) -> str:
         prefix = '{"event": "x", "user": "a", "ip": "1.2.3.4", "timestamp": "'
         suffix = '"}'
         return prefix + "t" * (budget - len(prefix) - len(suffix)) + suffix
+    if task == "sql_query":
+        prefix = "select id from users where name = '"
+        suffix = "'"
+        return prefix + "a" * (budget - len(prefix) - len(suffix)) + suffix
     return "a" * budget
 
 

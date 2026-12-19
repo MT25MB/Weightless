@@ -63,6 +63,10 @@ BASES: dict[str, list[dict]] = {
         {"name": "valid", "answer": r"^\d{4}$"},
         {"name": "invalid", "answer": "(a+)+"},
     ],
+    "sql_query": [
+        {"name": "valid", "answer": stm.MOCK_ANSWERS["sql_query"]},
+        {"name": "invalid", "answer": "delete from users"},
+    ],
 }
 
 

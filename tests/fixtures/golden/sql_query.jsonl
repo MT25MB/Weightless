@@ -1,0 +1,6 @@
+{"prompt": "List the 10 most recent orders from orders with their customer email", "response": "select o.id, c.email from orders o join customers c on c.id = o.customer_id order by o.created_at desc limit 10", "task_id": "sql_query_v1", "teacher_model": "local-teacher"}
+{"prompt": "Count active users per country in users", "response": "select country, count(*) from users where active = true group by country", "task_id": "sql_query_v1", "teacher_model": "local-teacher"}
+{"prompt": "Top 5 customers by total order value in orders", "response": "select customer_id, sum(total) as value from orders group by customer_id order by value desc limit 5", "task_id": "sql_query_v1", "teacher_model": "local-teacher"}
+{"prompt": "Find duplicate emails in customers", "response": "select email, count(*) from customers group by email having count(*) > 1", "task_id": "sql_query_v1", "teacher_model": "local-teacher"}
+{"prompt": "Average session duration per device type in sessions", "response": "select device_type, avg(duration_sec) from sessions group by device_type", "task_id": "sql_query_v1", "teacher_model": "local-teacher"}
+{"prompt": "Which warehouses hold more than 100 units in inventory", "response": "select warehouse_id, sum(units) from inventory group by warehouse_id having sum(units) > 100", "task_id": "sql_query_v1", "teacher_model": "local-teacher"}

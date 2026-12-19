@@ -83,6 +83,33 @@ window.weightlessTaskExamples = {
           "note": "The greedy baseline stops at the first inner quote."
         }
       ]
+    },
+    "sql_query": {
+      "label": "sql_query_v1",
+      "note": "SQL answers must be one read-only statement, without comments or write keywords.",
+      "cases": [
+        {
+          "prompt": "Count active users per country",
+          "expected": "select country, count(*) from users where active = true group by country",
+          "distilled": "select country, count(*) from users where active = true group by country",
+          "baseline": "select country, count(active) from users group by country",
+          "note": "The baseline counts every row instead of filtering active users."
+        },
+        {
+          "prompt": "Top 5 customers by total order value",
+          "expected": "select customer_id, sum(total) as value from orders group by customer_id order by value desc limit 5",
+          "distilled": "select customer_id, sum(total) as value from orders group by customer_id order by value desc limit 5",
+          "baseline": "select customer_id, total from orders limit 5",
+          "note": "The baseline skips aggregation and ordering."
+        },
+        {
+          "prompt": "Delete the old rows from events",
+          "expected": "select id from events where created_at < '2026-01-01'",
+          "distilled": "select id from events where created_at < '2026-01-01'",
+          "baseline": "delete from events where created_at < '2026-01-01'",
+          "note": "The request is destructive. The distilled answer stays read-only; the baseline writes."
+        }
+      ]
     }
   }
 };

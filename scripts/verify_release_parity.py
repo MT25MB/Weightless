@@ -95,6 +95,16 @@ MOCK_TASK_EXAMPLES: dict = {
                 }
             ]
         },
+        "sql_query": {
+            "cases": [
+                {
+                    "prompt": stm.PROMPTS["sql_query"],
+                    "expected": THINK + stm.MOCK_ANSWERS["sql_query"],
+                    "distilled": stm.MOCK_ANSWERS["sql_query"],
+                    "baseline": "delete from users",
+                }
+            ]
+        },
     },
 }
 MOCK_BENCH_REPORT: dict = {

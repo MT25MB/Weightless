@@ -156,7 +156,7 @@ def test_real_artifacts_pass_with_fake_ggufs(tmp_path):
         for item in payload["checks"]["artifacts"]["artifacts"].values()
         if item["status"] == "verified"
     ]
-    assert len(verified) == 6
+    assert len(verified) == 8
 
 
 def test_unknown_quant_or_task_is_rejected():

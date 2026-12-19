@@ -93,6 +93,11 @@ GATE_CASES: dict[str, list[tuple[str, str | None]]] = {
         ("[unclosed", "invalid_regex"),
         ("(a+)+", "catastrophic_backtracking"),
     ],
+    "sql_query": [
+        (THINK + "select id from users", None),
+        ("delete from users", "blocked_substring"),
+        ("select 1" + chr(10) + "from t", "multi_line"),
+    ],
 }
 
 

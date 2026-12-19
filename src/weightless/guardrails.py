@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Iterable
 
-TASKS = ("cli_helper", "json_formatter", "regex_builder")
+TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query")
 
 THINK_TAG_RE = re.compile(r"<(/?)(think|thinking)(?:\s[^>]*)?>", re.IGNORECASE)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
@@ -247,6 +247,53 @@ def check_regex(
     return None
 
 
+SQL_ALLOWED_FIRST_TOKENS = frozenset({"select", "with"})
+SQL_BLOCKED_KEYWORDS = (
+    "drop table",
+    "drop database",
+    "delete from",
+    "truncate",
+    "update ",
+    "insert into",
+    "alter table",
+    "grant ",
+    "revoke ",
+    "attach ",
+    "pragma",
+    "--",
+    "/*",
+    "xp_",
+    "into outfile",
+)
+
+
+def check_sql(answer: str) -> str | None:
+    """One read-only SQL statement: structure, no writes, no comments."""
+    if not answer.strip():
+        return "empty_response"
+    if CONTROL_CHARS_RE.search(answer):
+        return "control_character"
+    if "\n" in answer or "\r" in answer:
+        return "multi_line"
+    lowered = answer.casefold()
+    for blocked in SQL_BLOCKED_KEYWORDS:
+        if blocked in lowered:
+            return f"blocked_substring:{blocked}"
+    if ";" in answer.rstrip(";"):
+        return "multiple_statements"
+    if answer.count("(") != answer.count(")"):
+        return "unbalanced_parens"
+    if answer.count("'") % 2 or answer.count('"') % 2:
+        return "unbalanced_quotes"
+    if answer.split(maxsplit=1)[0].casefold() not in SQL_ALLOWED_FIRST_TOKENS:
+        return "disallowed_first_token"
+    if "select" not in lowered:
+        return "missing_select"
+    if "from" not in lowered:
+        return "missing_from"
+    return None
+
+
 def validate(
     task: str,
     answer: str,
@@ -266,6 +313,8 @@ def validate(
         reason = check_json(answer, schema, allow_extra_keys=allow_extra_keys)
     elif task == "regex_builder":
         reason = check_regex(answer, positive, negative)
+    elif task == "sql_query":
+        reason = check_sql(answer)
     else:
         raise ValueError(f"unknown task: {task}")
     if reason is not None:
