@@ -64,7 +64,7 @@
       </div>
       <dl class="hero-facts">
         <div><dt>Model</dt><dd>Sub-1B, distilled</dd></div>
-        <div><dt>Tasks</dt><dd>Shell, JSON and regex</dd></div>
+        <div><dt>Tasks</dt><dd>Shell, JSON, regex, SQL and pipelines</dd></div>
         <div><dt>Endpoints</dt><dd>Ollama or OpenAI-compatible</dd></div>
         <div><dt>Tests</dt><dd>Offline pytest suite</dd></div>
       </dl>
@@ -77,8 +77,8 @@
       </div>
       <div class="section-grid">
         <div class="prose">
-        <p>Weightless is a compact language model distilled from a larger local teacher on a single workstation. The teacher turns plain-English requests into shell commands, JSON objects or regex patterns. A strict verifier checks those answers, and the rows that survive are split into train, validation and test sets and used to fine-tune Weightless with LoRA. Weightless is then scored against a baseline on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
-        <p>Three tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands, <code>json_formatter_v1</code> for strict JSON and <code>regex_builder_v1</code> for regular expressions. Each config declares its task type, so shell rows are judged on command shape, JSON rows on parsing, required keys and value types, and regex rows on compilation and example cases.</p>
+        <p>Weightless is a small language model distilled from a much larger local teacher, all on one workstation. The teacher turns plain-English requests into shell commands, JSON objects or regex patterns, a strict verifier checks every answer, and only the rows that survive get split into train, validation and test sets and used to fine-tune Weightless with LoRA. From there Weightless is scored against a baseline on held-out prompts and measured against the memory and latency envelopes of several hardware tiers.</p>
+        <p>Five tasks ship today: <code>cli_helper_v1</code> for POSIX/Linux commands, <code>json_formatter_v1</code> for strict JSON, <code>regex_builder_v1</code> for regular expressions, <code>sql_query_v1</code> for read-only SQL and <code>shell_pipeline_v1</code> for staged shell pipelines. Each config declares its task type, so shell rows are judged on command shape, JSON rows on parsing, required keys and value types, and regex rows on compilation and example cases.</p>
         <p>Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost. Everything else runs offline, including the pytest suite, and mock mode is how most of the suite runs.</p>
         </div>
         <aside class="aside-visual" aria-label="Task summaries">
@@ -108,8 +108,8 @@
       </div>
       <div class="section-grid">
         <div class="prose">
-        <p>Weightless is a sub-1B causal language model distilled from a stronger local teacher by training on its outputs. It is built for tasks that can be checked, such as turning a request into one shell command, one strict JSON object or one regex pattern, rather than open-ended conversation. It has little general knowledge, and it will not ask you clarifying questions.</p>
-        <p>The teacher produces candidate outputs, the verifier decides which ones survive, and Weightless learns from what is left. That split matters: a 27B teacher can be wrong in ways a 0.5B model cannot afford, so its output is checked before it becomes a training label.</p>
+        <p>Weightless is a sub-1B causal language model distilled from a stronger local teacher by training on its outputs. It sticks to tasks that can be checked - turning a request into one shell command, one strict JSON object or one regex pattern - rather than open-ended conversation. It carries little general knowledge, and it will not stop to ask you clarifying questions.</p>
+        <p>The teacher produces candidate outputs, the verifier decides which ones survive, and Weightless learns from what is left. That split matters: a 27B teacher can still be wrong in ways a 0.5B model cannot afford, so nothing becomes a training label until it has been checked.</p>
         </div>
         <aside class="aside-visual">
           <svg viewBox="0 0 360 260" role="img" aria-labelledby="glyph-verifier-title" xmlns="http://www.w3.org/2000/svg">
@@ -257,7 +257,7 @@
             <div>
             <h3>generate</h3>
             <p class="script">scripts/generate_data.py</p>
-            <p>Expands the task’s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped. <code>--all-tasks</code> runs all three task configs in one seeded batch, each with its own checkpoint.</p>
+            <p>Expands the task’s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped. <code>--all-tasks</code> runs every task config in one seeded batch, each with its own checkpoint.</p>
             <p class="output">Output: <code>raw.jsonl</code> and a checkpoint sidecar</p>
             </div>
             <aside class="io-card">
