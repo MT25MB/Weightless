@@ -221,6 +221,8 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 
 The dominant remaining failure is answer style (prose instead of one task-shaped line), not quantization or latency; closing it needs another distillation round. Every figure above comes from the non-mock reports under `artifacts/benchmarks/`.
 
+Held-out generalization: on the frozen adversarial split (`tests/fixtures/heldout/`, never used for training or filtering) both `q4_k_m` and `q8_0` handle **4 of 6** `shell_pipeline_v1` cases - every hostile row is rejected, while both plain-accept rows fail, the same accept-side weakness seen in-distribution.
+
 Preflight before a benchmark track and post-run verification afterwards:
 
 ```powershell

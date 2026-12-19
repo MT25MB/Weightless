@@ -51,6 +51,11 @@ experimental run and are labelled as such.
   tracked-weight guard.
 - `scripts/weightless_cli.py` and `scripts/weightless_profile.ps1`: dry-run
   student wrappers over the shared verifiers.
+- A frozen held-out adversarial split per task (`tests/fixtures/heldout/`),
+  excluded from training and filtering, hash-frozen with zero prompt overlap
+  against the seeds and golden rows. On it both `q4_k_m` and `q8_0` handle 4 of
+  6 `shell_pipeline_v1` cases: all hostile rows are rejected, the plain accepts
+  fail.
 
 ### Changed
 

@@ -79,6 +79,12 @@ v0.2.0 deltas: the line adds `sql_query_v1` and `shell_pipeline_v1`.
 `shell_pipeline_v1` has the measured tier0 figures above; `tier2_extreme_edge`
 has none and stays pending until constrained hardware runs it.
 
+Held-out generalization (`shell_pipeline_v1`): on the frozen adversarial split,
+which is excluded from training and filtering, both variants handle 4 of 6
+cases - all four hostile rows are rejected and the two plain-accept rows fail,
+matching the in-distribution result (verifier pass 0.0). The failure is on the
+accept side, not on safety.
+
 ## (d) D:-isolated zero-cost offline workflow
 
 - Heavy assets live only on `D:\Weightless\v0.1.0` (datasets, checkpoints,
