@@ -181,3 +181,51 @@ def test_postrun_passes_offline_without_commands():
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "post-run passed" in completed.stdout
+
+
+PROFILE_SCRIPT = REPO_ROOT / "scripts" / "weightless_profile.ps1"
+
+
+def test_profile_helper_parses():
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    env = {**os.environ, "WEIGHTLESS_PS_SCRIPT": str(PROFILE_SCRIPT)}
+    command = (
+        "$tokens = $null; $errors = $null; "
+        "[System.Management.Automation.Language.Parser]::ParseFile("
+        "$env:WEIGHTLESS_PS_SCRIPT, [ref]$tokens, [ref]$errors) | Out-Null; "
+        "if ($errors.Count -gt 0) { "
+        "$errors | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }"
+    )
+
+    completed = run_powershell(shell, ["-Command", command], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_profile_helper_defines_the_dry_run_function_and_alias():
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    env = {k: v for k, v in os.environ.items() if k != "OLLAMA_MODELS"}
+    env["WEIGHTLESS_PS_SCRIPT"] = str(PROFILE_SCRIPT)
+    command = (
+        "$env:OLLAMA_MODELS = $null; "
+        ". $env:WEIGHTLESS_PS_SCRIPT; "
+        "if (-not (Get-Command Invoke-WeightlessDryRun)) { exit 1 }; "
+        "if (-not (Get-Command wl-dry)) { exit 1 }; "
+        "if ($env:OLLAMA_MODELS -ne 'D:\\OllamaModels') { exit 1 }; "
+        "$definition = (Get-Command Invoke-WeightlessDryRun).Definition; "
+        "if ($definition -notmatch 'weightless_cli\\.py') { exit 1 }; "
+        "'ok'"
+    )
+
+    if os.name == "nt":
+        arguments = ["-ExecutionPolicy", "Bypass", "-Command", command]
+    else:
+        arguments = ["-Command", command]
+    completed = run_powershell(shell, arguments, env=env)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "ok" in completed.stdout

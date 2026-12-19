@@ -159,6 +159,14 @@ python scripts\weightless_cli.py --prompt "list log files" --mock
 python scripts\weightless_cli.py --task shell_pipeline_v1 --prompt "count .log files" --json
 ```
 
+For daily terminal use there is an opt-in profile snippet, `scripts/weightless_profile.ps1` - it never edits your `$PROFILE`; dot-source it yourself:
+
+```powershell
+. .\scripts\weightless_profile.ps1
+wl-dry -Prompt "list log files"
+Invoke-WeightlessDryRun -Task shell_pipeline_v1 -Prompt "count .log files" -AsJson
+```
+
 ## Environment variables
 
 Weightless reads these from the process environment (see `.env.example`; it does not load `.env` files itself):
