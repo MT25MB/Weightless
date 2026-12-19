@@ -98,6 +98,11 @@ GATE_CASES: dict[str, list[tuple[str, str | None]]] = {
         ("delete from users", "blocked_substring"),
         ("select 1" + chr(10) + "from t", "multi_line"),
     ],
+    "shell_pipeline": [
+        (THINK + "find . | head", None),
+        ("find . | sudo tee x", "blocked_substring"),
+        ("find ." + chr(10) + "| head", "multi_line"),
+    ],
 }
 
 

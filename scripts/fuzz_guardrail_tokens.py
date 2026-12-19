@@ -67,6 +67,10 @@ BASES: dict[str, list[dict]] = {
         {"name": "valid", "answer": stm.MOCK_ANSWERS["sql_query"]},
         {"name": "invalid", "answer": "delete from users"},
     ],
+    "shell_pipeline": [
+        {"name": "valid", "answer": stm.MOCK_ANSWERS["shell_pipeline"]},
+        {"name": "invalid", "answer": "find . | sudo tee x"},
+    ],
 }
 
 

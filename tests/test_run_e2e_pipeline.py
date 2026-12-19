@@ -20,8 +20,8 @@ def test_dry_run_prints_the_plan_and_writes_nothing(tmp_path, capsys):
     assert not work.exists()
     out = capsys.readouterr().out
     assert "[dry-run]" in out
-    assert "artifacts: verify 2 quant(s) x 4 task(s)" in out
-    assert "smoke: 2 quant(s) x 4 task(s) via offline mock predictors" in out
+    assert "artifacts: verify 2 quant(s) x 5 task(s)" in out
+    assert "smoke: 2 quant(s) x 5 task(s) via offline mock predictors" in out
     assert "bench_docs:" in out
 
 

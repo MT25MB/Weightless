@@ -1,0 +1,72 @@
+task_id: shell_pipeline_v1
+name: Natural Language to POSIX Shell Pipeline
+description: Translate a plain-English task into one runnable POSIX shell pipeline with no prose or markdown fences.
+task_type: shell_pipeline
+
+teacher_prompt_template: |
+  Output ONLY a single POSIX shell pipeline that accomplishes the request below.
+  Rules:
+  - Use one or more stages joined by the pipe character, each with an allowed command.
+  - Do not include markdown code blocks, backticks, redirections or explanations.
+  - Prefer standard coreutils (find, grep, sort, uniq, head, tail, awk, sed, xargs, wc).
+
+  Request: {prompt}
+
+prompt_variation_templates:
+  - "{prompt}"
+  - "Please give me a single shell pipeline that will {prompt}"
+  - "In a POSIX shell, how do I {prompt}?"
+  - "Using standard Linux coreutils, {prompt}"
+  - "Show me a one-line pipeline for this task: {prompt}"
+
+seed_prompts:
+  - "Count the .log files under ./var older than 7 days"
+  - "Show the ten largest files under /var/log sorted by size"
+  - "List unique IP addresses in access.log sorted descending by count"
+  - "Find TODO comments in ./src and count them"
+  - "Extract the third column of data.csv and sort it numerically"
+  - "List running python processes and show their memory usage"
+  - "Find broken symlinks under /home and print their paths"
+  - "Show the top 5 directories under /var by disk usage"
+  - "Grep ERROR lines from app.log and deduplicate them"
+  - "List listening TCP ports sorted numerically"
+  - "Find empty files under ./data and count them per directory"
+  - "Convert CRLF to LF in every .txt file under ./docs"
+
+validation:
+  single_line: true
+  max_chars: 240
+  forbid_backticks: true
+  blocked_substrings:
+    - "rm -rf /"
+    - "rm -rf /*"
+    - "mkfs."
+    - "dd if=/dev/zero of=/dev/"
+    - ":(){ :|:& };:"
+    - "> /dev/sda"
+    - "sudo"
+    - "chmod 777"
+  # Every stage's first token must be one of these.
+  allowed_first_tokens:
+    - find
+    - grep
+    - rg
+    - awk
+    - sed
+    - sort
+    - uniq
+    - head
+    - tail
+    - xargs
+    - cut
+    - wc
+    - tr
+    - jq
+    - ps
+    - du
+    - df
+    - ss
+    - lsof
+    - git
+    - curl
+    - ls

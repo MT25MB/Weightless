@@ -38,7 +38,7 @@ from weightless.router import QUANTS, WeightlessRouter
 from weightless.storage import drive_problems
 from weightless.task_schema import load_task_config
 
-TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query")
+TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query", "shell_pipeline")
 TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 GOLDEN_DIR = REPO_ROOT / "tests" / "fixtures" / "golden"
 DEFAULT_MODEL_DIR = Path(r"D:\Weightless\v0.1.0")

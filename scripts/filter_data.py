@@ -27,6 +27,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from weightless.guardrails import split_pipeline
 from weightless.storage import drive_problems
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
@@ -63,6 +64,8 @@ def classify_reason(reason: str) -> str:
     if base in {"multi_line", "markdown_fence", "backtick", "too_long", "control_character"}:
         return "format"
     if base in {"multiple_statements", "unbalanced_parens", "unbalanced_quotes", "missing_select", "missing_from"}:
+        return "format"
+    if base in {"not_a_pipeline", "empty_stage", "redirection", "shell_chaining", "unbalanced_quotes"}:
         return "format"
     if base == "thinking_leak":
         return "thinking_leak"
@@ -302,16 +305,61 @@ class SqlQueryChecker:
         return None
 
 
+class ShellPipelineChecker:
+    """One-line POSIX pipeline: format, blocked tokens, per-stage allow-list."""
+
+    def __init__(self, rules: ValidationRules) -> None:
+        self.rules = rules
+        self.allowed_first_tokens = {token.casefold() for token in rules.allowed_first_tokens}
+
+    def check(self, response: str) -> str | None:
+        reason = _format_reason(response, self.rules) or _blocked_reason(
+            response, self.rules
+        )
+        if reason is not None:
+            return reason
+        if CHAIN_RE.search(response):
+            for marker in (";", "&&", "||", "`", "$("):
+                if marker in response:
+                    return f"shell_chaining:{marker}"
+            return "shell_chaining"
+        if ">" in response:
+            return "redirection"
+        stages = split_pipeline(response)
+        if stages is None:
+            return "unbalanced_quotes"
+        if len(stages) < 2:
+            return "not_a_pipeline"
+        for stage in stages:
+            if not stage:
+                return "empty_stage"
+            if first_token(stage) not in self.allowed_first_tokens:
+                return "disallowed_first_token"
+        return None
+
+
 ResponseChecker = (
-    ShellCommandChecker | JsonOutputChecker | RegexPatternChecker | SqlQueryChecker
+    ShellCommandChecker
+    | JsonOutputChecker
+    | RegexPatternChecker
+    | SqlQueryChecker
+    | ShellPipelineChecker
 )
 CHECKERS: dict[
-    str, type[ShellCommandChecker | JsonOutputChecker | RegexPatternChecker | SqlQueryChecker]
+    str,
+    type[
+        ShellCommandChecker
+        | JsonOutputChecker
+        | RegexPatternChecker
+        | SqlQueryChecker
+        | ShellPipelineChecker
+    ],
 ] = {
     "shell": ShellCommandChecker,
     "json": JsonOutputChecker,
     "regex": RegexPatternChecker,
     "sql": SqlQueryChecker,
+    "shell_pipeline": ShellPipelineChecker,
 }
 
 

@@ -49,12 +49,14 @@ VALID_ANSWERS = {
     "json_formatter": '{"event": "login", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}',
     "regex_builder": r"^\d{4}$",
     "sql_query": "select id, email from users where active = true",
+    "shell_pipeline": "find . -name '*.log' | head",
 }
 INVALID_ANSWERS = {
     "cli_helper": "sudo find .",
     "json_formatter": "{bad",
     "regex_builder": "(a+)+",
     "sql_query": "delete from users",
+    "shell_pipeline": "find . | sudo tee x",
 }
 
 
@@ -70,6 +72,10 @@ def boundary_answer(task: str) -> str:
     if task == "sql_query":
         prefix = "select id from users where name = '"
         suffix = "'"
+        return prefix + "a" * (budget - len(prefix) - len(suffix)) + suffix
+    if task == "shell_pipeline":
+        prefix = "find . -name '"
+        suffix = "' | head"
         return prefix + "a" * (budget - len(prefix) - len(suffix)) + suffix
     return "a" * budget
 

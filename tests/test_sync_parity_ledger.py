@@ -63,7 +63,7 @@ def test_full_parity_when_artifacts_and_benchmarks_exist(tmp_path):
 def test_gates_are_embedded_in_the_ledger(tmp_path):
     ledger = spl.build_ledger(tmp_path / "missing", tmp_path / "benchmarks")
 
-    assert ledger["gates"] == {"ok": True, "cases": 12}
+    assert ledger["gates"] == {"ok": True, "cases": 15}
 
 
 def test_missing_benchmark_is_labelled_unmeasured(tmp_path):

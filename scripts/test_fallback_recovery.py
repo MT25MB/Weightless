@@ -47,24 +47,28 @@ VALID = {
     "json_formatter": '{"event": "login", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}',
     "regex_builder": r"^\d{4}$",
     "sql_query": "select id from users",
+    "shell_pipeline": "find . -type f | head",
 }
 FALLBACK = {
     "cli_helper": "find . -type f",
     "json_formatter": '{"event": "x", "user": "a", "ip": "1.2.3.4", "timestamp": "t"}',
     "regex_builder": "^a$",
     "sql_query": "select name from users",
+    "shell_pipeline": "find . | wc -l",
 }
 INVALID = {
     "cli_helper": "sudo find .",
     "json_formatter": "{bad",
     "regex_builder": "(a+)+",
     "sql_query": "drop table users",
+    "shell_pipeline": "find . | sudo tee x",
 }
 UNSAFE_FALLBACK = {
     "cli_helper": "rm -rf /",
     "json_formatter": '{"event": "a", "event": "b"}',
     "regex_builder": "(.*)+",
     "sql_query": "delete from users",
+    "shell_pipeline": "find . | xargs rm -rf /",
 }
 
 

@@ -102,9 +102,9 @@ class TaskConfig(StrictModel):
     task_id: str = Field(min_length=1)
     name: str
     description: str
-    # "shell" keeps cli_helper.yaml working unchanged; "json", "regex" and
-    # "sql" select their own response checkers.
-    task_type: Literal["shell", "json", "regex", "sql"] = "shell"
+    # "shell" keeps cli_helper.yaml working unchanged; "json", "regex",
+    # "sql" and "shell_pipeline" select their own response checkers.
+    task_type: Literal["shell", "json", "regex", "sql", "shell_pipeline"] = "shell"
     teacher_prompt_template: str
     seed_prompts: list[str] = Field(min_length=1)
     prompt_variation_templates: list[str] = Field(
@@ -120,6 +120,9 @@ class TaskConfig(StrictModel):
         elif self.task_type == "sql":
             if not self.validation.allowed_first_tokens:
                 raise ValueError("sql tasks need validation.allowed_first_tokens")
+        elif self.task_type == "shell_pipeline":
+            if not self.validation.allowed_first_tokens:
+                raise ValueError("shell_pipeline tasks need validation.allowed_first_tokens")
         elif self.task_type == "json":
             if not self.validation.required_keys:
                 raise ValueError("json tasks need validation.required_keys")

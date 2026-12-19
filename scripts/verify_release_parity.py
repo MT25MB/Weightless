@@ -105,6 +105,16 @@ MOCK_TASK_EXAMPLES: dict = {
                 }
             ]
         },
+        "shell_pipeline": {
+            "cases": [
+                {
+                    "prompt": stm.PROMPTS["shell_pipeline"],
+                    "expected": THINK + stm.MOCK_ANSWERS["shell_pipeline"],
+                    "distilled": stm.MOCK_ANSWERS["shell_pipeline"],
+                    "baseline": "find ./var | sudo tee x",
+                }
+            ]
+        },
     },
 }
 MOCK_BENCH_REPORT: dict = {

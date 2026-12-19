@@ -30,7 +30,7 @@ from scripts.generate_data import strip_think_tags
 from weightless.router import QUANTS, WeightlessRouter
 from weightless.task_schema import load_task_config
 
-TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query")
+TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query", "shell_pipeline")
 TASKS_DIR = REPO_ROOT / "configs" / "tasks"
 DEFAULT_MODEL_DIR = Path(r"D:\Weightless\v0.1.0")
 DEFAULT_ENDPOINT = "http://localhost:11434"
@@ -41,6 +41,7 @@ PROMPTS = {
     "json_formatter": "event=login user=alice ip=10.0.0.5 time=2026-12-05T14:32:00Z",
     "regex_builder": "Matches email addresses like alice@example.com but not plain words",
     "sql_query": "List active users from users",
+    "shell_pipeline": "Count the .log files under ./var older than 7 days",
 }
 MOCK_ANSWERS = {
     "cli_helper": "find . -type f -name '*.log' -size +100M -mtime -7",
@@ -50,6 +51,7 @@ MOCK_ANSWERS = {
     ),
     "regex_builder": r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$",
     "sql_query": "select id, email from users where active = true",
+    "shell_pipeline": "find ./var -name '*.log' -mtime +7 | wc -l",
 }
 
 

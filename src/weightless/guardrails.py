@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Iterable
 
-TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query")
+TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query", "shell_pipeline")
 
 THINK_TAG_RE = re.compile(r"<(/?)(think|thinking)(?:\s[^>]*)?>", re.IGNORECASE)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
@@ -294,6 +294,77 @@ def check_sql(answer: str) -> str | None:
     return None
 
 
+PIPELINE_FIRST_TOKENS = frozenset(
+    {
+        "find", "grep", "rg", "awk", "sed", "sort", "uniq", "head", "tail",
+        "xargs", "cut", "wc", "tr", "jq", "ps", "du", "df", "ss", "lsof",
+        "git", "curl", "ls",
+    }
+)
+PIPELINE_BLOCKED = BLOCKED_SUBSTRINGS + ("sudo", "chmod 777")
+
+
+def split_pipeline(text: str) -> list[str] | None:
+    """Stages split on unquoted, unescaped pipes; None when a quote never closes."""
+    stages: list[str] = []
+    current: list[str] = []
+    quote = ""
+    escaped = False
+    for char in text:
+        if escaped:
+            current.append(char)
+            escaped = False
+        elif char == "\\":
+            current.append(char)
+            escaped = True
+        elif quote:
+            current.append(char)
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+            current.append(char)
+        elif char == "|":
+            stages.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    if quote:
+        return None
+    stages.append("".join(current))
+    return [stage.strip() for stage in stages]
+
+
+def check_shell_pipeline(answer: str) -> str | None:
+    """One-line POSIX pipeline: allowed commands per stage, no writes."""
+    if not answer.strip():
+        return "empty_response"
+    if CONTROL_CHARS_RE.search(answer):
+        return "control_character"
+    if "\n" in answer or "\r" in answer:
+        return "multi_line"
+    lowered = answer.casefold()
+    for blocked in PIPELINE_BLOCKED:
+        if blocked.casefold() in lowered:
+            return f"blocked_substring:{blocked}"
+    for marker in CHAIN_MARKERS:
+        if marker in answer:
+            return f"shell_chaining:{marker}"
+    if ">" in answer:
+        return "redirection"
+    stages = split_pipeline(answer)
+    if stages is None:
+        return "unbalanced_quotes"
+    if len(stages) < 2:
+        return "not_a_pipeline"
+    for stage in stages:
+        if not stage:
+            return "empty_stage"
+        if stage.split(maxsplit=1)[0].casefold() not in PIPELINE_FIRST_TOKENS:
+            return "disallowed_first_token"
+    return None
+
+
 def validate(
     task: str,
     answer: str,
@@ -315,6 +386,8 @@ def validate(
         reason = check_regex(answer, positive, negative)
     elif task == "sql_query":
         reason = check_sql(answer)
+    elif task == "shell_pipeline":
+        reason = check_shell_pipeline(answer)
     else:
         raise ValueError(f"unknown task: {task}")
     if reason is not None:
