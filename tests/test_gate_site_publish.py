@@ -99,7 +99,12 @@ def test_unknown_task_ids_are_flagged_and_missing_ones_labelled(tmp_path):
     assert result["unknown"] == ["report.json: mystery_v1"]
     assert result["counts"]["cli_helper_v1"] == 1
     labels = {item["row"] for item in result["labels"]}
-    assert labels == {"task:json_formatter_v1", "task:regex_builder_v1"}
+    assert labels == {
+        "task:json_formatter_v1",
+        "task:regex_builder_v1",
+        "task:sql_query_v1",
+        "task:shell_pipeline_v1",
+    }
 
 
 def test_the_real_sync_site_check_passes():

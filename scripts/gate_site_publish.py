@@ -40,8 +40,14 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from scripts import sync_quant_site_results as sqsr
 from scripts.check_push_readiness import check_gates, check_git
 from scripts.run_live_quant_build import drive_problems
+from weightless.task_schema import load_task_config
 
-TASK_IDS = ("cli_helper_v1", "json_formatter_v1", "regex_builder_v1")
+TASK_IDS = tuple(
+    sorted(
+        load_task_config(path).task_id
+        for path in (REPO_ROOT / "configs" / "tasks").glob("*.yaml")
+    )
+)
 HARDWARE_TIERS = (
     "tier0_ryzen5900x_32gb_8gbvram",
     "tier0_local_rig",
