@@ -146,3 +146,38 @@ def test_preflight_fails_on_a_missing_store(tmp_path):
 
     assert completed.returncode == 1
     assert "FAIL" in completed.stdout
+
+
+POSTRUN_SCRIPT = REPO_ROOT / "scripts" / "postrun_weightless.ps1"
+
+
+def test_postrun_script_parses():
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    env = {**os.environ, "WEIGHTLESS_PS_SCRIPT": str(POSTRUN_SCRIPT)}
+    command = (
+        "$tokens = $null; $errors = $null; "
+        "[System.Management.Automation.Language.Parser]::ParseFile("
+        "$env:WEIGHTLESS_PS_SCRIPT, [ref]$tokens, [ref]$errors) | Out-Null; "
+        "if ($errors.Count -gt 0) { "
+        "$errors | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }"
+    )
+
+    completed = run_powershell(shell, ["-Command", command], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_postrun_passes_offline_without_commands():
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    arguments = ["-File", str(POSTRUN_SCRIPT), "-RepoRoot", str(REPO_ROOT), "-SkipCommands"]
+    if os.name == "nt":
+        arguments = ["-ExecutionPolicy", "Bypass", *arguments]
+
+    completed = run_powershell(shell, arguments)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "post-run passed" in completed.stdout
