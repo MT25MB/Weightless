@@ -206,6 +206,43 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\preflight_weightle
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\postrun_weightless.ps1 -Track all -StrictPendingCheck
 ```
 
+### `tier2_extreme_edge` runbook (pending/unmeasured)
+
+The 512 MB embedded envelope is configured but has never been measured - every cell stays `pending/unmeasured` until a real constrained-hardware run completes.
+
+Configured bounds (`configs/targets.yaml`):
+
+| Bound | Value |
+| --- | --- |
+| RAM ceiling | 0.5 GB |
+| VRAM | 0 (CPU only) |
+| Storage envelope | 0.1 GB |
+| Runtime / quantization | tflite / int8 |
+| Model size cap | 50M parameters |
+| Context window | 2048 tokens (runtime default; the teacher uses `num_ctx: 2048`) |
+| Thread bound | none configured - tflite uses its own default |
+| Accuracy / validation gates | 0.80 / 0.95 |
+| p95 ceiling | 10000 ms |
+| tps-drop ceiling | 35% |
+
+Prerequisites, then steps:
+
+1. Register a <= 50M-param entry in `configs/student.yaml` (the smallest today is 360M) and train it with `scripts/train_student.py`, writing to `D:\Weightless\v0.1.0`.
+2. Export int8/tflite with `scripts/export_quant.py` into `D:\Weightless\v0.1.0\artifacts\<run>-export`.
+3. Provision a 512 MB device or emulator (embedded board, Android device, or a QEMU VM capped at 512 MB) - this is the secondary hardware needed.
+4. Copy only the artifact and golden rows to that device's `D:` store and run:
+   ```powershell
+   python scripts\bench_targets.py --test-data tests\fixtures\golden\cli_helper.jsonl --task-config configs\tasks\cli_helper.yaml --target-group tier2_extreme_edge --model-path <int8 artifact on D:> --endpoint <local tflite runner>
+   ```
+   Repeat for `json_formatter.jsonl` and `regex_builder.jsonl`; `scripts/profile_quants.py` needs a `llama-server` binary for GGUF profiling.
+5. Bring the report back and publish deliberately:
+   ```powershell
+   python scripts\sync_site.py --benchmark artifacts\benchmarks\<new>.json --eval artifacts\benchmarks\<eval>.json --out-dir docs\data
+   python scripts\sync_site.py --check
+   ```
+
+Never copy tier0 or tier1 figures into tier2, and never count mock output as a measurement.
+
 ## Real training and inference
 
 These packages are optional. The mock paths need none of them.
