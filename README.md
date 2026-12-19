@@ -230,8 +230,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\preflight_weightle
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\postrun_weightless.ps1 -Track all -StrictPendingCheck
 ```
 
-### `tier2_extreme_edge` runbook (pending/unmeasured)
+### `tier1_constrained_cpu` runbook (pending/unmeasured)
 
+The 2 GB CPU-only envelope has never been measured either; every cell stays `pending/unmeasured` until a matching machine runs it.
+
+- Configured bounds: 2 GB RAM, 0 VRAM, 1 GB storage, llama.cpp / `q4_k_s`, <= 1.5B params, accuracy 0.90, p95 4000 ms, validation 0.97, tps-drop 20%; no thread bound is configured (the runtime default applies).
+- Blocker: this workstation has 31.9 GB RAM and a discrete GPU, and no Docker or QEMU is available to build an enforced 2 GB offline container/VM.
+- To measure it: on a CPU-only host or 2 GB VM, `pip install -e ".[dev]"`, copy a fitting GGUF and the golden rows to its `D:` store, serve it with `llama-server`, then run `python scripts\bench_targets.py --target-group tier1_constrained_cpu ...` and bring the report back.
+
+### `tier2_extreme_edge` runbook (pending/unmeasured)
 The 512 MB embedded envelope is configured but has never been measured - every cell stays `pending/unmeasured` until a real constrained-hardware run completes.
 
 Configured bounds (`configs/targets.yaml`):
