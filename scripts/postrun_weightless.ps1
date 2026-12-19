@@ -89,7 +89,7 @@ function Get-PendingSnapshot {
         $script:problems++
         return $snapshot
     }
-    $skip = @('tier', 'name', 'quant', 'role', 'size_class', 'measured', 'description', 'gguf_files', 'peak_rss_measured')
+    $skip = @('tier', 'name', 'quant', 'role', 'size_class', 'measured', 'description', 'gguf_files', 'peak_rss_measured', 'budgets')
     foreach ($collection in 'tiers', 'candidates') {
         foreach ($row in @($ledger.$collection)) {
             if ($null -eq $row) { continue }

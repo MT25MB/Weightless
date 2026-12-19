@@ -136,6 +136,8 @@ def test_pending_ledger_rows_carry_no_metrics():
     assert {row["tier"] for row in pending} >= {"tier1_constrained_cpu", "tier2_extreme_edge"}
     for row in pending:
         for field, value in row.items():
-            if field in {"tier", "description", "measured"}:
+            # budgets are the tier's configured envelope from targets.yaml,
+            # not a measurement.
+            if field in {"tier", "description", "measured", "budgets"}:
                 continue
             assert value is None, f"{row['tier']} has a fabricated {field}"
