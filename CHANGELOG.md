@@ -38,6 +38,8 @@ experimental run and are labelled as such.
   export, filtering and profiling outputs so heavy files stay on `D:`.
 - Site benchmark release runners and parity/tier/distill entry points that
   compose the verified implementations instead of duplicating them.
+- A measured `q4_k_m` vs `q8_0` comparison (GGUF size, device VRAM, per-task p95
+  latency and pass rate) documented in the README.
 
 ### Changed
 

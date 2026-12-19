@@ -173,6 +173,20 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 | `tier1_constrained_cpu` | 2 GB | llama.cpp / q4_k_s | 0.90 | 4000 ms |
 | `tier2_extreme_edge` | 512 MB | tflite / int8 | 0.80 | 10000 ms |
 
+### q4_k_m vs q8_0 (measured)
+
+| Signal | q4_k_m | q8_0 | Source |
+| --- | ---: | ---: | --- |
+| GGUF size | 379 MB | 506 MB | artifacts on `D:` |
+| Device VRAM (Vulkan) | 439 MiB | 566 MiB | `vram-footprint-20261213T174159Z.json` |
+| p95 latency, `cli_helper_v1` | 1549 ms | 1562 ms | `comparison-20261219T145049Z.json` |
+| p95 latency, `json_formatter_v1` | 326 ms | 365 ms | `comparison-20261219T145152Z.json` |
+| p95 latency, `regex_builder_v1` | 154 ms | 211 ms | `comparison-20261219T145158Z.json` |
+| Verifier pass rate (all tasks) | 0.0 | 0.0 | same reports |
+| `tier1_constrained_cpu` / `tier2_extreme_edge` | pending | pending | not executed on matching hardware |
+
+`q4_k_m` is the smaller artifact and is faster at p95 on every task; neither variant passes the deterministic verifiers yet, so the pass rate is 0.0 for both and the remaining work is model quality, not quantization choice.
+
 ## Real training and inference
 
 These packages are optional. The mock paths need none of them.
