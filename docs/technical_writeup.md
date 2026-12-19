@@ -75,6 +75,10 @@ Tier status, preserved as published:
 | `tier1_constrained_cpu` | pending/unmeasured |
 | `tier2_extreme_edge` | pending/unmeasured |
 
+v0.2.0 deltas: the line adds `sql_query_v1` and `shell_pipeline_v1`.
+`shell_pipeline_v1` has the measured tier0 figures above; `tier2_extreme_edge`
+has none and stays pending until constrained hardware runs it.
+
 ## (d) D:-isolated zero-cost offline workflow
 
 - Heavy assets live only on `D:\Weightless\v0.1.0` (datasets, checkpoints,

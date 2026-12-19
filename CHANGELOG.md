@@ -40,6 +40,17 @@ experimental run and are labelled as such.
   compose the verified implementations instead of duplicating them.
 - A measured `q4_k_m` vs `q8_0` comparison (GGUF size, device VRAM, per-task p95
   latency and pass rate) documented in the README.
+- `sql_query_v1` (read-only SQL) and `shell_pipeline_v1` (staged POSIX pipelines)
+  deterministic verifiers, each with a runtime twin, golden rows and wiring
+  across the evaluation, filtering and benchmarking tools.
+- `scripts/compare_runs.py`: snapshot comparator that keeps pending cells
+  pending instead of inventing numbers.
+- `scripts/preflight_weightless.ps1` and `scripts/postrun_weightless.ps1`:
+  PowerShell 5.1 helpers for storage, teacher, ledger and gate checks.
+- `.github/workflows/offline-gates.yml`: offline CI for the three gates with a
+  tracked-weight guard.
+- `scripts/weightless_cli.py` and `scripts/weightless_profile.ps1`: dry-run
+  student wrappers over the shared verifiers.
 
 ### Changed
 
