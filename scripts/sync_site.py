@@ -327,7 +327,14 @@ def build_site_data(
         if kind == "benchmark":
             normalized = normalize_benchmark(payload)
             if normalized["tiers"]:
-                sections["tiers"] = normalized["tiers"]
+                # A partial report must not drop the pending tiers: keep every
+                # configured tier it does not mention (the payload note promises
+                # that sections without a report keep pending values).
+                reported = {row["tier"] for row in normalized["tiers"]}
+                pending = [
+                    row for row in sections["tiers"] if row["tier"] not in reported
+                ]
+                sections["tiers"] = normalized["tiers"] + pending
             if normalized["artifacts"]:
                 sections["artifacts"] = normalized["artifacts"]
             if normalized["system"]:

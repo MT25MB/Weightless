@@ -810,3 +810,38 @@ def test_verify_site_data_flags_a_js_payload_that_differs(tmp_path):
     problems = ss.verify_site_data(out)
 
     assert any("does not match" in problem for problem in problems)
+
+
+def test_a_partial_benchmark_report_keeps_pending_tier_placeholders(tmp_path, targets):
+    path = write_report(
+        tmp_path,
+        "benchmark.json",
+        {
+            "model_path": "artifacts/student-q4",
+            "all_tiers_pass": False,
+            "tiers": [
+                {
+                    "tier": "tier0_local_rig",
+                    "p95_latency_ms": 12.5,
+                    "tokens_per_second": 42.0,
+                    "verifier_pass_rate": 0.75,
+                    "exact_match_rate": 0.5,
+                    "format_valid_rate": 1.0,
+                    "safety_compliance_rate": 1.0,
+                    "peak_rss_bytes": 1024,
+                    "artifact_bytes": 2048,
+                    "passed": False,
+                }
+            ],
+        },
+    )
+
+    data = ss.build_site_data(benchmark_path=path, targets=targets)
+
+    assert data["tiers"][0]["tier"] == "tier0_local_rig"
+    pending = {row["tier"] for row in data["tiers"] if not row["measured"]}
+    assert pending == {
+        "tier0_ryzen5900x_32gb_8gbvram",
+        "tier1_constrained_cpu",
+        "tier2_extreme_edge",
+    }
