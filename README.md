@@ -152,6 +152,13 @@ answer = router.generate("cli_helper", "list log files", "Q4_K_M")
 
 Every answer is stripped of think blocks and fences, then checked: one allow-listed CLI command with no shell chaining, strict JSON (optionally against a key/type schema), or a regex that compiles and matches the given samples. Invalid answers are retried up to `max_attempts`, then `GuardrailError` is raised.
 
+`scripts/weightless_cli.py` is the dry-run wrapper around the `q4_k_m` GGUF on `D:\Weightless\v0.1.0`: it strips and verifies one answer and never executes it:
+
+```powershell
+python scripts\weightless_cli.py --prompt "list log files" --mock
+python scripts\weightless_cli.py --task shell_pipeline_v1 --prompt "count .log files" --json
+```
+
 ## Environment variables
 
 Weightless reads these from the process environment (see `.env.example`; it does not load `.env` files itself):
