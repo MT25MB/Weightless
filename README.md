@@ -167,6 +167,13 @@ wl-dry -Prompt "list log files"
 Invoke-WeightlessDryRun -Task shell_pipeline_v1 -Prompt "count .log files" -AsJson
 ```
 
+Two benchmark snapshots can be diffed as a Markdown delta table that never turns a pending cell into a number:
+
+```powershell
+python scripts\compare_runs.py --base docs\data\benchmarks.json --candidate artifacts\benchmarks\benchmark-gguf-q8_0-20261213T053746Z.json
+python scripts\compare_runs.py --base a.json --candidate b.json --output-md $env:TEMP\diff.md
+```
+
 ## Environment variables
 
 Weightless reads these from the process environment (see `.env.example`; it does not load `.env` files itself):
@@ -322,6 +329,8 @@ python scripts/sync_site.py --check   # validates the committed payload; pass re
 ```
 
 The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --from-dir artifacts/benchmarks` (every report, oldest first), `--latest` (newest only), or explicit `--benchmark`/`--eval` paths; with no reports it writes labelled placeholders, and it verifies the written payload against the page before exiting.
+
+Continuous integration: `.github/workflows/offline-gates.yml` runs the three offline gates (`pytest`, `sync_site.py --check`, `check_quality.py`) on every push and pull request to `main` on a standard CPU `ubuntu-latest` runner, and fails the build if any `.gguf`, `.safetensors`, `.bin`, `.pt`, `.pth` or `.ckpt` file is tracked in Git.
 
 Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 
