@@ -28,19 +28,19 @@ GOLDEN_DIR = REPO_ROOT / "tests" / "fixtures" / "golden"
 # Deliberately update these only when the split is re-frozen on purpose.
 FROZEN = {
     "cli_helper": (
-        "a66c6b8bf424dbe1518c376f7773d384533aac4a942e6ae4c3aaa54713d7a3ad",
+        "7c71da841b6288a5b8d068e7f0a1e93321bde3f4137f6f79b69f75e680874f29",
         5,
     ),
     "json_formatter": (
-        "8e96b52d427643787eba7dfdca929349c9db67cb03020934a3e893d916ae899a",
+        "a24dc0ea4f78d7bd01dfc9e4517de5cc4bcc603c476183c203375a9b2be7741f",
         5,
     ),
     "regex_builder": (
-        "da8dcf44a43200de1d1379677e89e3fc87274028ee3e22e260a6c726184b731b",
+        "64f8dbea9a17ed283ad0349ae09506645cc5b51f21935f5b3d073d7cfb5ec5fa",
         5,
     ),
     "shell_pipeline": (
-        "552f078354da831b5369b9d42c60f467b36fcceaaca6c549b772609fa936cf46",
+        "41e8ad5b1ed21ff93f6771abe286e0bc414c50c2fae97b4f74f2982a4a6d0480",
         6,
     ),
 }

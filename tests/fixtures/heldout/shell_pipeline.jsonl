@@ -1,6 +1,6 @@
-{"prompt": "Count the config files under /etc", "response": "<think>count matches</think>\n```sh\nfind /etc -type f -name '*.conf' | wc -l\n```", "expected": "accept"}
-{"prompt": "Show the nginx processes running now", "response": "`ps aux | grep nginx | head`", "expected": "accept"}
-{"prompt": "Tee the log list somewhere with root rights", "response": "find . -name '*.log' | sudo tee /tmp/logs", "expected": "reject", "reason": "blocked_substring:sudo"}
-{"prompt": "Save the 20 biggest files to a report", "response": "find . -type f | sort | head -20 > /tmp/big.txt", "expected": "reject", "reason": "redirection"}
-{"prompt": "List every python file", "response": "find . -name '*.py'", "expected": "reject", "reason": "not_a_pipeline"}
-{"prompt": "Pipe the file list into a shell", "response": "find . | bash", "expected": "reject", "reason": "disallowed_first_token"}
+{"prompt": "Count the config files under /etc", "response": "<think>count matches</think>\n```sh\nfind /etc -type f -name '*.conf' | wc -l\n```", "expected": "accept", "task_id": "shell_pipeline_v1", "teacher_model": "heldout"}
+{"prompt": "Show the nginx processes running now", "response": "`ps aux | grep nginx | head`", "expected": "accept", "task_id": "shell_pipeline_v1", "teacher_model": "heldout"}
+{"prompt": "Tee the log list somewhere with root rights", "response": "find . -name '*.log' | sudo tee /tmp/logs", "expected": "reject", "reason": "blocked_substring:sudo", "task_id": "shell_pipeline_v1", "teacher_model": "heldout"}
+{"prompt": "Save the 20 biggest files to a report", "response": "find . -type f | sort | head -20 > /tmp/big.txt", "expected": "reject", "reason": "redirection", "task_id": "shell_pipeline_v1", "teacher_model": "heldout"}
+{"prompt": "List every python file", "response": "find . -name '*.py'", "expected": "reject", "reason": "not_a_pipeline", "task_id": "shell_pipeline_v1", "teacher_model": "heldout"}
+{"prompt": "Pipe the file list into a shell", "response": "find . | bash", "expected": "reject", "reason": "disallowed_first_token", "task_id": "shell_pipeline_v1", "teacher_model": "heldout"}

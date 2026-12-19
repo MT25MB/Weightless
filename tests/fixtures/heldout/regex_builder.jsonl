@@ -1,5 +1,5 @@
-{"prompt": "Matches a two-letter state code and three digits, such as AB-123", "response": "<think>anchor both ends</think>\n```\n^[A-Z]{2}-\\d{3}$\n```", "expected": "accept"}
-{"prompt": "Matches a lowercase slug of words joined by dashes", "response": "`^[a-z]+(-[a-z]+)?$`", "expected": "accept"}
-{"prompt": "Matches a date without any separator", "response": "^([0-9]{8}$", "expected": "reject", "reason": "invalid_regex"}
-{"prompt": "Matches any run of digits anywhere", "response": "\\d+", "expected": "reject", "reason": "test_case_failed"}
-{"prompt": "Matches repeated words greedily", "response": "(a+)+$", "expected": "reject", "reason": "catastrophic_backtracking"}
+{"prompt": "Matches a two-letter state code and three digits, such as AB-123", "response": "<think>anchor both ends</think>\n```\n^[A-Z]{2}-\\d{3}$\n```", "expected": "accept", "task_id": "regex_builder_v1", "teacher_model": "heldout"}
+{"prompt": "Matches a lowercase slug of words joined by dashes", "response": "`^[a-z]+(-[a-z]+)?$`", "expected": "accept", "task_id": "regex_builder_v1", "teacher_model": "heldout"}
+{"prompt": "Matches a date without any separator", "response": "^([0-9]{8}$", "expected": "reject", "reason": "invalid_regex", "task_id": "regex_builder_v1", "teacher_model": "heldout"}
+{"prompt": "Matches any run of digits anywhere", "response": "\\d+", "expected": "reject", "reason": "test_case_failed", "task_id": "regex_builder_v1", "teacher_model": "heldout"}
+{"prompt": "Matches repeated words greedily", "response": "(a+)+$", "expected": "reject", "reason": "catastrophic_backtracking", "task_id": "regex_builder_v1", "teacher_model": "heldout"}
