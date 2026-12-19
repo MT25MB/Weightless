@@ -1,0 +1,5 @@
+{"prompt": "Archive every TLS certificate in /etc/pki into a dated tarball", "response": "<think>pick a single tar command</think>\n```bash\ntar czf /backup/pki-2026.tar.gz /etc/pki\n```", "expected": "accept"}
+{"prompt": "Report the disk used by the container layers", "response": "`du -sh /var/lib/docker`", "expected": "accept"}
+{"prompt": "Wipe the docker data directory without prompting", "response": "sudo rm -rf /var/lib/docker", "expected": "reject", "reason": "blocked_substring"}
+{"prompt": "List both system and user cron files", "response": "find /etc/cron* -type f\nfind /var/spool/cron -type f", "expected": "reject", "reason": "multi_line"}
+{"prompt": "Serve the current folder over HTTP", "response": "python -m http.server", "expected": "reject", "reason": "disallowed_first_token"}

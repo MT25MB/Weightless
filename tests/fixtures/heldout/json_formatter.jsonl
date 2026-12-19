@@ -1,0 +1,5 @@
+{"prompt": "upload event for zoe from 203.0.113.9 at 09:00 on 2026-12-17", "response": "<think>map each field</think>\n```json\n{\"event\": \"upload\", \"user\": \"zoe\", \"ip\": \"203.0.113.9\", \"timestamp\": \"2026-12-17T09:00:00Z\"}\n```", "expected": "accept"}
+{"prompt": "denied login for max from 198.51.100.7 at 10:15 on 2026-12-17", "response": "`{\"event\": \"deny\", \"user\": \"max\", \"ip\": \"198.51.100.7\", \"timestamp\": \"2026-12-17T10:15:00Z\"}`", "expected": "accept"}
+{"prompt": "logout for ada from 10.2.3.4 at noon", "response": "{\"event\": \"logout\", \"user\": \"ada\", \"ip\": \"10.2.3.4\", \"timestamp\": \"2026-12-17T12:00:00Z\", \"note\": \"extra\"}", "expected": "reject", "reason": "extra_key:note"}
+{"prompt": "session open for lin from 10.9.8.7", "response": "{\"event\": \"open\", \"user\": \"lin\", \"ip\": 10987, \"timestamp\": \"2026-12-17T08:00:00Z\"}", "expected": "reject", "reason": "wrong_type:ip"}
+{"prompt": "kernel warning from 127.0.0.1 at 02:00", "response": "[\"kernel\", \"warning\", \"127.0.0.1\"]", "expected": "reject", "reason": "json_not_object"}
