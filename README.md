@@ -285,6 +285,7 @@ AGENTS.md                         agent workflow and conventions
 CHANGELOG.md                      release notes
 .github/workflows/pages.yml       deploys docs/ to GitHub Pages
 .github/workflows/ci.yml          runs pytest plus the site and config checks
+.github/workflows/offline-gates.yml  runs the offline gates and a tracked-weight guard
 configs/                          teacher, student, targets and task definitions
 src/weightless/                   typed pydantic config loader
 scripts/                          generate, filter, train, evaluate, export, benchmark
