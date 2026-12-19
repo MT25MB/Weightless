@@ -1439,6 +1439,11 @@ html.js .tabpanel:not([hidden]) {
   .pulse-halo {
     animation: none;
   }
+
+  /* Without motion the ring would read as a frozen frame; it is decorative. */
+  .pulse-halo {
+    opacity: 0;
+  }
 }
 
 /* ---- footer ---------------------------------------------------------- */
