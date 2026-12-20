@@ -169,11 +169,15 @@ def test_postrun_script_parses():
     assert completed.returncode == 0, completed.stderr
 
 
-def test_postrun_passes_offline_without_commands():
+def test_postrun_passes_offline_without_commands(tmp_path):
     shell = find_powershell()
     if shell is None:
         pytest.skip("PowerShell is not installed")
-    arguments = ["-File", str(POSTRUN_SCRIPT), "-RepoRoot", str(REPO_ROOT), "-SkipCommands"]
+    arguments = [
+        "-File", str(POSTRUN_SCRIPT), "-RepoRoot", str(REPO_ROOT),
+        "-WeightlessHome", str(tmp_path), "-OllamaModelsDir", str(tmp_path),
+        "-SkipCommands",
+    ]
     if os.name == "nt":
         arguments = ["-ExecutionPolicy", "Bypass", *arguments]
 

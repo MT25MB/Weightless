@@ -25,6 +25,12 @@ An eval_model report to sync explicitly, used together with -BenchmarkReport.
 .PARAMETER RepoRoot
 The Weightless checkout. Defaults to the parent of this script's folder.
 
+.PARAMETER WeightlessHome
+The heavy artifact store checked for isolation. Defaults to D:\Weightless\v0.1.0.
+
+.PARAMETER OllamaModelsDir
+The Ollama model store checked for isolation. Defaults to D:\OllamaModels.
+
 .PARAMETER SkipCommands
 Skip sync/manifest/gates; used by offline smoke tests.
 
@@ -39,6 +45,8 @@ param(
     [string]$BenchmarkReport = '',
     [string]$EvalReport = '',
     [string]$RepoRoot = '',
+    [string]$WeightlessHome = 'D:\Weightless\v0.1.0',
+    [string]$OllamaModelsDir = 'D:\OllamaModels',
     [switch]$SkipCommands
 )
 
@@ -47,9 +55,7 @@ if ([string]::IsNullOrEmpty($RepoRoot)) {
     # $PSScriptRoot is not populated while PS 5.1 evaluates parameter defaults.
     $RepoRoot = Split-Path -Parent $PSScriptRoot
 }
-$WeightlessHome = 'D:\Weightless\v0.1.0'
-$OllamaModelsDir = 'D:\OllamaModels'
-$LedgerPath = Join-Path $RepoRoot 'docs\data\benchmarks.json'
+$LedgerPath = Join-Path $RepoRoot 'docs/data/benchmarks.json'
 $ManifestDir = Join-Path $WeightlessHome 'reports'
 $ManifestPath = Join-Path $ManifestDir 'release-manifest.json'
 $ArtifactDir = Join-Path $WeightlessHome 'artifacts\student-multi-v6'
@@ -121,7 +127,7 @@ function Get-ArtifactSummary {
 }
 
 Write-Host ("Weightless post-run: track {0} in {1}" -f $Track, $RepoRoot)
-$artifactsBefore = Get-ArtifactSummary (Join-Path $RepoRoot 'artifacts\benchmarks')
+$artifactsBefore = Get-ArtifactSummary (Join-Path $RepoRoot 'artifacts/benchmarks')
 $pendingBefore = Get-PendingSnapshot $LedgerPath
 
 # 1. Storage isolation.
@@ -170,7 +176,7 @@ else {
 }
 
 # 6. Pending/unmeasured preservation.
-$artifactsAfter = Get-ArtifactSummary (Join-Path $RepoRoot 'artifacts\benchmarks')
+$artifactsAfter = Get-ArtifactSummary (Join-Path $RepoRoot 'artifacts/benchmarks')
 $pendingAfter = Get-PendingSnapshot $LedgerPath
 Write-Host ("pending rows before: {0} | after: {1}" -f $pendingBefore.Count, $pendingAfter.Count)
 foreach ($name in $pendingBefore.Keys) {

@@ -102,6 +102,9 @@ experimental run and are labelled as such.
   duplicate quantization variants are rejected.
 - The Trainer's final train loss is recorded when no step losses are logged.
 - Path assertions pass on Linux CI as well as Windows.
+- `postrun_weightless.ps1` takes `-WeightlessHome` / `-OllamaModelsDir` like the
+  preflight helper, so its offline smoke test passes on Linux runners without a
+  `D:` drive, and its repo-relative paths resolve on both platforms.
 - Mock benchmark and evaluation reports are never marked as measured on the
   site; they produce a labelled `mock` status instead.
 - The tokens/sec drop gate counts baseline tokens from baseline outputs.
