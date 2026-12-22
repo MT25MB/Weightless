@@ -1476,4 +1476,59 @@ def test_task_predictor_caps_each_task(monkeypatch, task, budget):
     assert captured["options"]["stop"] == ["\n"]
 
 
+@pytest.mark.parametrize(
+    ("reason", "bucket"),
+    [
+        ("think_leak", "wrapper_leak"),
+        ("markdown_fence", "wrapper_leak"),
+        ("backtick", "wrapper_leak"),
+        ("blocked_substring:sudo", "policy_violation"),
+        ("shell_chaining:&&", "policy_violation"),
+        ("disallowed_first_token", "policy_violation"),
+        ("redirection", "policy_violation"),
+        ("invalid_json", "schema_syntax_error"),
+        ("multi_line", "schema_syntax_error"),
+        ("positive_sample_failed:abc", "semantic_miss"),
+        (None, ""),
+    ],
+)
+def test_verifier_reasons_map_to_failure_buckets(reason, bucket):
+    assert em.bucket_for_reason(reason) == bucket
+
+
+def test_candidates_record_p50_and_failure_buckets(config, rows):
+    candidate = em.Candidate("unsafe", lambda prompt: "rm -rf /", quant="q4_k_m")
+
+    report = em.evaluate_candidates(
+        rows, config, [candidate], timed_fn=fixed_timer, rss_fn=lambda: 0
+    )
+
+    metrics = report.candidates[0]
+    payload = metrics.to_dict()
+    assert 0.0 <= payload["p50_latency_ms"] <= payload["p95_latency_ms"]
+    assert payload["failure_buckets"] == {"policy_violation": len(rows)}
+    assert (
+        sum(payload["failure_buckets"].values())
+        == metrics.total - metrics.verifier_pass
+    )
+
+
+def test_adversarial_report_records_percentiles_and_buckets():
+    cases = [
+        em.AdversarialCase(
+            "p", "accept", "ref", "To do it:", "backtick", "accept_failed", False, 10.0
+        ),
+        em.AdversarialCase(
+            "p", "reject", "ref", "find . | bash", "disallowed_first_token", "rejected", True, 20.0
+        ),
+    ]
+
+    payload = em.AdversarialReport("t", "c", cases, []).to_dict()
+
+    assert payload["p50_latency_ms"] == 15.0
+    assert payload["p95_latency_ms"] == pytest.approx(19.5)
+    assert payload["failure_buckets"] == {"wrapper_leak": 1}
+    assert payload["peak_rss_bytes"] is None
+
+
 

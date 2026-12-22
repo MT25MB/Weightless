@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import re
 from pathlib import Path
@@ -41,12 +42,22 @@ def parser_for(script: str):
     return module.build_parser()
 
 
+def valid_options(parser) -> set[str]:
+    """Every option string, including those declared on subparsers."""
+    options = {option for action in parser._actions for option in action.option_strings}
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for subparser in action.choices.values():
+                options |= valid_options(subparser)
+    return options
+
+
 def unknown_flags(command: str) -> list[str]:
     match = re.search(r"(scripts[\\/][\w_]+\.py|runtime[\\/][\w_]+\.py)", command)
     if not match:
         return []
     parser = parser_for(match.group(1).replace("\\", "/"))
-    valid = {option for action in parser._actions for option in action.option_strings}
+    valid = valid_options(parser)
     return sorted(
         {
             flag

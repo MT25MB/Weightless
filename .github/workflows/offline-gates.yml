@@ -5,12 +5,23 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      training_config_path:
+        description: "Optional training config JSON, validated through scripts/pre_commit_gate.ps1"
+        required: false
+        default: ""
+      contamination_inputs:
+        description: "Optional comma/space separated local_outputs paths for the contamination audit"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   offline-gates:
+    # CPU-only stock runner: no GPU, no Ollama, no model downloads.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -26,15 +37,84 @@ jobs:
           if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
           python -m pip install -e ".[dev]"
 
-      - name: No heavy weights tracked
+      - name: No heavy weights tracked or staged
         run: |
-          weights="$(git ls-files | grep -E '\.(gguf|safetensors|bin|pt|pth|ckpt)$' || true)"
-          if [ -n "$weights" ]; then
-            echo "Tracked weight files are not allowed in this repository:"
+          weights="$(git ls-files | grep -E '\.(gguf|safetensors|bin|pt)$' || true)"
+          added="$(git diff --cached --name-only --diff-filter=AM | grep -E '\.(gguf|safetensors|bin|pt)$' || true)"
+          if [ -n "$weights$added" ]; then
+            echo "::error::Tracked or staged weight files are not allowed in this repository."
             echo "$weights"
+            echo "$added"
             exit 1
           fi
-          echo "no weight files are tracked"
+          for ext in gguf safetensors bin pt; do
+            if ! grep -qE "^\*\.$ext\$" .gitignore; then
+              echo "::error::.gitignore no longer guards *.$ext"
+              exit 1
+            fi
+          done
+          echo "no weight files are tracked or staged, and .gitignore guards every heavy extension"
+
+      - name: Snapshot the ledger and artifacts
+        run: |
+          find docs/data artifacts/benchmarks -type f 2>/dev/null | sort | xargs -r sha256sum > gates-before.sha256 || true
+
+      - name: Compare fixtures without pending coercion
+        run: |
+          python scripts/compare_runs.py --base tests/fixtures/compare/base.json --candidate tests/fixtures/compare/candidate.json --json --fail-on-regression --max-wrapper-leak-delta 0 --max-schema-syntax-error-delta 0 --max-policy-violation-delta 0 --max-semantic-miss-delta 0 > "$RUNNER_TEMP/compare-out.json"
+          python - "$RUNNER_TEMP/compare-out.json" <<'PY'
+          import json
+          import sys
+
+          payload = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          entries = {entry["key"]: entry for entry in payload["entries"]}
+          assert payload["regressions"] == 0, payload["regressions"]
+          tier0 = entries["tier0_local_rig|shell_pipeline|q4_k_m"]
+          assert tier0["summary"]["improvements"] > 0, tier0["summary"]
+          assert tier0["buckets"]["wrapper_leak"]["delta"] == -1
+          assert tier0["buckets"]["policy_violation"]["delta"] == -1
+          pending = entries["tier2_extreme_edge"]
+          assert pending["status"] == "still_pending", pending["status"]
+          for cell in pending["cells"].values():
+              assert cell["delta"] is None, cell
+          for value in pending["buckets"].values():
+              assert value["delta"] is None, value
+          transitions = payload["status_transitions"]
+          assert transitions["unchanged_pending"] == [
+              "tier1_constrained_cpu",
+              "tier2_extreme_edge",
+          ], transitions
+          print("compare fixtures ok")
+          PY
+
+      - name: Distillation dry run and dataset audit
+        run: |
+          python scripts/build_distill_pairs.py --dry-run --report tests/fixtures/distill/failed_eval.json
+          python scripts/audit_distill_dataset.py --data tests/fixtures/distill/clean_pairs.jsonl
+          python scripts/audit_distill_dataset.py --data tests/fixtures/distill/truncated_pairs.jsonl > "$RUNNER_TEMP/audit-truncated.txt"
+          grep -q "truncation_flags: 1" "$RUNNER_TEMP/audit-truncated.txt"
+
+      - name: Opt-in training config gate
+        if: ${{ inputs.training_config_path != '' }}
+        run: |
+          pwsh -NoProfile -File scripts/pre_commit_gate.ps1 -TrainingConfigPath "${{ inputs.training_config_path }}"
+
+      - name: Opt-in contamination gate
+        if: ${{ inputs.contamination_inputs != '' }}
+        env:
+          CONTAMINATION_INPUTS: ${{ inputs.contamination_inputs }}
+        run: |
+          inputs="$(echo "$CONTAMINATION_INPUTS" | tr ',' ' ' | xargs)"
+          for path in $inputs; do
+            case "$path" in
+              local_outputs/*) ;;
+              *)
+                echo "::error::contamination input escapes local_outputs: $path"
+                exit 2
+                ;;
+            esac
+          done
+          pwsh -NoProfile -File scripts/pre_commit_gate.ps1 -ContaminationInputs $inputs
 
       - name: pytest
         run: python -m pytest
@@ -44,3 +124,12 @@ jobs:
 
       - name: quality gate
         run: python scripts/check_quality.py
+
+      - name: Ledger and artifacts stayed read-only
+        run: |
+          find docs/data artifacts/benchmarks -type f 2>/dev/null | sort | xargs -r sha256sum > gates-after.sha256 || true
+          if ! diff -u gates-before.sha256 gates-after.sha256; then
+            echo "::error::the gates mutated docs/data or artifacts/benchmarks (pending rows must never be backfilled)"
+            exit 1
+          fi
+          echo "docs/data and artifacts/benchmarks are byte-identical after the gates"

@@ -1,0 +1,4 @@
+{"task": "shell_pipeline_v1", "prompt": "list logs", "chosen": "find . -name '*.log' | head", "rejected": "To list the logs, run:", "failure_bucket": "wrapper_leak"}
+{"task": "cli_helper_v1", "prompt": "disk usage", "chosen": "df -h", "rejected": "use du -sh", "failure_bucket": "schema_syntax_error"}
+{"task": "json_formatter_v1", "prompt": "event=login", "chosen": "{\"event\": \"login\"}", "rejected": "event login", "failure_bucket": "policy_violation"}
+{"task": "regex_builder_v1", "prompt": "letters only", "chosen": "^[a-z]+$", "rejected": "[a-z", "failure_bucket": "semantic_miss"}

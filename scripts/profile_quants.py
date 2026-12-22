@@ -54,6 +54,7 @@ class QuantProfile:
     measured: bool
     mock: bool
     rows: int = 0
+    p50_latency_ms: float | None = None
     p95_latency_ms: float | None = None
     mean_latency_ms: float | None = None
     tokens_per_second: float | None = None
@@ -171,6 +172,7 @@ def profile_task(
         measured=True,
         mock=mock,
         rows=len(rows),
+        p50_latency_ms=percentile(latencies, 0.50),
         p95_latency_ms=percentile(latencies, 0.95),
         mean_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
         tokens_per_second=tokens / seconds if seconds > 0 else 0.0,
@@ -189,6 +191,7 @@ def placeholder(quant: str, task: str, note: str) -> QuantProfile:
 
 
 PROFILE_METRIC_FIELDS = (
+    "p50_latency_ms",
     "p95_latency_ms",
     "mean_latency_ms",
     "tokens_per_second",

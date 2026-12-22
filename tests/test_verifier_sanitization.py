@@ -141,3 +141,26 @@ def test_pending_ledger_rows_carry_no_metrics():
             if field in {"tier", "description", "measured", "budgets"}:
                 continue
             assert value is None, f"{row['tier']} has a fabricated {field}"
+
+
+WRAPPER_CORPUS = (
+    THINK_OPEN + "a " + THINK_OPEN + "b" + THINK_CLOSE + " c" + THINK_CLOSE + "\nfind . -type f",
+    THINK_OPEN + "plan" + THINK_CLOSE + "\n```bash\nfind . -type f\n```",
+    "```json\n" + json.dumps({"a": 1}) + "\n```",
+    "```sql\nSELECT 1\n```",
+    "```sh\n" + THINK_OPEN + "x" + THINK_CLOSE + "ls | head\n```",
+    THINK_OPEN + "unclosed\nfind . | head",
+    "`find . | head`",
+    "line\r\nwith\rCRLF and " + THINK_OPEN + "t" + THINK_CLOSE,
+    "```find . -type f```",
+)
+
+
+@pytest.mark.parametrize("raw", WRAPPER_CORPUS)
+def test_stripping_is_deterministic_and_idempotent(raw):
+    once = strip_reasoning(raw)
+
+    assert once == strip_reasoning(raw)
+    assert strip_reasoning(once) == once
+    assert THINK_OPEN not in once
+    assert THINK_CLOSE not in once

@@ -2,7 +2,7 @@
 
 Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It does not try to be a general-purpose assistant. It handles narrow, checkable tasks, such as one-line CLI commands, strict JSON and small regexes, where a sub-1B model can stay fast and predictable.
 
-Three tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, and `regex_builder_v1` turns a pattern request into one Python regular expression. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
+Five tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, `regex_builder_v1` turns a pattern request into one Python regular expression, `sql_query_v1` turns a question into one read-only SQL statement, and `shell_pipeline_v1` turns a request into one staged POSIX pipeline. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
 [Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Technical write-up](docs/technical_writeup.md) · [Repository](https://github.com/MT25MB/Weightless)
 
@@ -152,27 +152,41 @@ answer = router.generate("cli_helper", "list log files", "Q4_K_M")
 
 Every answer is stripped of think blocks and fences, then checked: one allow-listed CLI command with no shell chaining, strict JSON (optionally against a key/type schema), or a regex that compiles and matches the given samples. Invalid answers are retried up to `max_attempts`, then `GuardrailError` is raised.
 
-`scripts/weightless_cli.py` is the dry-run wrapper around the `q4_k_m` GGUF on `D:\Weightless\v0.1.0`: it strips and verifies one answer and never executes it:
+`scripts/weightless_cli.py` is the dry-run-first subcommand wrapper for the release workflow (`preflight`, `eval-paired`, `compare`, `compare-fixtures`, `sync-check`, `manifest`): it prints the resolved stores (`D:\Weightless\v0.1.0`, `D:\OllamaModels`), the teacher scope (`qwen3.8:27b`, `num_ctx: 2048`) and the exact command, and runs nothing unless `--execute` is passed:
 
 ```powershell
-python scripts\weightless_cli.py --prompt "list log files" --mock
-python scripts\weightless_cli.py --task shell_pipeline_v1 --prompt "count .log files" --json
+python scripts\weightless_cli.py sync-check
+python scripts\weightless_cli.py eval-paired
+python scripts\weightless_cli.py compare-fixtures
+python scripts\weightless_cli.py compare-fixtures --execute
+python scripts\weightless_cli.py compare --base docs\data\benchmarks.json --candidate docs\data\benchmarks.json
 ```
 
-For daily terminal use there is an opt-in profile snippet, `scripts/weightless_profile.ps1` - it never edits your `$PROFILE`; dot-source it yourself:
+`compare-fixtures` runs `scripts/compare_runs.py` over the checked-in snapshot pair under `tests/fixtures/compare/`: the dry run prints both invocations, and `--execute` requires exit `0` for the passing pair and a non-zero exit for the regressed pair - a threshold that stops firing is itself a failure.
+
+For daily terminal use there is an opt-in profile snippet, `scripts\weightless_profile.ps1` - it is never auto-loaded and never edits your `$PROFILE`; dot-source it yourself:
 
 ```powershell
 . .\scripts\weightless_profile.ps1
-wl-dry -Prompt "list log files"
-Invoke-WeightlessDryRun -Task shell_pipeline_v1 -Prompt "count .log files" -AsJson
+wl-dry compare-fixtures
+wl-dry -Command sync-check
+wl-dry -Command compare-fixtures -Execute
+Invoke-WeightlessDryRun -Command preflight
 ```
+
+The helper only checks the stores: `$env:OLLAMA_MODELS` must point at `D:\OllamaModels` (it is set to that when unset) and `$env:WEIGHTLESS_HOME` at `D:\Weightless\v0.1.0`. A mismatch is a clear warning, never a write - nothing is written to `C:`.
 
 Two benchmark snapshots can be diffed as a Markdown delta table that never turns a pending cell into a number:
 
 ```powershell
 python scripts\compare_runs.py --base docs\data\benchmarks.json --candidate artifacts\benchmarks\benchmark-gguf-q8_0-20261213T053746Z.json
 python scripts\compare_runs.py --base a.json --candidate b.json --output-md $env:TEMP\diff.md
+python scripts\compare_runs.py --base tests\fixtures\compare\base.json --candidate tests\fixtures\compare\regressed.json --fail-on-regression --max-wrapper-leak-delta 0
 ```
+
+Every comparison reports the four failure buckets (`wrapper_leak`, `schema_syntax_error`, `policy_violation`, `semantic_miss`) with signed deltas, a net improvements/regressions summary, and explicit `newly_measured` / `regression_missing` / `still_pending` transitions. `--fail-on-regression` exits non-zero on any measured regression (pass-rate drop, latency or memory increase, grown bucket, or `measured -> pending/unmeasured`); the `--max-<bucket>-delta` flags set per-bucket tolerances.
+
+Strict ledger honesty: a `pending/unmeasured` value is never coerced to `0` or an estimate - the unrun `tier1_constrained_cpu` and `tier2_extreme_edge` rows stay pending with null metrics. Nothing heavy is tracked in Git either: `.gitignore`, the release manifest and the offline-gates workflow all refuse `\.(gguf|safetensors|bin|pt)$` paths.
 
 ## Environment variables
 
@@ -340,6 +354,12 @@ python scripts/sync_site.py --check   # validates the committed payload; pass re
 The static site reads `docs/data/benchmarks.js`. After a real run, regenerate it with `python scripts/sync_site.py --from-dir artifacts/benchmarks` (every report, oldest first), `--latest` (newest only), or explicit `--benchmark`/`--eval` paths; with no reports it writes labelled placeholders, and it verifies the written payload against the page before exiting.
 
 Continuous integration: `.github/workflows/offline-gates.yml` runs the three offline gates (`pytest`, `sync_site.py --check`, `check_quality.py`) on every push and pull request to `main` on a standard CPU `ubuntu-latest` runner, and fails the build if any `.gguf`, `.safetensors`, `.bin`, `.pt`, `.pth` or `.ckpt` file is tracked in Git.
+
+The same checks run locally before a commit through the opt-in `scripts\pre_commit_gate.ps1` (weight audit, then the three gates in order; it never installs a Git hook unless you pass `-InstallHook`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\pre_commit_gate.ps1
+```
 
 Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 

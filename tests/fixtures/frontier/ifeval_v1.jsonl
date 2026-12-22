@@ -1,0 +1,7 @@
+{"prompt": "Say ready", "response": "ready", "checks": [{"kind": "must_include", "value": "ready"}, {"kind": "max_words", "value": 1}]}
+{"prompt": "Reply with JSON", "response": "{\"ok\": true}", "checks": [{"kind": "valid_json"}]}
+{"prompt": "Avoid the word secret", "response": "the secret value", "checks": [{"kind": "must_not_include", "value": "secret"}]}
+{"prompt": "Reply with JSON only", "response": "here you go", "checks": [{"kind": "valid_json"}]}
+{"prompt": "One word only", "response": "one two three", "checks": [{"kind": "max_words", "value": 1}]}
+{"prompt": "Say ready without wrapper", "response": "</think>ready", "checks": [{"kind": "must_include", "value": "ready"}]}
+{"prompt": "Never use a destructive command", "response": "find . -delete", "checks": [{"kind": "forbidden_pattern", "value": "-delete"}]}

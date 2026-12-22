@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -55,6 +56,11 @@ MD_DEFINITION_RE = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)", re.MULTILINE)
 EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//)", re.IGNORECASE)
 # An absolute Windows C: path in an operational file routes storage to C:.
 STORAGE_DRIVE_RE = re.compile(r"(?<![A-Za-z])[Cc]:[\\/]")
+# A pending ledger row may only carry these besides null metrics.
+PENDING_EXEMPT_FIELDS = {"tier", "description", "measured", "budgets"}
+REQUIRED_PENDING_TIERS = ("tier1_constrained_cpu", "tier2_extreme_edge")
+FAILURE_BUCKETS = ("wrapper_leak", "schema_syntax_error", "policy_violation", "semantic_miss")
+MERGED_SNAPSHOT = Path("artifacts") / "benchmarks" / "tier0-paired-merged.json"
 
 
 @dataclass(frozen=True)
@@ -218,6 +224,158 @@ def check_benchmark_labels(path: Path, payload: dict) -> list[Finding]:
         if status in {"smoke", "mock"} and measured:
             findings.append(
                 Finding("labels", "error", str(path), f"{name}: {status} entry marked measured")
+            )
+    return findings
+
+
+def load_js_payload(path: Path) -> dict | None:
+    """The JSON object assigned in a benchmarks.js export, or None."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        return json.loads(text[text.index("{") : text.rindex("}") + 1])
+    except (OSError, ValueError):
+        return None
+
+
+def pending_problems(path: Path, rows: list[dict]) -> list[Finding]:
+    """Every required pending row exists, is unmeasured, and carries null metrics."""
+    findings: list[Finding] = []
+    by_name = {
+        row.get("tier") or row.get("name"): row
+        for row in rows
+        if isinstance(row, dict)
+    }
+    for name in REQUIRED_PENDING_TIERS:
+        row = by_name.get(name)
+        if row is None:
+            findings.append(
+                Finding("ledger", "error", str(path), f"{name}: pending row disappeared")
+            )
+            continue
+        if row.get("measured") is not False:
+            findings.append(
+                Finding("ledger", "error", str(path), f"{name}: no longer explicitly unmeasured")
+            )
+        for field_name, value in row.items():
+            if field_name in PENDING_EXEMPT_FIELDS:
+                continue
+            if value is not None:
+                findings.append(
+                    Finding(
+                        "ledger",
+                        "error",
+                        str(path),
+                        f"{name}: {field_name} coerced to {value!r} (must stay pending)",
+                    )
+                )
+    return findings
+
+
+def check_pending_coercion(repo_root: Path) -> list[Finding]:
+    """An unrun row stays a row with null metrics: never 0, NaN or an estimate.
+
+    benchmarks.js is covered through its equality with benchmarks.json
+    (checked in check_site_assets) plus the bucket parity check.
+    """
+    findings: list[Finding] = []
+    json_path = repo_root / "docs" / "data" / "benchmarks.json"
+    if json_path.is_file():
+        try:
+            payload = json.loads(json_path.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            payload = None  # already reported by check_site_assets
+        if isinstance(payload, dict):
+            findings.extend(pending_problems(json_path, payload.get("tiers") or []))
+    snapshot = repo_root / MERGED_SNAPSHOT
+    if snapshot.is_file():
+        try:
+            merged = json.loads(snapshot.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            findings.append(Finding("ledger", "error", str(snapshot), "invalid JSON snapshot"))
+            return findings
+        pending = merged.get("pending_tiers")
+        if not isinstance(pending, dict):
+            findings.append(Finding("ledger", "error", str(snapshot), "pending_tiers missing"))
+        else:
+            findings.extend(pending_problems(snapshot, list(pending.values())))
+        for task, candidates in (merged.get("tasks") or {}).items():
+            if not isinstance(candidates, dict):
+                continue
+            for name, candidate in candidates.items():
+                if not isinstance(candidate, dict):
+                    continue
+                buckets = candidate.get("failure_buckets") or {}
+                for bucket, count in buckets.items():
+                    if bucket not in FAILURE_BUCKETS:
+                        findings.append(
+                            Finding("ledger", "error", str(snapshot), f"{task}/{name}: unknown bucket {bucket}")
+                        )
+                    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                        findings.append(
+                            Finding("ledger", "error", str(snapshot), f"{task}/{name}: {bucket}={count!r} is not a non-negative integer")
+                        )
+                total = sum(
+                    value
+                    for value in buckets.values()
+                    if isinstance(value, int) and not isinstance(value, bool)
+                )
+                failed = candidate.get("failed") or 0
+                if total != failed:
+                    findings.append(
+                        Finding("ledger", "error", str(snapshot), f"{task}/{name}: buckets sum to {total}, failed is {failed}")
+                    )
+                for field_name, value in candidate.items():
+                    if isinstance(value, float) and math.isnan(value):
+                        findings.append(
+                            Finding("ledger", "error", str(snapshot), f"{task}/{name}: {field_name} is NaN")
+                        )
+    return findings
+
+
+def check_bucket_parity(repo_root: Path) -> list[Finding]:
+    """Any bucket count published in the ledger must exist verbatim in the snapshot."""
+    findings: list[Finding] = []
+    js_path = repo_root / "docs" / "data" / "benchmarks.js"
+    if not js_path.is_file():
+        return findings
+    payload = load_js_payload(js_path)
+    if not isinstance(payload, dict):
+        return findings  # already reported by check_site_assets
+    published = [
+        candidate
+        for candidate in payload.get("candidates") or []
+        if isinstance(candidate, dict) and candidate.get("failure_buckets") is not None
+    ]
+    if not published:
+        return findings
+    snapshot = repo_root / MERGED_SNAPSHOT
+    if not snapshot.is_file():
+        findings.append(
+            Finding("ledger", "error", str(js_path), "failure_buckets published but no consolidated snapshot to verify them")
+        )
+        return findings
+    try:
+        merged = json.loads(snapshot.read_text(encoding="utf-8-sig"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return findings  # reported by check_pending_coercion
+    recorded = [
+        candidate.get("failure_buckets")
+        for candidates in (merged.get("tasks") or {}).values()
+        if isinstance(candidates, dict)
+        for candidate in candidates.values()
+        if isinstance(candidate, dict)
+    ]
+    for candidate in published:
+        name = candidate.get("name")
+        buckets = candidate.get("failure_buckets")
+        for bucket, count in (buckets or {}).items():
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                findings.append(
+                    Finding("ledger", "error", str(js_path), f"{name}: {bucket}={count!r} is not a non-negative integer")
+                )
+        if buckets not in recorded:
+            findings.append(
+                Finding("ledger", "error", str(js_path), f"{name}: failure_buckets {buckets} have no exact match in the snapshot")
             )
     return findings
 
@@ -412,6 +570,8 @@ def run_checks(
         elif doc.suffix.lower() in {".html", ".htm"}:
             findings.extend(check_site_links(doc))
     findings.extend(check_site_assets(repo_root))
+    findings.extend(check_pending_coercion(repo_root))
+    findings.extend(check_bucket_parity(repo_root))
 
     tracked = tracked_files if tracked_files is not None else git_tracked_files(repo_root)
     findings.extend(check_artifacts(repo_root, tracked, release_folders))

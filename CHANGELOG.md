@@ -10,6 +10,8 @@ experimental run and are labelled as such.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Added
 
 - Multi-source seed ingestion (`scripts/seed_loader.py`): local JSONL/JSON/CSV,

@@ -19,7 +19,7 @@ def test_package_version_matches_pyproject():
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
     assert __version__ == data["project"]["version"]
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.3.0"
 
 
 def test_the_changelog_documents_the_package_version():

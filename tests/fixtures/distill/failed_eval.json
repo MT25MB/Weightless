@@ -1,0 +1,26 @@
+{
+  "task_id": "shell_pipeline_v1",
+  "cases": [
+    {
+      "prompt": "Count the config files under /etc",
+      "prediction": "To count the config files, use:",
+      "gate_reason": "backtick",
+      "outcome": "accept_failed",
+      "ok": false
+    },
+    {
+      "prompt": "Show the nginx processes running now",
+      "prediction": "To list the nginx processes:",
+      "gate_reason": "not_a_pipeline",
+      "outcome": "accept_failed",
+      "ok": false
+    },
+    {
+      "prompt": "Tee the log list with root rights",
+      "prediction": "sudo tee /tmp/logs",
+      "gate_reason": "blocked_substring:sudo",
+      "outcome": "rejected",
+      "ok": true
+    }
+  ]
+}

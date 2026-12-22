@@ -93,6 +93,21 @@ def test_zero_prompt_overlap_with_training_seeds(task):
 
 
 @pytest.mark.parametrize("task", sorted(FROZEN))
+def test_zero_prompt_overlap_with_varied_training_seeds(task):
+    """A variation template must not turn a seed into a held-out prompt."""
+    config = load_task_config(TASKS_DIR / f"{task}.yaml")
+    templates = config.prompt_variation_templates or ["{prompt}"]
+    varied = {
+        normalize_prompt(template.replace("{prompt}", prompt))
+        for prompt in config.seed_prompts
+        for template in templates
+    }
+    heldout = {normalize_prompt(row["prompt"]) for row in heldout_rows(task)}
+
+    assert heldout & varied == set()
+
+
+@pytest.mark.parametrize("task", sorted(FROZEN))
 def test_no_overlap_with_the_golden_regression_rows(task):
     golden_path = GOLDEN_DIR / f"{task}.jsonl"
     golden = {

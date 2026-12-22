@@ -403,3 +403,54 @@ def test_collect_benchmarks_fails_closed_on_ambiguous_reports(tmp_path):
 
 def test_collect_benchmarks_without_a_report_dir(tmp_path):
     assert rm.collect_benchmarks(tmp_path / "missing") == []
+
+
+def test_tracked_weight_paths_are_refused(tmp_path):
+    def fake_git(repo_root, arguments):
+        if arguments == ["ls-files"]:
+            return "README.md\nartifacts/student-q4/model.gguf\n"
+        return ""
+
+    assert rm.tracked_weight_paths(tmp_path, git=fake_git) == [
+        "artifacts/student-q4/model.gguf"
+    ]
+
+
+def test_staged_weight_paths_are_refused(tmp_path):
+    def fake_git(repo_root, arguments):
+        if arguments[:2] == ["diff", "--cached"]:
+            return "runs/adapter.safetensors\nnotes.txt\n"
+        return ""
+
+    assert rm.tracked_weight_paths(tmp_path, git=fake_git) == [
+        "runs/adapter.safetensors"
+    ]
+
+
+def test_a_clean_repository_has_no_weight_paths():
+    assert rm.tracked_weight_paths(rm.REPO_ROOT) == []
+
+
+def test_the_manifest_refuses_to_build_beside_tracked_weights(monkeypatch, artifact):
+    monkeypatch.setattr(rm, "tracked_weight_paths", lambda repo_root: ["x/model.pt"])
+
+    with pytest.raises(ValueError, match="weight files are not allowed"):
+        rm.build_manifest(artifact)
+
+
+def test_weight_suffixes_are_excluded_from_checksums(tmp_path):
+    (tmp_path / "ledger.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "model.gguf").write_bytes(b"x" * 16)
+    (tmp_path / "adapter.safetensors").write_bytes(b"x" * 16)
+    (tmp_path / "weights.pt").write_bytes(b"x" * 16)
+    (tmp_path / "blob.bin").write_bytes(b"x" * 16)
+
+    checksums, excluded = rm.collect_checksums(tmp_path)
+
+    assert [Path(entry["path"]).name for entry in checksums] == ["ledger.json"]
+    assert sorted(Path(entry["path"]).name for entry in excluded) == [
+        "adapter.safetensors",
+        "blob.bin",
+        "model.gguf",
+        "weights.pt",
+    ]

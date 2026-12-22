@@ -139,6 +139,15 @@ def test_cli_mock_invocation(capsys):
     assert json.loads(capsys.readouterr().out)["event"] == "mock"
 
 
+@pytest.mark.parametrize("task", wc.TASKS)
+def test_cli_mock_mode_answers_every_task(task, capsys):
+    code = wc.main(["--task", task, "--prompt", "some request", "--mock"])
+    captured = capsys.readouterr()
+
+    assert code == 0, captured.err
+    assert captured.out.strip()
+
+
 def test_cli_guardrail_failure_returns_one(capsys, monkeypatch):
     monkeypatch.setattr(wc, "mock_generator", lambda task, quant, prompt: "rm -rf /")
 

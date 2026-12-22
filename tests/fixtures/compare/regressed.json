@@ -1,0 +1,27 @@
+{
+  "status": "synced",
+  "tiers": [
+    {
+      "tier": "tier0_local_rig",
+      "task_type": "shell_pipeline",
+      "quant": "q4_k_m",
+      "measured": true,
+      "verifier_pass_rate": 0.4,
+      "p50_latency_ms": 110.0,
+      "p95_latency_ms": 220.0,
+      "peak_rss_bytes": 120000,
+      "failure_buckets": {
+        "wrapper_leak": 3,
+        "policy_violation": 2
+      }
+    },
+    {
+      "tier": "tier1_constrained_cpu",
+      "measured": false
+    },
+    {
+      "tier": "tier2_extreme_edge",
+      "measured": false
+    }
+  ]
+}

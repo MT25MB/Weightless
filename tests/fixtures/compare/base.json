@@ -1,0 +1,41 @@
+{
+  "status": "synced",
+  "tiers": [
+    {
+      "tier": "tier0_local_rig",
+      "task_type": "shell_pipeline",
+      "quant": "q4_k_m",
+      "measured": true,
+      "verifier_pass_rate": 0.5,
+      "p50_latency_ms": 100.0,
+      "p95_latency_ms": 200.0,
+      "peak_rss_bytes": 100000,
+      "failure_buckets": {
+        "wrapper_leak": 2,
+        "policy_violation": 1
+      }
+    },
+    {
+      "tier": "tier0_local_rig",
+      "task_type": "shell_pipeline",
+      "quant": "q8_0",
+      "measured": true,
+      "verifier_pass_rate": 0.6,
+      "p50_latency_ms": 80.0,
+      "p95_latency_ms": 160.0,
+      "peak_rss_bytes": 200000,
+      "failure_buckets": {
+        "wrapper_leak": 1,
+        "schema_syntax_error": 1
+      }
+    },
+    {
+      "tier": "tier1_constrained_cpu",
+      "measured": false
+    },
+    {
+      "tier": "tier2_extreme_edge",
+      "measured": false
+    }
+  ]
+}

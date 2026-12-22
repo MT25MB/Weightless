@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Opt-in PowerShell 5.1 helpers for dry-run Weightless use.
+Opt-in PowerShell 5.1 helpers for dry-run Weightless release commands.
 
 .DESCRIPTION
 This file is NOT loaded automatically and never edits your $PROFILE.
@@ -10,48 +10,91 @@ Dot-source it from your own profile or terminal session:
 
 Then:
 
-    wl-dry -Prompt "list log files"
-    Invoke-WeightlessDryRun -Task shell_pipeline_v1 -Prompt "count .log files" -AsJson
+    wl-dry compare-fixtures
+    wl-dry -Command sync-check
+    wl-dry -Command compare-fixtures -Execute
+    Invoke-WeightlessDryRun -Command compare -Arguments '--base','a.json','--candidate','b.json'
 
 Every call wraps scripts\weightless_cli.py in its default dry-run mode: it
-prints a verified command and NEVER executes it. Models load only from the
-local D: stores.
+prints the resolved paths and the exact command and NEVER executes it unless
+-Execute is passed explicitly. Trailing -Arguments are forwarded untouched.
+The stores are only checked: nothing is written to C:, and
+artifacts/benchmarks/ and docs/data/benchmarks.js are never mutated.
 #>
 
 $script:WeightlessRepoRoot = Split-Path -Parent $PSScriptRoot
-$script:WeightlessDefaultModel = 'D:\Weightless\v0.1.0\artifacts\student-multi-v6\q4_k_m\student-multi-v6.q4_k_m.gguf'
+$script:WeightlessHome = 'D:\Weightless\v0.1.0'
+$script:OllamaModelsDir = 'D:\OllamaModels'
 
 # Point Ollama at the D: store only when nothing is configured.
 if ([string]::IsNullOrEmpty($env:OLLAMA_MODELS)) {
-    $env:OLLAMA_MODELS = 'D:\OllamaModels'
+    $env:OLLAMA_MODELS = $script:OllamaModelsDir
+}
+
+function Test-WeightlessStore {
+    <# Warn clearly (never write) when a store is off D: or still missing. #>
+    param([string]$Name, [string]$Path, [string]$Expected)
+    if ($Path -ne $Expected) {
+        Write-Warning ("{0}={1}; expected {2} (nothing is written to C:)" -f $Name, $Path, $Expected)
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        Write-Warning ("{0}={1} does not exist yet" -f $Name, $Path)
+        return $false
+    }
+    return $true
 }
 
 function Invoke-WeightlessDryRun {
     [CmdletBinding()]
     param(
-        [ValidateSet('cli_helper_v1', 'shell_pipeline_v1')]
-        [string]$Task = 'cli_helper_v1',
         [Parameter(Mandatory = $true)]
-        [string]$Prompt,
-        [string]$ModelPath = $script:WeightlessDefaultModel,
-        [switch]$AsJson
+        [ValidateSet('preflight', 'eval-paired', 'compare', 'compare-fixtures', 'sync-check', 'manifest')]
+        [string]$Command,
+        [string[]]$Arguments = @(),
+        [switch]$Execute
     )
     $cli = Join-Path $script:WeightlessRepoRoot 'scripts\weightless_cli.py'
     if (-not (Test-Path -LiteralPath $cli)) {
         Write-Error ("weightless_cli.py not found at {0}" -f $cli)
         return 1
     }
-    $cliArguments = @(
-        $cli,
-        '--task', $Task,
-        '--prompt', $Prompt,
-        '--model-path', $ModelPath
-    )
-    if ($AsJson) {
-        $cliArguments += '--json'
+    $homePath = $env:WEIGHTLESS_HOME
+    if ([string]::IsNullOrEmpty($homePath)) {
+        $homePath = $script:WeightlessHome
+    }
+    [void](Test-WeightlessStore 'WEIGHTLESS_HOME' $homePath $script:WeightlessHome)
+    [void](Test-WeightlessStore 'OLLAMA_MODELS' $env:OLLAMA_MODELS $script:OllamaModelsDir)
+    # Forward every trailing argument untouched; --execute is appended only on request.
+    $cliArguments = @($cli, $Command) + $Arguments
+    if ($Execute) {
+        $cliArguments += '--execute'
     }
     & python @cliArguments
     return $LASTEXITCODE
 }
 
 Set-Alias -Name wl-dry -Value Invoke-WeightlessDryRun -Scope Script
+
+function Invoke-WeightlessPreCommitGate {
+    <# Opt-in pre-commit gate: weight audit, then the three offline gates. #>
+    [CmdletBinding()]
+    param([switch]$InstallHook)
+    $gate = Join-Path $script:WeightlessRepoRoot 'scripts\pre_commit_gate.ps1'
+    if (-not (Test-Path -LiteralPath $gate)) {
+        Write-Error ("pre_commit_gate.ps1 not found at {0}" -f $gate)
+        return 1
+    }
+    $shell = 'pwsh'
+    if (Get-Command powershell -ErrorAction SilentlyContinue) {
+        $shell = 'powershell'
+    }
+    $gateArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gate, '-RepoRoot', $script:WeightlessRepoRoot)
+    if ($InstallHook) {
+        $gateArguments += '-InstallHook'
+    }
+    & $shell @gateArguments
+    return $LASTEXITCODE
+}
+
+Set-Alias -Name wl-gate -Value Invoke-WeightlessPreCommitGate -Scope Script

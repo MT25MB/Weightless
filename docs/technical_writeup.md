@@ -118,8 +118,9 @@ python -m pytest -q tests\test_verifier_sanitization.py
 # repeat the q4/q8 comparison on the recorded reports
 python -m pytest -q tests\test_bench_targets.py tests\test_profile_quants.py
 
-# dry-run one prompt through the q4_k_m student (never executes the command)
-python scripts\weightless_cli.py --prompt "list log files" --mock
+# dry-run the release workflow helpers (they print the exact command)
+python scripts\weightless_cli.py sync-check
+python scripts\weightless_cli.py compare-fixtures
 
 # gates
 python -m pytest
@@ -134,3 +135,50 @@ Next steps, in order of expected value:
 2. Measure `tier1_constrained_cpu` on CPU-only hardware with a 2 GB RAM ceiling.
 3. `tier2_extreme_edge` stays pending until a <= 50M-parameter model and a
    tflite export exist.
+
+## (f) v0.3.0 workflow: failure buckets, delta thresholds and fixture gates
+
+This describes the workflow prepared for the next release; it does not claim a
+published tag.
+
+- **Failure buckets.** Every evaluation records exact, mutually exclusive
+  counts under `failure_buckets`: `wrapper_leak` (think blocks, fences or
+  backticks surviving sanitization), `schema_syntax_error` (malformed output
+  after wrapper stripping), `policy_violation` (disallowed tokens, destructive
+  patterns or constraint breaches) and `semantic_miss` (valid and compliant
+  output that fails task semantics). Each failure increments exactly one
+  bucket, so the counts sum to the failed rows; a pending row carries no
+  bucket values at all.
+- **Comparator.** `scripts/compare_runs.py` diffs two snapshots per
+  `(tier|name, task, quant)`: pass rate, p50/p95 latency, tok/s, peak RSS and
+  all four buckets with signed `after - before` deltas, plus a net
+  improvements/regressions summary. `--fail-on-regression` exits non-zero on
+  any measured regression (pass-rate drop, latency or memory increase, grown
+  bucket, or `measured -> pending/unmeasured`), and `--max-<bucket>-delta`
+  sets per-bucket tolerances (for example zero tolerance for `wrapper_leak`
+  and `policy_violation`).
+- **Pending rows are never coerced.** Transitions are explicit:
+  `pending/unmeasured -> measured` (`newly_measured`),
+  `measured -> pending/unmeasured` (`regression_missing`) and
+  `unchanged_pending`. The unrun `tier1_constrained_cpu` and
+  `tier2_extreme_edge` rows keep null metrics - no zeros, no estimates.
+- **Fixture gates.** `tests/fixtures/compare/` holds a passing pair and a
+  regressed snapshot; `.github/workflows/offline-gates.yml` runs the
+  comparator against both with zero-tolerance thresholds and asserts that the
+  passing pair exits `0` while the regressed pair exits non-zero.
+- **Weight tracking stays at zero.** `.gitignore`, the release manifest and
+  the workflow all refuse `\.(gguf|safetensors|bin|pt)$` paths.
+- **Opt-in terminal helpers.** `scripts/weightless_profile.ps1` defines
+  `Invoke-WeightlessDryRun` and the `wl-dry` alias; it is never auto-loaded
+  and never edits `$PROFILE`. It checks that `$env:OLLAMA_MODELS` points at
+  `D:\OllamaModels` and `$env:WEIGHTLESS_HOME` at `D:\Weightless\v0.1.0`,
+  warning on a mismatch and writing nothing to `C:`.
+
+PowerShell 5.1-safe usage (separate lines, no `&&`):
+
+```powershell
+. .\scripts\weightless_profile.ps1
+wl-dry compare-fixtures
+wl-dry -Command compare-fixtures -Execute
+python scripts\weightless_cli.py compare-fixtures --execute
+```

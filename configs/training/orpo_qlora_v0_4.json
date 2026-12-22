@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "name": "orpo_qlora_v0_4",
+  "description": "Offline ORPO/QLoRA recipe for sub-10B Weightless students. Local outputs only; no weights in Git.",
+  "input": {
+    "triplets": "local_outputs/orpo_triplets.jsonl",
+    "fields": ["task", "prompt", "chosen", "rejected", "failure_bucket"],
+    "failure_buckets": [
+      "wrapper_leak",
+      "schema_syntax_error",
+      "policy_violation",
+      "semantic_miss"
+    ],
+    "max_bucket_share": 0.5
+  },
+  "sequence": {
+    "num_ctx": 2048,
+    "answer_budget": 192,
+    "max_seq_len": 1024,
+    "guard": "prompt + chosen + rejected <= max_seq_len; max_seq_len <= num_ctx - 2 * answer_budget"
+  },
+  "masking": {
+    "prompt_tokens": "masked (-100)",
+    "padding": "masked",
+    "sft_term": "chosen completion tokens only",
+    "orpo_term": "chosen and rejected spans, each masked to its own completion"
+  },
+  "qlora": {
+    "load_in_4bit": true,
+    "quant_type": "nf4",
+    "double_quant": true,
+    "compute_dtype": "bf16",
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "orpo": {
+    "beta": 0.1
+  },
+  "optim": {
+    "learning_rate": 5e-05,
+    "batch_size": 2,
+    "grad_accum": 8,
+    "epochs": 1,
+    "warmup_ratio": 0.1,
+    "scheduler": "cosine",
+    "optimizer": "paged_adamw_8bit",
+    "weight_decay": 0.0
+  },
+  "determinism": {
+    "seed": 42,
+    "checkpoint_every_steps": 50,
+    "save_total_limit": 2
+  },
+  "output": {
+    "root": "local_outputs/runs/<run_id>",
+    "checkpoints": "checkpoints",
+    "adapters": "adapters",
+    "logs": "logs",
+    "exports": {
+      "q4_k_m": "exports/q4_k_m",
+      "q8_0": "exports/q8_0"
+    }
+  },
+  "invariants": {
+    "weights_in_git": false,
+    "writes_to_c_drive": false,
+    "mutates_benchmarks": false,
+    "mutates_site_data": false,
+    "pending_rows": "immutable"
+  },
+  "curriculum": {
+    "stage_order": ["sft_distillation", "formatting_schema_stabilization", "orpo_preference"],
+    "ordering_rule": "sft first; formatting next when schema_syntax_error+wrapper_leak share > 0.5 or entropy > 1.0 bits; otherwise orpo",
+    "baseline_bucket_rates": {
+      "wrapper_leak": 0.119,
+      "schema_syntax_error": 0.119,
+      "policy_violation": 0.048,
+      "semantic_miss": 0.0
+    },
+    "baseline_entropy_bits": 1.481,
+    "checkpoint_every_steps": 50,
+    "early_stop": {
+      "trade_trigger": "semantic_miss delta >= +2 over 2 checkpoints while wrapper_leak delta <= -1",
+      "pass_rate_trigger": "verifier_pass_rate drops >= 0.02",
+      "policy_trigger": "any policy_violation increase"
+    },
+    "rollback": "restore the last checkpoint without a semantic_miss rise; at most one rollback per stage"
+  }
+}

@@ -17,7 +17,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
+import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +61,10 @@ EXCLUDED_SUFFIXES = {
     ".7z": "archive",
 }
 
+# Tracked or staged weight files make the manifest refuse to build: a release
+# must never be prepared beside weights committed to Git.
+WEIGHT_PATH_RE = re.compile(r"\.(gguf|safetensors|bin|pt)$", re.IGNORECASE)
+
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -65,6 +72,30 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def git_output(repo_root: Path, arguments: list[str]) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(repo_root), *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return completed.stdout
+
+
+def tracked_weight_paths(
+    repo_root: Path,
+    git: Callable[[Path, list[str]], str] = git_output,
+) -> list[str]:
+    """Tracked or staged paths with a weight suffix; any hit is a hard error."""
+    try:
+        names = git(repo_root, ["ls-files"]).splitlines()
+        names += git(repo_root, ["diff", "--cached", "--name-only"]).splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        # Not a Git checkout (or Git is unavailable): nothing to police here.
+        return []
+    return sorted({name for name in names if WEIGHT_PATH_RE.search(name)})
 
 
 def display_path(path: Path) -> str:
@@ -210,6 +241,12 @@ def build_manifest(
     """Assemble the release manifest without writing it."""
     if not artifact_dir.exists():
         raise FileNotFoundError(f"artifact not found: {artifact_dir}")
+    weight_paths = tracked_weight_paths(REPO_ROOT)
+    if weight_paths:
+        raise ValueError(
+            "tracked or staged weight files are not allowed in the repository: "
+            + ", ".join(weight_paths)
+        )
 
     export_manifest = read_export_manifest(artifact_dir)
     registry = load_student_registry()

@@ -18,6 +18,8 @@ MOCK_RESPONSES = {
         '"timestamp": "1970-01-01T00:00:00Z"}'
     ),
     "regex_builder": r"^[a-z]+$",
+    "sql_query": "SELECT id, name FROM users WHERE active = 1 ORDER BY name LIMIT 10",
+    "shell_pipeline": "find . -type f -name '*.log' | sort | head -10",
 }
 
 

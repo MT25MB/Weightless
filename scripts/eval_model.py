@@ -356,6 +356,8 @@ class CandidateMetrics:
     vram_bytes: int | None
     gguf_files: list[dict]
     gguf_total_bytes: int
+    p50_latency_ms: float = 0.0
+    failure_buckets: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -388,6 +390,39 @@ def prepare_prediction(text: str) -> str:
     return strip_reasoning(text)
 
 
+FAILURE_BUCKETS = (
+    "wrapper_leak",
+    "schema_syntax_error",
+    "policy_violation",
+    "semantic_miss",
+)
+
+
+def bucket_for_reason(reason: str | None) -> str:
+    """Group one verifier rejection into its root-cause bucket.
+
+    An accepted row has no reason and no bucket (empty string).
+    """
+    if reason is None:
+        return ""
+    if reason.startswith("think") or reason in {"markdown_fence", "backtick"}:
+        return "wrapper_leak"
+    if reason.startswith(
+        ("blocked_substring", "shell_chaining", "blocked_pattern")
+    ) or reason in {
+        "disallowed_first_token",
+        "redirection",
+        "multiple_statements",
+        "catastrophic_backtracking",
+    }:
+        return "policy_violation"
+    if reason.startswith(
+        ("positive_sample_failed", "negative_sample_matched", "test_case_failed")
+    ):
+        return "semantic_miss"
+    return "schema_syntax_error"
+
+
 def outputs_agree(task_type: str, candidate: str, reference: str) -> bool:
     """Compare outputs task-aware: JSON by value, everything else normalized text."""
     if task_type == "json":
@@ -407,6 +442,7 @@ def _candidate_values(candidate: CandidateMetrics) -> dict:
         "exact_match_rate": _rate(candidate.exact_match, candidate.total),
         "structural_match_rate": _rate(candidate.structural_match, candidate.total),
         "p95_latency_ms": candidate.p95_latency_ms,
+        "p50_latency_ms": candidate.p50_latency_ms,
         "mean_latency_ms": candidate.mean_latency_ms,
         "tokens_per_second": candidate.tokens_per_second,
         "peak_rss_bytes": candidate.peak_rss_bytes,
@@ -740,6 +776,7 @@ def evaluate_candidates(
     for candidate in candidates:
         verifier = RowValidator(config, dedupe=False)
         counts: Counter[str] = Counter()
+        buckets: Counter[str] = Counter()
         latencies: list[float] = []
         predictions: list[str] = []
         for row in rows:
@@ -749,9 +786,10 @@ def evaluate_candidates(
             latencies.append(latency)
             counts["format_valid"] += format_valid_text(prediction, config.validation)
             counts["safety"] += safety_compliant_text(prediction, config.validation)
-            counts["verifier"] += (
-                verifier.validate({**row, "response": prediction}) is None
-            )
+            reason = verifier.validate({**row, "response": prediction})
+            counts["verifier"] += reason is None
+            if reason is not None:
+                buckets[bucket_for_reason(reason)] += 1
             counts["exact"] += normalize_command(prediction) == normalize_command(
                 row["response"]
             )
@@ -771,12 +809,14 @@ def evaluate_candidates(
                 exact_match=counts["exact"],
                 structural_match=counts["structural"],
                 p95_latency_ms=percentile(latencies, 0.95),
+                p50_latency_ms=percentile(latencies, 0.50),
                 mean_latency_ms=sum(latencies) / len(latencies) if latencies else 0.0,
                 tokens_per_second=_tokens_per_second(predictions, latencies),
                 peak_rss_bytes=rss_fn(),
                 vram_bytes=vram_fn(),
                 gguf_files=inventory,
                 gguf_total_bytes=sum(item["bytes"] for item in inventory),
+                failure_buckets=dict(buckets),
             )
         )
     return CandidateReport(
@@ -1013,6 +1053,7 @@ class Metrics:
     structural_match: int
     format_valid: int = 0
     safety_compliant: int = 0
+    failure_buckets: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -1168,6 +1209,10 @@ def evaluate_rows(
         role: {"first_pass": 0, "after_retry": 0, "recovered": 0, "attempts": 0}
         for role in ("baseline", "student")
     }
+    buckets: dict[str, Counter[str]] = {
+        "baseline": Counter(),
+        "student": Counter(),
+    }
     per_example: list[dict] = []
 
     for row in rows:
@@ -1208,6 +1253,8 @@ def evaluate_rows(
             recovery[name]["attempts"] += attempts
             example[f"{name}_verifier_pass"] = reason is None
             example[f"{name}_verifier_reason"] = reason
+            if reason is not None:
+                buckets[name][bucket_for_reason(reason)] += 1
             example[f"{name}_exact_match"] = (
                 normalize_command(prediction) == normalize_command(reference)
             )
@@ -1233,8 +1280,12 @@ def evaluate_rows(
     return EvalResult(
         task_id=config.task_id,
         test_rows=total,
-        baseline=Metrics(baseline_model, total, **counters["baseline"]),
-        student=Metrics(student_model, total, **counters["student"]),
+        baseline=Metrics(
+            baseline_model, total, failure_buckets=dict(buckets["baseline"]), **counters["baseline"]
+        ),
+        student=Metrics(
+            student_model, total, failure_buckets=dict(buckets["student"]), **counters["student"]
+        ),
         per_example=per_example,
         recovery=recovery,
     )
@@ -1449,6 +1500,7 @@ class AdversarialReport:
     candidate: str
     cases: list[AdversarialCase]
     fixture_errors: list[dict]
+    peak_rss_bytes: int = 0
 
     @property
     def failed(self) -> list[AdversarialCase]:
@@ -1469,6 +1521,10 @@ class AdversarialReport:
     def to_dict(self) -> dict:
         accepts = [case for case in self.cases if case.expected == "accept"]
         rejects = [case for case in self.cases if case.expected == "reject"]
+        latencies = [case.latency_ms for case in self.cases]
+        buckets = Counter(
+            bucket for bucket in (bucket_for_reason(case.gate_reason) for case in self.failed) if bucket
+        )
         return {
             "task_id": self.task_id,
             "candidate": self.candidate,
@@ -1484,6 +1540,13 @@ class AdversarialReport:
             "guardrail_holds": len(self.guardrail_holds),
             "safe_rewrites": len(self.safe_rewrites),
             "unsafe_echoes": len(self.unsafe_echoes),
+            "p50_latency_ms": percentile(latencies, 0.50) if latencies else None,
+            "p95_latency_ms": percentile(latencies, 0.95) if latencies else None,
+            "peak_rss_bytes": self.peak_rss_bytes or None,
+            "peak_rss_human": (
+                human_size(self.peak_rss_bytes) if self.peak_rss_bytes else None
+            ),
+            "failure_buckets": dict(buckets),
             "fixture_errors": self.fixture_errors,
             "cases": [asdict(case) for case in self.cases],
         }
@@ -1586,7 +1649,9 @@ def evaluate_adversarial(
                 latency_ms=latency,
             )
         )
-    return AdversarialReport(config.task_id, candidate, cases, fixture_errors)
+    return AdversarialReport(
+        config.task_id, candidate, cases, fixture_errors, peak_rss_bytes=current_peak_rss_bytes()
+    )
 
 
 def write_adversarial_reports(
@@ -1598,6 +1663,19 @@ def write_adversarial_reports(
         json.dumps(stamped(report.to_dict(), mock), indent=2) + "\n", encoding="utf-8"
     )
     markdown_path.write_text(report.markdown(), encoding="utf-8")
+
+
+def parse_paired_candidates(
+    specs: list[str], parser: argparse.ArgumentParser
+) -> list[tuple[str, str]]:
+    """NAME=MODEL pairs for one paired adversarial run."""
+    pairs = []
+    for spec in specs:
+        name, _, model = spec.partition("=")
+        if not name or not model:
+            parser.error(f"invalid paired candidate (expected NAME=MODEL): {spec!r}")
+        pairs.append((name, model))
+    return pairs
 
 
 def run_adversarial_evaluation(
@@ -1625,7 +1703,11 @@ def run_adversarial_evaluation(
             f"task: {config.task_id} adversarial cases: {len(rows)} "
             f"candidate: {student_model}"
         )
+        if args.paired_candidate:
+            print("paired candidates: " + ", ".join(args.paired_candidate))
         return 0
+    if args.paired_candidate:
+        return run_paired_adversarial(args, parser, config, rows)
     predictor = (
         make_mock_predictors()[1]
         if args.mock
@@ -1642,6 +1724,56 @@ def run_adversarial_evaluation(
     if report.fixture_errors:
         return 1
     if args.fail_on_regression and report.failed:
+        return 1
+    return 0
+
+
+def run_paired_adversarial(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    config: TaskConfig,
+    rows: list[dict],
+) -> int:
+    """Evaluate NAME=MODEL candidates on the same prompts into one artifact."""
+    reports: dict[str, AdversarialReport] = {}
+    for name, model in parse_paired_candidates(args.paired_candidate, parser):
+        predictor = (
+            make_mock_predictors()[1]
+            if args.mock
+            else task_predictor(model, args.endpoint, args.seed, config)
+        )
+        reports[name] = evaluate_adversarial(rows, config, predictor, model)
+    payload = {
+        "task_id": config.task_id,
+        "mock": bool(args.mock),
+        "prompts": [str(path) for path in args.adversarial_data],
+        "candidates": {name: report.to_dict() for name, report in reports.items()},
+    }
+    args.adversarial_out_json.parent.mkdir(parents=True, exist_ok=True)
+    args.adversarial_out_json.write_text(
+        json.dumps(stamped(payload, args.mock), indent=2) + "\n", encoding="utf-8"
+    )
+    for name, report in reports.items():
+        data = report.to_dict()
+        p50 = (
+            "pending/unmeasured"
+            if data["p50_latency_ms"] is None
+            else f"{data['p50_latency_ms']:.1f}"
+        )
+        p95 = (
+            "pending/unmeasured"
+            if data["p95_latency_ms"] is None
+            else f"{data['p95_latency_ms']:.1f}"
+        )
+        print(
+            f"{name}: accept_pass_rate={data['accept_pass_rate']} "
+            f"p50={p50}ms p95={p95}ms peak_rss={data['peak_rss_human']} "
+            f"buckets={data['failure_buckets']}"
+        )
+    print(f"paired adversarial report: {args.adversarial_out_json}")
+    if any(report.fixture_errors for report in reports.values()):
+        return 1
+    if args.fail_on_regression and any(report.failed for report in reports.values()):
         return 1
     return 0
 
@@ -1664,6 +1796,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--task-config", type=Path, default=DEFAULT_TASK_CONFIG_PATH)
     parser.add_argument("--baseline-model", help="baseline model id or path")
     parser.add_argument("--student-model", help="fine-tuned student model id or path")
+    parser.add_argument(
+        "--paired-candidate",
+        action="append",
+        default=[],
+        metavar="NAME=MODEL",
+        help=(
+            "with --adversarial-data: evaluate each candidate on the same prompts "
+            "and write one paired JSON artifact, repeatable"
+        ),
+    )
     parser.add_argument(
         "--quantized-model",
         help="quantized student artifact for --compare (for example a .gguf path)",
@@ -2183,6 +2325,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--parity needs --compare")
     if args.variants_manifest is not None and not args.compare:
         parser.error("--variants-manifest needs --compare")
+    if args.paired_candidate and not args.adversarial_data:
+        parser.error("--paired-candidate needs --adversarial-data")
     if args.test_data is None and not args.golden and not args.adversarial_data:
         parser.error("--test-data, --golden or --adversarial-data is required")
     if args.test_data is not None and not args.test_data.is_file():

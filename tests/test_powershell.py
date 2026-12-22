@@ -233,3 +233,26 @@ def test_profile_helper_defines_the_dry_run_function_and_alias():
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "ok" in completed.stdout
+
+
+def test_wl_dry_resolves_compare_fixtures():
+    shell = find_powershell()
+    if shell is None:
+        pytest.skip("PowerShell is not installed")
+    env = {k: v for k, v in os.environ.items() if k != "OLLAMA_MODELS"}
+    env["WEIGHTLESS_PS_SCRIPT"] = str(PROFILE_SCRIPT)
+    command = (
+        ". $env:WEIGHTLESS_PS_SCRIPT; "
+        "wl-dry compare-fixtures; "
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+    )
+    if os.name == "nt":
+        arguments = ["-ExecutionPolicy", "Bypass", "-Command", command]
+    else:
+        arguments = ["-Command", command]
+
+    completed = run_powershell(shell, arguments, env=env)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "executed: no" in completed.stdout
+    assert "compare_runs.py" in completed.stdout
