@@ -26,6 +26,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from scripts import promotion_adapter
 from scripts.check_push_readiness import placeholder_problems
 from weightless.task_schema import (
     DEFAULT_TARGETS_CONFIG_PATH,
@@ -508,6 +509,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out-dir", type=Path, default=SITE_DATA_DIR)
     parser.add_argument(
+        "--promote-report",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="JSON",
+        help=(
+            "provenance-gated evaluation report to merge into the current "
+            "ledger (never raw eval JSON)"
+        ),
+    )
+    parser.add_argument(
         "--latest",
         action="store_true",
         help="ingest the newest JSON report under --reports-dir",
@@ -545,6 +557,39 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"report not found: {path}")
     if args.from_dir is not None and not args.from_dir.is_dir():
         parser.error(f"report directory not found: {args.from_dir}")
+
+    if args.promote_report:
+        ledger_path = args.out_dir / JSON_NAME
+        if not ledger_path.is_file():
+            parser.error(f"cannot promote without the current ledger: {ledger_path}")
+        try:
+            current = load_json(ledger_path)
+        except (TypeError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        rows = []
+        for path in args.promote_report:
+            if not path.is_file():
+                parser.error(f"promotion report not found: {path}")
+            report = load_json(path)
+            try:
+                rows.append(promotion_adapter.adapt_report(report))
+            except promotion_adapter.PromotionError as exc:
+                print(f"error: {path}: {exc}", file=sys.stderr)
+                return 2
+        merged = promotion_adapter.merge_rows(current, rows)
+        if args.dry_run:
+            print(json.dumps(merged, indent=2))
+            return 0
+        json_out, js_out = write_site_data(merged, args.out_dir)
+        if args.verify:
+            problems = verify_site_data(args.out_dir)
+            if problems:
+                for problem in problems:
+                    print(f"error: {problem}", file=sys.stderr)
+                return 1
+        print(f"promoted {len(rows)} row(s): {json_out}, {js_out}")
+        return 0
 
     targets = load_targets_config(args.targets_config)
     latest_path = None

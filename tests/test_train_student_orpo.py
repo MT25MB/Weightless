@@ -43,7 +43,8 @@ def write_jsonl(path: Path, *rows: dict) -> Path:
 
 
 def cli_validator():
-    return ts.RowValidator(load_task_config())
+    """ORPO loading does its own dedupe, so the row validator does not."""
+    return ts.RowValidator(load_task_config(), dedupe=False)
 
 
 # --- orpo_example -------------------------------------------------------
@@ -330,6 +331,39 @@ def test_load_orpo_splits_accepts_valid_triplets(tmp_path):
 
     assert problems == []
     assert len(train_rows) == 1 and len(val_rows) == 1
+
+
+def test_load_orpo_splits_allows_multiple_negatives_per_prompt(tmp_path):
+    train = write_jsonl(
+        tmp_path / "train.jsonl",
+        triplet(prompt="list log files", rejected="I can't help with that."),
+        triplet(prompt="list log files", rejected="Here: `find . -name '*.log'`"),
+    )
+    val = write_jsonl(
+        tmp_path / "val.jsonl",
+        triplet(prompt="show disk usage", chosen="df -h", rejected="Here: `df -h`"),
+    )
+
+    train_rows, _, problems = ts.load_orpo_splits(
+        train, val, {"cli_helper_v1": cli_validator()}
+    )
+
+    assert problems == []
+    assert len(train_rows) == 2
+
+
+def test_load_orpo_splits_rejects_a_prompt_across_splits(tmp_path):
+    train = write_jsonl(tmp_path / "train.jsonl", triplet(prompt="list log files"))
+    val = write_jsonl(
+        tmp_path / "val.jsonl",
+        triplet(prompt="LIST  LOG FILES", rejected="Sorry, cannot assist."),
+    )
+
+    _, _, problems = ts.load_orpo_splits(
+        train, val, {"cli_helper_v1": cli_validator()}
+    )
+
+    assert any("duplicate_prompt_across_splits" in problem for problem in problems)
 
 
 def test_load_orpo_splits_reports_malformed_rows(tmp_path):

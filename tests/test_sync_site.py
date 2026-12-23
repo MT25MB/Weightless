@@ -19,6 +19,14 @@ def targets():
     return load_targets_config()
 
 
+def test_site_paths_do_not_follow_the_working_directory(tmp_path, monkeypatch):
+    """Repo reads resolve from the module location, never the cwd or a mirror."""
+    monkeypatch.chdir(tmp_path)
+
+    assert ss.SITE_DATA_DIR == REPO_ROOT / "docs" / "data"
+    assert ss.verify_site_data() == []
+
+
 def write_report(tmp_path: Path, name: str, payload: dict) -> Path:
     path = tmp_path / name
     path.write_text(json.dumps(payload), encoding="utf-8")

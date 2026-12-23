@@ -338,7 +338,8 @@ def load_orpo_splits(
     """
     problems: list[str] = []
     splits: list[list[dict]] = []
-    seen: dict[str, str] = {}
+    seen_pairs: dict[str, str] = {}
+    prompt_splits: dict[str, str] = {}
     for label, path in (("train", train_path), ("val", val_path)):
         if not path.is_file():
             raise FileNotFoundError(f"{label} split not found: {path}")
@@ -375,13 +376,23 @@ def load_orpo_splits(
             if normalize_prompt(row["chosen"]) == normalize_prompt(row["rejected"]):
                 problems.append(f"{label}:{line_number}: chosen_equals_rejected")
                 continue
-            key = normalize_prompt(row["prompt"])
-            if key in seen:
+            prompt_key = normalize_prompt(row["prompt"])
+            if prompt_key in prompt_splits and prompt_splits[prompt_key] != label:
                 problems.append(
-                    f"{label}:{line_number}: duplicate_prompt ({seen[key]})"
+                    f"{label}:{line_number}: duplicate_prompt_across_splits "
+                    f"({prompt_splits[prompt_key]})"
                 )
                 continue
-            seen[key] = f"{label}:{line_number}"
+            pair_key = "|".join(
+                normalize_prompt(row[field]) for field in ("prompt", "chosen", "rejected")
+            )
+            if pair_key in seen_pairs:
+                problems.append(
+                    f"{label}:{line_number}: duplicate_pair ({seen_pairs[pair_key]})"
+                )
+                continue
+            seen_pairs[pair_key] = f"{label}:{line_number}"
+            prompt_splits.setdefault(prompt_key, label)
             rows.append(row)
         splits.append(rows)
     return splits[0], splits[1], problems
@@ -501,6 +512,10 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
             "(CPU works; on Windows AMD add torch-directml for inference). "
             "Use --dry-run to inspect the plan offline."
         ) from exc
+
+    # The LoRA adapter is initialized before Trainer applies TrainingArguments.seed,
+    # so seed the process RNG here for a reproducible per-seed adapter.
+    torch.manual_seed(plan.seed)
 
     class CommandDataset(torch.utils.data.Dataset):
         def __init__(self, rows: list[dict]) -> None:
@@ -824,10 +839,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 1
     validators = {config.task_id: RowValidator(config) for config in configs}
+    orpo_validators = {
+        config.task_id: RowValidator(config, dedupe=False) for config in configs
+    }
     try:
         if orpo_settings is not None:
             train_rows, val_rows, problems = load_orpo_splits(
-                args.train_data, args.val_data, validators
+                args.train_data, args.val_data, orpo_validators
             )
         else:
             train_rows, val_rows, problems = load_splits(

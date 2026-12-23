@@ -20,6 +20,7 @@ import re
 import shlex
 import sys
 import time
+import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -142,6 +143,51 @@ def make_http_predictor(
     return predict
 
 
+def make_raw_completion_predictor(
+    endpoint: str,
+    *,
+    max_tokens: int | None = None,
+    stop: list[str] | None = None,
+    timeout: float = 600.0,
+) -> Predictor:
+    """Predict against a llama-server /completion endpoint with the raw prompt.
+
+    The student was trained on format_student_prompt's raw shape, so scoring it
+    through a chat template changes what it sees. This posts the exact training
+    prompt and reads the plain "content" field.
+    """
+
+    def predict(prompt: str) -> str:
+        payload: dict = {
+            "prompt": format_student_prompt(prompt),
+            "temperature": 0,
+            "stream": False,
+        }
+        if max_tokens is not None:
+            payload["n_predict"] = max_tokens
+        if stop is not None:
+            payload["stop"] = stop
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(gd.MAX_RESPONSE_BYTES + 1)
+        if len(body) > gd.MAX_RESPONSE_BYTES:
+            raise OSError("response exceeds MAX_RESPONSE_BYTES")
+        try:
+            data = json.loads(body.decode("utf-8-sig"))
+        except (ValueError, RecursionError) as exc:
+            raise OSError(f"unexpected completion response: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("content"), str):
+            raise OSError(f"unexpected completion payload: {data!r}")
+        return data["content"]
+
+    return predict
+
+
 def task_predictor(
     model: str, endpoint: str, seed: int, config: TaskConfig
 ) -> Predictor:
@@ -149,7 +195,16 @@ def task_predictor(
 
     Answers are trained as one short line; without the cap a student can
     generate for minutes and wrap into prose, which the verifiers reject.
+    A llama-server /completion endpoint keeps the raw training prompt shape;
+    every other endpoint uses the chat/completions path unchanged.
     """
+    resolved = endpoint.rstrip("/")
+    if resolved.endswith("/completion"):
+        return make_raw_completion_predictor(
+            resolved,
+            max_tokens=gd.response_token_budget(config, None),
+            stop=["\n"],
+        )
     return make_http_predictor(
         model,
         endpoint,

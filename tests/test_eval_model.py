@@ -1476,6 +1476,59 @@ def test_task_predictor_caps_each_task(monkeypatch, task, budget):
     assert captured["options"]["stop"] == ["\n"]
 
 
+def test_a_raw_completion_endpoint_keeps_the_training_prompt(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b'{"content": "find . -type f"}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        captured["url"] = request.full_url
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setattr("scripts.eval_model.urllib.request.urlopen", fake_urlopen)
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml")
+
+    predict = em.task_predictor("m", "http://127.0.0.1:8080/completion", 42, config)
+
+    assert predict("list files") == "find . -type f"
+    assert captured["url"] == "http://127.0.0.1:8080/completion"
+    assert captured["payload"]["prompt"] == "Request: list files\nCommand: "
+    assert captured["payload"]["n_predict"] == 96
+    assert captured["payload"]["stop"] == ["\n"]
+    assert captured["payload"]["temperature"] == 0
+
+
+def test_a_raw_completion_endpoint_rejects_a_malformed_payload(monkeypatch):
+    class FakeResponse:
+        def read(self, limit=-1):
+            return b'{"not_content": 1}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        "scripts.eval_model.urllib.request.urlopen",
+        lambda request, timeout=None: FakeResponse(),
+    )
+    config = load_task_config(REPO_ROOT / "configs" / "tasks" / "cli_helper.yaml")
+    predict = em.task_predictor("m", "http://127.0.0.1:8080/completion", 42, config)
+
+    with pytest.raises(OSError, match="unexpected completion payload"):
+        predict("list files")
+
+
 @pytest.mark.parametrize(
     ("reason", "bucket"),
     [
