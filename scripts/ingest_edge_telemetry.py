@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +38,26 @@ BUCKETS = (
 )
 METRIC_FIELDS = ("p50_ms", "p95_ms", "peak_rss_mb")
 DEFAULT_OUT = Path("local_outputs") / "edge_snapshots" / "edge-telemetry.json"
+# v0.5.0 provenance contract: a row is measurable only with all of these.
+PROVENANCE_FIELDS = (
+    "host_ram_mb",
+    "accel_backend",
+    "quant_format",
+    "seed_count",
+    "is_measured",
+    "golden_sha256",
+    "artifact_sha256",
+    "run_id",
+    "timestamp",
+    "harness_commit",
+    "warmup_n",
+)
+RAM_ENVELOPE_MB = {"tier1_constrained_cpu": 2048, "tier2_extreme_edge": 512}
+TIER_QUANT = {"tier1_constrained_cpu": "q4_k_s", "tier2_extreme_edge": "int8"}
+ACCEL_BACKENDS = ("cpu", "npu")
+HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+ISO_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 
 class TelemetryError(ValueError):
@@ -61,11 +82,95 @@ def load_telemetry(path: Path) -> list[dict]:
     return rows
 
 
+def provenance_problems(row: dict, tier: str) -> list[str]:
+    """The v0.5.0 provenance contract: typed fields, capped by the tier envelope."""
+    problems = [
+        f"missing provenance: {field}"
+        for field in PROVENANCE_FIELDS
+        if field not in row
+    ]
+    envelope = RAM_ENVELOPE_MB[tier]
+    if "host_ram_mb" in row:
+        host = row.get("host_ram_mb")
+        enforced = row.get("enforced_cap_mb")
+        if (
+            isinstance(host, bool)
+            or not isinstance(host, (int, float))
+            or not math.isfinite(host)
+            or host <= 0
+        ):
+            problems.append(f"host_ram_mb must be a positive number, got {host!r}")
+        elif host > envelope and not (
+            isinstance(enforced, (int, float))
+            and not isinstance(enforced, bool)
+            and 0 < enforced <= envelope
+        ):
+            problems.append(
+                f"host_ram_mb {host:g} exceeds the {tier} envelope {envelope} MB"
+            )
+    backend = row.get("accel_backend")
+    if "accel_backend" in row and backend not in ACCEL_BACKENDS:
+        problems.append(
+            f"accel_backend must be one of {list(ACCEL_BACKENDS)}, got {backend!r}"
+        )
+    quant = row.get("quant_format")
+    if "quant_format" in row and quant != TIER_QUANT[tier]:
+        problems.append(
+            f"quant_format must be {TIER_QUANT[tier]!r} for {tier}, got {quant!r}"
+        )
+    seed_count = row.get("seed_count")
+    if "seed_count" in row and (
+        isinstance(seed_count, bool)
+        or not isinstance(seed_count, int)
+        or seed_count < 1
+    ):
+        problems.append("seed_count must be a positive integer")
+    if "is_measured" in row and row.get("is_measured") is not True:
+        problems.append("is_measured must be true")
+    for field in ("golden_sha256", "artifact_sha256"):
+        value = row.get(field)
+        if field in row and (
+            not isinstance(value, str) or not HEX64_RE.match(value)
+        ):
+            problems.append(f"{field} must be a 64-hex digest")
+    run_id = row.get("run_id")
+    if "run_id" in row and (not isinstance(run_id, str) or not run_id.strip()):
+        problems.append("run_id must be a non-empty string")
+    timestamp = row.get("timestamp")
+    if "timestamp" in row and (
+        not isinstance(timestamp, str) or not ISO_UTC_RE.match(timestamp)
+    ):
+        problems.append("timestamp must be an ISO-8601 UTC string")
+    commit = row.get("harness_commit")
+    if "harness_commit" in row and (
+        not isinstance(commit, str) or not COMMIT_RE.match(commit)
+    ):
+        problems.append("harness_commit must be a 7-40 hex commit")
+    warmup = row.get("warmup_n")
+    if "warmup_n" in row and (
+        isinstance(warmup, bool) or not isinstance(warmup, int) or warmup < 0
+    ):
+        problems.append("warmup_n must be a non-negative integer")
+    peak = row.get("peak_rss_mb")
+    if (
+        isinstance(peak, (int, float))
+        and not isinstance(peak, bool)
+        and peak > envelope
+    ):
+        problems.append(
+            f"peak_rss_mb {peak:g} exceeds the {tier} envelope {envelope} MB"
+        )
+    return problems
+
+
 def row_problems(row: dict, *, min_samples: int) -> list[str]:
     """Why a row may not be promoted; empty means it is a valid measurement."""
     problems = []
-    if row.get("tier") not in TIERS:
-        problems.append(f"unknown tier {row.get('tier')!r}")
+    tier = row.get("tier")
+    if tier not in TIERS:
+        problems.append(f"unknown tier {tier!r}")
+    else:
+        problems.extend(provenance_problems(row, tier))
     if row.get("status") != "measured":
         problems.append(f"status is {row.get('status')!r}, not 'measured'")
     samples = row.get("samples")
@@ -135,6 +240,16 @@ def measured_row(row: dict) -> dict:
         "peak_rss_human": f"{peak / 1024 ** 2:.1f} MiB",
         "verifier_pass_rate": round((samples - sum(buckets.values())) / samples, 3),
         "failure_buckets": buckets,
+        "provenance": {
+            **{field: row.get(field) for field in PROVENANCE_FIELDS},
+            "spread_status": (
+                "computed"
+                if isinstance(row.get("seed_count"), int)
+                and not isinstance(row.get("seed_count"), bool)
+                and row["seed_count"] >= 3
+                else "uncomputed_spread"
+            ),
+        },
         "note": f"measured from {samples} samples",
     }
 

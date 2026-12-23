@@ -15,21 +15,35 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def telemetry(**overrides) -> dict:
+    tier = overrides.get("tier", "tier1_constrained_cpu")
     row = {
-        "tier": "tier1_constrained_cpu",
+        "tier": tier,
         "status": "measured",
         "samples": 40,
         "p50_ms": 120.0,
         "p95_ms": 400.0,
         "peak_rss_mb": 900.0,
         "failure_buckets": {"wrapper_leak": 2, "semantic_miss": 3},
+        "host_ram_mb": 2048 if tier == "tier1_constrained_cpu" else 512,
+        "accel_backend": "cpu",
+        "quant_format": "q4_k_s" if tier == "tier1_constrained_cpu" else "int8",
+        "seed_count": 1,
+        "is_measured": True,
+        "golden_sha256": "a" * 64,
+        "artifact_sha256": "b" * 64,
+        "run_id": "run-1",
+        "timestamp": "2026-12-23T00:00:00Z",
+        "harness_commit": "0999a1d",
+        "warmup_n": 3,
     }
     row.update(overrides)
     return row
 
 
 def ingest_one(**overrides) -> dict:
-    return it.ingest([telemetry(**overrides)], min_samples=30)["tiers"][0]
+    tier = overrides.get("tier", "tier1_constrained_cpu")
+    payload = it.ingest([telemetry(**overrides)], min_samples=30)
+    return next(row for row in payload["tiers"] if row["tier"] == tier)
 
 
 def write_telemetry(path: Path, *rows: dict) -> Path:
@@ -143,3 +157,74 @@ def test_sync_site_check_stays_green_after_ingestion(tmp_path):
     assert payload["tiers"][1]["p95_latency_ms"] is None
     assert ss.main(["--check"]) == 0
     assert hashlib.sha256(ledger.read_bytes()).hexdigest() == before
+
+
+# --- v0.5.0 provenance contract -----------------------------------------
+
+
+def test_a_missing_provenance_field_keeps_a_row_pending():
+    row = telemetry()
+    del row["run_id"]
+
+    result = it.ingest([row], min_samples=30)["tiers"][0]
+
+    assert result["measured"] is False
+    assert "missing provenance: run_id" in result["note"]
+
+
+def test_an_invalid_sha_digest_keeps_a_row_pending():
+    result = ingest_one(artifact_sha256="not-a-digest")
+
+    assert result["measured"] is False
+    assert "artifact_sha256 must be a 64-hex digest" in result["note"]
+
+
+def test_a_tier1_row_over_its_ram_envelope_is_blocked():
+    result = ingest_one(host_ram_mb=4096)
+
+    assert result["measured"] is False
+    assert "exceeds the tier1_constrained_cpu envelope 2048 MB" in result["note"]
+    assert result["p95_latency_ms"] is None
+
+
+def test_a_tier2_row_over_its_ram_envelope_is_blocked():
+    result = ingest_one(tier="tier2_extreme_edge", host_ram_mb=1024)
+
+    assert result["measured"] is False
+    assert "exceeds the tier2_extreme_edge envelope 512 MB" in result["note"]
+
+
+def test_an_enforced_cap_within_the_envelope_is_accepted():
+    result = ingest_one(host_ram_mb=4096, enforced_cap_mb=2048)
+
+    assert result["measured"] is True
+
+
+def test_a_peak_rss_over_the_envelope_is_blocked():
+    result = ingest_one(peak_rss_mb=3000)
+
+    assert result["measured"] is False
+    assert "peak_rss_mb 3000 exceeds" in result["note"]
+
+
+def test_the_quant_format_must_match_the_tier():
+    result = ingest_one(quant_format="int8")
+
+    assert result["measured"] is False
+    assert "quant_format must be 'q4_k_s'" in result["note"]
+
+
+def test_a_measured_row_preserves_its_provenance():
+    row = ingest_one(seed_count=3)
+
+    assert row["provenance"]["run_id"] == "run-1"
+    assert row["provenance"]["host_ram_mb"] == 2048
+    assert row["provenance"]["quant_format"] == "q4_k_s"
+    assert row["provenance"]["seed_count"] == 3
+    assert row["provenance"]["spread_status"] == "computed"
+
+
+def test_a_single_seed_is_flagged_uncomputed_spread():
+    row = ingest_one(seed_count=1)
+
+    assert row["provenance"]["spread_status"] == "uncomputed_spread"
