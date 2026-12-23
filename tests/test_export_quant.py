@@ -262,7 +262,7 @@ def test_q8_profile_is_recorded_in_the_manifest(tmp_path, monkeypatch):
     assert manifest["quantization_command"] == [
         "llama-quantize",
         str(tmp_path / "out" / "student.gguf"),
-        str(tmp_path / "out" / "student.q8_0.gguf"),
+        str(tmp_path / "out" / "weightless-student-q8_0.gguf"),
         "Q8_0",
     ]
     assert manifest["export_status"] == "prepared"
@@ -384,7 +384,7 @@ def test_base_model_gguf_conversion_uses_merged_model(tmp_path, monkeypatch):
     assert manifest["export_format"] == "gguf"
     preparation = manifest["preparation_commands"][0]
     assert str(tmp_path / "out" / "merged") in preparation
-    assert manifest["quantized_artifact"].endswith("adapter.f16.gguf")
+    assert manifest["quantized_artifact"].endswith("weightless-adapter-f16.gguf")
     assert manifest["quantization_status"] == "prepared"
 
 

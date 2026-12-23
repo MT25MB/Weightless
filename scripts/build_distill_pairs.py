@@ -262,6 +262,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--temperature", type=float, default=0.7)
     parser.add_argument(
+        "--max-bucket-share",
+        type=float,
+        default=0.5,
+        help="hard cap on each bucket's share of the failure set (exit non-zero if exceeded)",
+    )
+    parser.add_argument(
+        "--advisory-bucket-share",
+        type=float,
+        default=0.3,
+        help="advisory threshold on each bucket's share (warning-only unless --strict-advisory)",
+    )
+    parser.add_argument(
+        "--strict-advisory",
+        action="store_true",
+        help="treat the advisory bucket-share as a hard failure",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=DEFAULT_HOME / "data" / "distill_pairs" / "pairs.jsonl",
@@ -288,6 +305,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.samples < 1:
         parser.error("--samples must be >= 1")
+    if not 0 < args.max_bucket_share <= 1:
+        parser.error("--max-bucket-share must be within (0, 1]")
+    if not 0 < args.advisory_bucket_share <= 1:
+        parser.error("--advisory-bucket-share must be within (0, 1]")
     problem = loopback_problem(args.endpoint)
     if problem:
         print(f"error: {problem}", file=sys.stderr)
@@ -313,6 +334,35 @@ def main(argv: list[str] | None = None) -> int:
     counts = {bucket: 0 for bucket in FAILURE_BUCKETS}
     for row in failures:
         counts[row["failure_bucket"]] += 1
+    total = len(failures)
+    hard_violations = []
+    advisory_violations = []
+    for bucket in FAILURE_BUCKETS:
+        share = counts[bucket] / total if total else 0.0
+        if share > args.max_bucket_share:
+            hard_violations.append((bucket, counts[bucket], share))
+        if share > args.advisory_bucket_share:
+            advisory_violations.append((bucket, counts[bucket], share))
+    if hard_violations:
+        for bucket, count, share in hard_violations:
+            print(
+                f"error: {bucket} share {share:.1%} ({count}/{total}) exceeds "
+                f"hard cap {args.max_bucket_share:.1%}",
+                file=sys.stderr,
+            )
+        return 1
+    if advisory_violations:
+        for bucket, count, share in advisory_violations:
+            print(
+                f"advisory: {bucket} share {share:.1%} ({count}/{total}) exceeds "
+                f"{args.advisory_bucket_share:.1%}",
+                file=sys.stderr,
+            )
+        if args.strict_advisory:
+            print("error: strict-advisory: bucket-share advisory breached", file=sys.stderr)
+            return 1
+    elif total:
+        print("advisory: all bucket shares within threshold")
     risky = [
         row
         for row in failures

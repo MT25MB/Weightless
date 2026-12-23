@@ -29,6 +29,7 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 from weightless.storage import drive_problems
 
 SCHEMA_VERSION = 2
+WEIGHTLESS_PREFIX = "weightless-"
 QUANT_COMMANDS = {
     "none": None,
     "q4_k_m": ["llama-quantize", "{input}", "{output}", "Q4_K_M"],
@@ -74,6 +75,66 @@ def human_size(num_bytes: int) -> str:
             return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
         value /= 1024
     return f"{value:.1f} TiB"
+
+
+def weightless_model_name(base: str, quant_type: str) -> str:
+    """Generate a ``weightless-`` prefixed GGUF export identifier.
+
+    Format: ``weightless-{base}-{quant_type}.gguf`` where ``base`` is the
+    sanitized checkpoint/model name and ``quant_type`` is the quantization
+    profile (e.g. ``q4_k_m``, ``q8_0``).
+    """
+    safe_base = "".join(c if c.isalnum() or c in "-_" else "-" for c in base)
+    safe_base = safe_base.strip("-") or "model"
+    return f"{WEIGHTLESS_PREFIX}{safe_base}-{quant_type}.gguf"
+
+
+def validate_weightless_name(name: str) -> str | None:
+    """Validate that an export/model identifier starts with ``weightless-``.
+
+    Returns None when the name is compliant, or a problem description when it
+    is not.
+    """
+    if not isinstance(name, str) or not name:
+        return "export name is empty"
+    if not name.startswith(WEIGHTLESS_PREFIX):
+        return (
+            f"export name {name!r} does not start with the "
+            f"'{WEIGHTLESS_PREFIX}' prefix"
+        )
+    # The part after the prefix must be non-empty and not just a quant suffix.
+    remainder = name[len(WEIGHTLESS_PREFIX):]
+    if not remainder or remainder.startswith("-") or remainder.endswith("-"):
+        return f"export name {name!r} has an empty base after the prefix"
+    return None
+
+
+def generate_modelfile_draft(
+    model_name: str,
+    gguf_path: Path,
+    quant_type: str,
+    *,
+    temperature: float = 0.0,
+    num_ctx: int = 2048,
+) -> str:
+    """Generate an Ollama Modelfile draft for a ``weightless-`` prefixed model.
+
+    The Modelfile references a local GGUF and declares the model family so it
+    can be served via Ollama's ``/api/generate`` endpoint.
+    """
+    problem = validate_weightless_name(model_name)
+    if problem is not None:
+        raise ValueError(f"invalid model name for Modelfile: {problem}")
+    return "\n".join(
+        [
+            f"FROM {gguf_path}",
+            f"PARAMETER temperature {temperature}",
+            f"PARAMETER num_ctx {num_ctx}",
+            'TEMPLATE "{{ .Prompt }}"',
+            f'SYSTEM "You are {model_name}, a quantized Weightless student model ({quant_type})."',
+            "",
+        ]
+    )
 
 
 def build_quantization_command(quant_type: str, source: Path, target: Path) -> list[str] | None:
@@ -177,7 +238,7 @@ def plan_export(
             notes.append("adapter checkpoints need --base-model to export GGUF")
         converter, quantizer = find_llama_cpp_tools(llama_cpp_dir)
         source_is_gguf = primary.suffix.lower() == ".gguf"
-        gguf_input = primary if source_is_gguf else out_dir / f"{source_label}.f16.gguf"
+        gguf_input = primary if source_is_gguf else out_dir / weightless_model_name(source_label, "f16")
         if not source_is_gguf:
             hf_source = merged_dir if adapter_merged else checkpoint
             preparation_commands.append(
@@ -195,7 +256,7 @@ def plan_export(
         if quant_type == "gguf":
             quantized_target = gguf_input
         else:
-            quantized_target = out_dir / f"{source_label}.{quant_type}.gguf"
+            quantized_target = out_dir / weightless_model_name(source_label, quant_type)
             command = [
                 quantizer or "llama-quantize",
                 str(gguf_input),
@@ -213,7 +274,7 @@ def plan_export(
         quantized_target = out_dir / "onnx"
         export_format = "onnx"
     elif quant_type != "none":
-        quantized_target = out_dir / f"{primary.stem}.{quant_type}{primary.suffix}"
+        quantized_target = out_dir / weightless_model_name(primary.stem, quant_type)
         command = build_quantization_command(quant_type, primary, quantized_target)
 
     return {
