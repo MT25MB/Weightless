@@ -141,7 +141,7 @@ def score_candidate(rows: list[dict], predictor, name: str) -> dict:
 
 def pending_benchmark(name: str) -> dict:
     """An unrun frontier benchmark: explicit pending with null metrics."""
-    return {
+    entry = {
         "benchmark": name,
         "measured": False,
         "pass_rate": None,
@@ -151,6 +151,25 @@ def pending_benchmark(name: str) -> dict:
         "failure_buckets": None,
         "note": "unmeasured: no offline adapter yet",
     }
+    if name == "mbpp_v1":
+        # AST-only: structural checks are the maximum offline claim.
+        entry.update(
+            {
+                "rate_name": "structural_pass_rate",
+                "comparison": "ast_only",
+                "functional_pass_rate": None,
+                "execution": "not_allowed",
+            }
+        )
+    elif name == "gsm8k_v1":
+        entry.update(
+            {
+                "rate_name": "exact_match",
+                "comparison": "exact_rational",
+                "float_tolerance": False,
+            }
+        )
+    return entry
 
 
 def ollama_generate(
