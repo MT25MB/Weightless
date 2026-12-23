@@ -72,10 +72,21 @@ def row_key(row: dict) -> str:
 
 
 def rows_by_key(payload: dict) -> dict[str, dict]:
-    """Every named tier or candidate row of a snapshot, keyed by row_key."""
+    """Every named tier or candidate row of a snapshot, keyed by row_key.
+
+    A collection that is present but not a list is refused: silently treating
+    it as empty would let a malformed snapshot compare as "no regressions".
+    """
     rows: dict[str, dict] = {}
     for collection in ("tiers", "candidates"):
-        for row in payload.get(collection) or []:
+        entries = payload.get(collection)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise TypeError(
+                f"{collection} must be a list of rows, got {type(entries).__name__}"
+            )
+        for row in entries:
             if not isinstance(row, dict):
                 continue
             key = row_key(row)
@@ -360,10 +371,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         base = load_snapshot(args.base)
         candidate = load_snapshot(args.candidate)
+        entries = compare(base, candidate)
     except (OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    entries = compare(base, candidate)
     regressions = sum(1 for entry in entries if entry["regression"])
     thresholds = {bucket: getattr(args, f"max_{bucket}_delta") for bucket in BUCKETS}
     breaches = threshold_breaches(entries, thresholds)

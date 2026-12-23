@@ -36,6 +36,16 @@ def test_valid_command_accepted(validator):
     assert validator.validate(row) is None
 
 
+def test_an_empty_prompt_is_rejected(validator):
+    row = make_row("", "find . -type f")
+    assert validator.validate(row) == "empty_prompt"
+
+
+def test_a_whitespace_prompt_is_rejected(validator):
+    row = make_row("   \t ", "find . -type f")
+    assert validator.validate(row) == "empty_prompt"
+
+
 def test_multi_line_output_rejected(validator):
     row = make_row("list log files", "find .\ngrep TODO")
     assert validator.validate(row) == "multi_line"

@@ -5,6 +5,7 @@ Loaders are filesystem-only: no network calls, no API keys, no GPU required.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -326,12 +327,18 @@ def load_student_registry(
         raise ConfigError(f"invalid student registry {path}: {exc}") from exc
 
 
+TASK_NAME_RE = re.compile(r"^[a-z0-9_]+$")
+
+
 def task_limits(task: str) -> ValidationRules | None:
     """The shipped task config's deterministic rules, when the file exists.
 
     An installed wheel may not carry configs/; callers then keep their shape
-    and safety checks without the config-driven caps.
+    and safety checks without the config-driven caps. The task name must be a
+    plain identifier: it is joined into a path, so a traversal is refused.
     """
+    if not TASK_NAME_RE.match(task):
+        raise ValueError(f"unsafe task name: {task!r}")
     path = DEFAULT_TASK_CONFIG_PATH.parent / f"{task}.yaml"
     if not path.is_file():
         return None

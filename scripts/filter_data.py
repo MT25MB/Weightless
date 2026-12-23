@@ -27,7 +27,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from weightless.guardrails import split_pipeline
+from weightless.guardrails import split_pipeline, unquoted_operator
 from weightless.storage import drive_problems
 from weightless.task_schema import (
     DEFAULT_TASK_CONFIG_PATH,
@@ -323,7 +323,7 @@ class ShellPipelineChecker:
                 if marker in response:
                     return f"shell_chaining:{marker}"
             return "shell_chaining"
-        if ">" in response:
+        if unquoted_operator(response) is not None:
             return "redirection"
         stages = split_pipeline(response)
         if stages is None:
@@ -450,6 +450,8 @@ class RowValidator:
         prompt, response = row["prompt"], row["response"]
         if not isinstance(prompt, str) or not isinstance(response, str):
             return "invalid_field_type"
+        if not prompt.strip():
+            return "empty_prompt"
         if row["task_id"] != self.task_id:
             return "task_id_mismatch"
 

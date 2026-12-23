@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from weightless.task_schema import load_teacher_config
+from weightless.task_schema import load_teacher_config, task_limits
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = REPO_ROOT / "configs"
@@ -26,6 +26,18 @@ def cli_helper():
 
 def test_targets_define_all_hardware_tiers(targets):
     assert REQUIRED_TIERS <= set(targets["tiers"])
+
+
+def test_task_limits_loads_a_shipped_task():
+    rules = task_limits("cli_helper")
+
+    assert rules is not None
+    assert rules.max_chars == 240
+
+
+def test_task_limits_refuses_a_path_shaped_task_name():
+    with pytest.raises(ValueError, match="unsafe task name"):
+        task_limits("..\\..\\secret")
 
 
 @pytest.mark.parametrize("tier_name", sorted(REQUIRED_TIERS))

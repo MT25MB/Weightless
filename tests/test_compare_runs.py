@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from scripts import compare_runs as cr
 
 
@@ -15,6 +17,26 @@ def snapshot(*rows: dict, collection: str = "tiers") -> dict:
 
 def tier(name: str, measured: bool = True, **metrics) -> dict:
     return {"tier": name, "measured": measured, **metrics}
+
+
+def test_a_non_list_collection_is_refused_instead_of_ignored():
+    with pytest.raises(TypeError, match="candidates must be a list"):
+        cr.rows_by_key({"candidates": {"q4_k_m": {"total": 5}}})
+
+
+def test_main_reports_a_malformed_snapshot_cleanly(tmp_path, capsys):
+    base = tmp_path / "base.json"
+    base.write_text(
+        json.dumps({"tiers": [{"tier": "t", "measured": True, "p95_latency_ms": 1.0}]}),
+        encoding="utf-8",
+    )
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"candidates": {"q4_k_m": {}}}), encoding="utf-8")
+
+    code = cr.main(["--base", str(base), "--candidate", str(bad)])
+
+    assert code == 1
+    assert "candidates must be a list" in capsys.readouterr().err
 
 
 def test_measured_rows_report_numeric_deltas():

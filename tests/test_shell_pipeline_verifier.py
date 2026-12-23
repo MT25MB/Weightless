@@ -51,6 +51,15 @@ def test_the_config_is_a_pipeline_task(config):
     assert "find" in config.validation.allowed_first_tokens
 
 
+def test_input_redirection_is_rejected():
+    assert check_shell_pipeline("sort < input.txt") == "redirection"
+
+
+def test_a_quoted_comparison_is_not_a_redirection():
+    assert check_shell_pipeline("awk '$1 < 10' access.log | sort") is None
+    assert check_shell_pipeline("awk '{ print $1 > 10 }' access.log | sort") is None
+
+
 def test_every_golden_row_is_accepted(config):
     rows = [json.loads(line) for line in GOLDEN.read_text(encoding="utf-8").splitlines()]
     validator = fd.RowValidator(config, dedupe=False)

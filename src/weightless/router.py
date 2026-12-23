@@ -16,6 +16,7 @@ from pathlib import Path
 
 from weightless.guardrails import TASKS, GuardrailError, strip_reasoning, validate
 from weightless.prompts import format_student_prompt
+from weightless.task_schema import is_local_endpoint
 
 QUANTS = ("Q8_0", "Q4_K_M")
 QUANT_SUFFIX = {"Q8_0": "q8_0", "Q4_K_M": "q4_k_m"}
@@ -73,6 +74,11 @@ class WeightlessRouter:
         raise FileNotFoundError(f"no {quant} GGUF for {task} under {root}")
 
     def _http_generate(self, task: str, quant: str, prompt: str) -> str:
+        if not is_local_endpoint(self.ollama):
+            raise ValueError(
+                "non-local Weightless endpoint violates the local-first policy: "
+                f"{self.ollama!r}"
+            )
         payload = {
             "model": self.served_model,
             "prompt": format_student_prompt(prompt),

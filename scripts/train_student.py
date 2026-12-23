@@ -29,7 +29,17 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from scripts.filter_data import RowValidator
+from scripts import validate_training_config as vtc
+from scripts.build_orpo_triplets import triplet_problems
+from scripts.filter_data import RowValidator, normalize_prompt
+from weightless.orpo import (
+    REJECTED_KEYS,
+    batch_mode,
+    build_orpo_example,
+    collate_orpo,
+    completion_logprobs,
+    compute_orpo_loss,
+)
 from weightless.prompts import format_student_prompt
 from weightless.storage import drive_problems
 from weightless.task_schema import (
@@ -110,6 +120,8 @@ class TrainingPlan:
     max_seq_len: int = DEFAULT_MAX_SEQ_LEN
     device: str = "auto"
     resolved_device: str | None = None
+    # None keeps the SFT-only path; a number enables the ORPO objective.
+    orpo_beta: float | None = None
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -123,6 +135,11 @@ class TrainingPlan:
             f"lora_r={self.lora_r} max_seq_len={self.max_seq_len} "
             f"device={self.resolved_device or self.device} output_dir={self.output_dir}"
         )
+
+
+def training_mode(plan: TrainingPlan) -> str:
+    """``orpo`` when the plan carries a beta, else the unchanged SFT path."""
+    return "orpo" if plan.orpo_beta is not None else "sft"
 
 
 def resolve_student(
@@ -156,6 +173,7 @@ TRAINING_MANIFEST_FIELDS = (
     "gradient_accumulation_steps",
     "max_seq_len",
     "device",
+    "orpo_beta",
 )
 
 
@@ -195,7 +213,42 @@ def validate_training_manifest(payload: object) -> list[str]:
     resolved = payload.get("resolved_device")
     if resolved is not None and not isinstance(resolved, str):
         problems.append("resolved_device must be null or a string")
+    orpo_beta = payload.get("orpo_beta")
+    if orpo_beta is not None and (
+        isinstance(orpo_beta, bool)
+        or not isinstance(orpo_beta, (int, float))
+        or orpo_beta < 0
+    ):
+        problems.append("orpo_beta must be null or a non-negative number")
     return problems
+
+
+@dataclass(frozen=True)
+class OrpoSettings:
+    """The subset of the ORPO recipe the trainer consumes."""
+
+    beta: float
+    max_seq_len: int
+    answer_budget: int
+
+
+def load_orpo_settings(path: Path) -> OrpoSettings:
+    """Read and validate the ORPO training config (read-only)."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read ORPO config {path}: {exc}") from exc
+    problems = vtc.validate(payload)
+    if problems:
+        raise ValueError(f"invalid ORPO config {path}: {'; '.join(problems)}")
+    try:
+        return OrpoSettings(
+            beta=float(payload["orpo"]["beta"]),
+            max_seq_len=int(payload["sequence"]["max_seq_len"]),
+            answer_budget=int(payload["sequence"]["answer_budget"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"ORPO config {path} is missing a required value: {exc}") from exc
 
 
 def build_example(
@@ -268,6 +321,67 @@ def load_splits(
             if reason is not None:
                 problems.append(f"{label}:{line_number}: {reason}")
                 continue
+            rows.append(row)
+        splits.append(rows)
+    return splits[0], splits[1], problems
+
+
+def load_orpo_splits(
+    train_path: Path,
+    val_path: Path,
+    validators: dict[str, RowValidator],
+) -> tuple[list[dict], list[dict], list[str]]:
+    """Load ORPO triplets, validating schema, task and the chosen answer.
+
+    Every problem is collected instead of stopping at the first one; the CLI
+    treats any problem as fatal when ORPO is explicitly enabled.
+    """
+    problems: list[str] = []
+    splits: list[list[dict]] = []
+    seen: dict[str, str] = {}
+    for label, path in (("train", train_path), ("val", val_path)):
+        if not path.is_file():
+            raise FileNotFoundError(f"{label} split not found: {path}")
+        rows: list[dict] = []
+        for line_number, line in enumerate(
+            path.read_text(encoding="utf-8-sig").splitlines(), start=1
+        ):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except (json.JSONDecodeError, RecursionError):
+                problems.append(f"{label}:{line_number}: invalid_json")
+                continue
+            schema = triplet_problems(row)
+            if schema:
+                problems.append(f"{label}:{line_number}: " + "; ".join(schema))
+                continue
+            validator = validators.get(row["task"])
+            if validator is None:
+                problems.append(f"{label}:{line_number}: unknown_task")
+                continue
+            reason = validator.validate(
+                {
+                    "prompt": row["prompt"],
+                    "response": row["chosen"],
+                    "task_id": row["task"],
+                    "teacher_model": "orpo_triplets",
+                }
+            )
+            if reason is not None:
+                problems.append(f"{label}:{line_number}: chosen: {reason}")
+                continue
+            if normalize_prompt(row["chosen"]) == normalize_prompt(row["rejected"]):
+                problems.append(f"{label}:{line_number}: chosen_equals_rejected")
+                continue
+            key = normalize_prompt(row["prompt"])
+            if key in seen:
+                problems.append(
+                    f"{label}:{line_number}: duplicate_prompt ({seen[key]})"
+                )
+                continue
+            seen[key] = f"{label}:{line_number}"
             rows.append(row)
         splits.append(rows)
     return splits[0], splits[1], problems
@@ -431,6 +545,72 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
             "attention_mask": torch.stack(mask),
         }
 
+    class OrpoCommandDataset(torch.utils.data.Dataset):
+        """ORPO triplets: prompt masked, chosen and rejected both tokenized."""
+
+        def __init__(self, rows: list[dict]) -> None:
+            self.examples = []
+            for row in rows:
+                prompt_ids = tokenizer(
+                    format_student_prompt(row["prompt"]), add_special_tokens=False
+                )["input_ids"]
+                chosen_ids = tokenizer(row["chosen"], add_special_tokens=False)["input_ids"]
+                rejected_ids = tokenizer(row["rejected"], add_special_tokens=False)["input_ids"]
+                self.examples.append(
+                    build_orpo_example(
+                        prompt_ids,
+                        chosen_ids,
+                        rejected_ids,
+                        tokenizer.eos_token_id,
+                        plan.max_seq_len,
+                    )
+                )
+
+        def __len__(self) -> int:
+            return len(self.examples)
+
+        def __getitem__(self, index: int) -> dict:
+            return self.examples[index]
+
+    class OrpoTrainer(Trainer):
+        """ORPO loss from the same weights: no second reference model."""
+
+        def __init__(self, *args, orpo_beta: float = 0.1, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            self.orpo_beta = orpo_beta
+
+        def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
+            mode = batch_mode(inputs)
+            if mode == "mixed":
+                raise ValueError(
+                    "mixed batch: rejected targets must be present on every row or none"
+                )
+            rejected = None
+            if mode == "orpo":
+                rejected = {key: inputs.pop(key) for key in REJECTED_KEYS}
+            outputs = model(**inputs)
+            if rejected is None:
+                return (outputs.loss, outputs) if return_outputs else outputs.loss
+            chosen_logprobs = completion_logprobs(outputs.logits, inputs["labels"])
+            rejected_outputs = model(
+                input_ids=rejected["rejected_input_ids"],
+                attention_mask=rejected["rejected_attention_mask"],
+            )
+            rejected_logprobs = completion_logprobs(
+                rejected_outputs.logits, rejected["rejected_labels"]
+            )
+            loss, metrics = compute_orpo_loss(
+                chosen_logprobs, rejected_logprobs, self.orpo_beta
+            )
+            if self.model.training:
+                self.log(
+                    {f"orpo/{name}": float(value) for name, value in metrics.items()}
+                )
+            if return_outputs:
+                outputs["loss"] = loss
+                return loss, outputs
+            return loss
+
     device = plan.device if plan.device != "auto" else detect_device()
     if device == "directml":
         # HF Trainer/accelerate do not provide a DirectML training backend;
@@ -462,13 +642,23 @@ def _default_backend(plan: TrainingPlan, train_rows: list[dict], val_rows: list[
             plan, use_cpu, detect_eval_strategy_field(TrainingArguments)
         )
     )
-    trainer = Trainer(
-        model=model,
-        args=args,
-        train_dataset=CommandDataset(train_rows),
-        eval_dataset=CommandDataset(val_rows),
-        data_collator=collate,
-    )
+    if training_mode(plan) == "orpo":
+        trainer = OrpoTrainer(
+            model=model,
+            args=args,
+            train_dataset=OrpoCommandDataset(train_rows),
+            eval_dataset=OrpoCommandDataset(val_rows),
+            data_collator=collate_orpo,
+            orpo_beta=plan.orpo_beta or 0.0,
+        )
+    else:
+        trainer = Trainer(
+            model=model,
+            args=args,
+            train_dataset=CommandDataset(train_rows),
+            eval_dataset=CommandDataset(val_rows),
+            data_collator=collate,
+        )
     trainer.train()
     eval_metrics = trainer.evaluate()
 
@@ -567,6 +757,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--learning-rate", type=float, default=DEFAULT_LEARNING_RATE)
     parser.add_argument(
+        "--orpo-config",
+        type=Path,
+        default=None,
+        help="ORPO/QLoRA training config JSON; enables the ORPO objective",
+    )
+    parser.add_argument(
         "--device",
         choices=["auto", "cuda", "directml", "cpu"],
         default="auto",
@@ -594,6 +790,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--gradient-accumulation-steps must be >= 1")
     if args.learning_rate <= 0:
         parser.error("--learning-rate must be > 0")
+    if args.orpo_config is not None and not args.orpo_config.is_file():
+        parser.error(f"ORPO config not found: {args.orpo_config}")
 
     path_problems = path_policy_problems(args)
     if path_problems and not args.allow_c_drive:
@@ -618,17 +816,34 @@ def main(argv: list[str] | None = None) -> int:
         model_id, student = resolve_student(args, registry)
     except KeyError as exc:
         parser.error(str(exc))
+    orpo_settings: OrpoSettings | None = None
+    if args.orpo_config is not None:
+        try:
+            orpo_settings = load_orpo_settings(args.orpo_config)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    validators = {config.task_id: RowValidator(config) for config in configs}
     try:
-        train_rows, val_rows, problems = load_splits(
-            args.train_data,
-            args.val_data,
-            {config.task_id: RowValidator(config) for config in configs},
-        )
+        if orpo_settings is not None:
+            train_rows, val_rows, problems = load_orpo_splits(
+                args.train_data, args.val_data, validators
+            )
+        else:
+            train_rows, val_rows, problems = load_splits(
+                args.train_data, args.val_data, validators
+            )
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     for problem in problems:
         print(f"warning: skipped row {problem}", file=sys.stderr)
+    if orpo_settings is not None and problems:
+        print(
+            "error: ORPO triplets must be well formed; fix the rows above",
+            file=sys.stderr,
+        )
+        return 1
     overlap = sum(1 for problem in problems if "duplicate_" in problem)
     if overlap:
         print(
@@ -651,11 +866,16 @@ def main(argv: list[str] | None = None) -> int:
         max_seq_len=(
             args.max_seq_len
             if args.max_seq_len is not None
-            else (student.max_seq_len if student else DEFAULT_MAX_SEQ_LEN)
+            else (
+                orpo_settings.max_seq_len
+                if orpo_settings is not None
+                else (student.max_seq_len if student else DEFAULT_MAX_SEQ_LEN)
+            )
         ),
         batch_size=args.batch_size,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         learning_rate=args.learning_rate,
+        orpo_beta=orpo_settings.beta if orpo_settings is not None else None,
     )
     if args.dry_run:
         print("[dry-run] no model files written")

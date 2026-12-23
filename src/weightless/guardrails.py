@@ -304,6 +304,29 @@ PIPELINE_FIRST_TOKENS = frozenset(
 PIPELINE_BLOCKED = BLOCKED_SUBSTRINGS + ("sudo", "chmod 777")
 
 
+def unquoted_operator(text: str, operators: str = "><") -> str | None:
+    """First redirection operator outside quotes, or None.
+
+    Mirrors split_pipeline's quoting rules so an operator inside an awk/sed
+    program ('$1 > 10') is not mistaken for a shell redirection.
+    """
+    quote = ""
+    escaped = False
+    for char in text:
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char in operators:
+            return char
+    return None
+
+
 def split_pipeline(text: str) -> list[str] | None:
     """Stages split on unquoted, unescaped pipes; None when a quote never closes."""
     stages: list[str] = []
@@ -350,7 +373,7 @@ def check_shell_pipeline(answer: str) -> str | None:
     for marker in CHAIN_MARKERS:
         if marker in answer:
             return f"shell_chaining:{marker}"
-    if ">" in answer:
+    if unquoted_operator(answer) is not None:
         return "redirection"
     stages = split_pipeline(answer)
     if stages is None:

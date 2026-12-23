@@ -297,6 +297,39 @@ def test_ollama_defaults_to_the_environment(monkeypatch):
     assert WeightlessRouter().ollama == "http://127.0.0.1:9999"
 
 
+def test_a_non_loopback_endpoint_is_refused_before_any_request(monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(request)
+        raise AssertionError("urlopen must not run for a non-local endpoint")
+
+    monkeypatch.setattr("weightless.router.urllib.request.urlopen", fake_urlopen)
+
+    with pytest.raises(ValueError, match="local-first"):
+        WeightlessRouter(ollama="http://evil.example:11434")._http_generate(
+            "cli_helper", "Q4_K_M", "p"
+        )
+
+    assert calls == []
+
+
+def test_the_environment_endpoint_is_held_to_the_loopback_policy(monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(request)
+        raise AssertionError("urlopen must not run for a non-local endpoint")
+
+    monkeypatch.setenv("WEIGHTLESS_OLLAMA", "http://10.0.0.5:11434")
+    monkeypatch.setattr("weightless.router.urllib.request.urlopen", fake_urlopen)
+
+    with pytest.raises(ValueError, match="local-first"):
+        WeightlessRouter()._http_generate("cli_helper", "Q4_K_M", "p")
+
+    assert calls == []
+
+
 def test_python_m_weightless_help_runs():
     completed = subprocess.run(
         [sys.executable, "-m", "weightless", "--help"],
