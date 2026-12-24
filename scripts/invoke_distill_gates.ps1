@@ -29,9 +29,9 @@ if ([string]::IsNullOrEmpty($RepoRoot)) {
     $RepoRoot = Split-Path -Parent $PSScriptRoot
 }
 
-$FailedEval = 'tests\fixtures\distill\failed_eval.json'
-$CleanPairs = 'tests\fixtures\distill\clean_pairs.jsonl'
-$TruncatedPairs = 'tests\fixtures\distill\truncated_pairs.jsonl'
+$FailedEval = 'tests/fixtures/distill/failed_eval.json'
+$CleanPairs = 'tests/fixtures/distill/clean_pairs.jsonl'
+$TruncatedPairs = 'tests/fixtures/distill/truncated_pairs.jsonl'
 
 function Invoke-Gate {
     param([string]$Name, [string[]]$Arguments)
@@ -53,10 +53,10 @@ try {
             exit 1
         }
     }
-    Invoke-Gate 'distill dry run' @('scripts\build_distill_pairs.py', '--dry-run', '--report', $FailedEval)
-    Invoke-Gate 'dataset audit (clean)' @('scripts\audit_distill_dataset.py', '--data', $CleanPairs)
+    Invoke-Gate 'distill dry run' @('scripts/build_distill_pairs.py', '--dry-run', '--report', $FailedEval)
+    Invoke-Gate 'dataset audit (clean)' @('scripts/audit_distill_dataset.py', '--data', $CleanPairs)
 
-    $output = & python scripts\audit_distill_dataset.py --data $TruncatedPairs
+    $output = & python scripts/audit_distill_dataset.py --data $TruncatedPairs
     $code = $LASTEXITCODE
     if ($code -ne 0) {
         Write-Host ("FAIL  dataset audit (truncated) (exit {0})" -f $code) -ForegroundColor Red

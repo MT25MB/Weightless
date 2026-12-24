@@ -576,7 +576,7 @@
       byName[candidate.name] = candidate;
     });
     var baseline = byName['baseline-qwen2.5-0.5b-instruct'];
-    var measured = byName['qwen2.5:7b-gbnf'];
+    var measured = byName['weightless-v0_5-sft-q4_k_m-gbnf'] || byName['qwen2.5:7b-gbnf'];
     if (!baseline || !measured || !measured.measured) return;
 
     var sources = { baseline: baseline, distilled: measured };
@@ -606,7 +606,7 @@
         return task + ' ' + breakdown[task];
       }).join(', ');
       caption.textContent =
-        'Measured: baseline-qwen2.5-0.5b-instruct vs qwen2.5:7b + GBNF ' +
+        'Measured: baseline-qwen2.5-0.5b-instruct vs ' + measured.name + ' ' +
         'from the synced reports (format validity, safety compliance, exact match). ' +
         'Per-task verifier pass rate: ' + detail + '.';
     }
@@ -614,8 +614,7 @@
     if (title) {
       title.textContent =
         'Measured chart comparing baseline-qwen2.5-0.5b-instruct with ' +
-        'qwen2.5:7b plus GBNF grammars on format validity, safety compliance ' +
-        'and exact match.';
+        measured.name + ' on format validity, safety compliance and exact match.';
     }
   }
 

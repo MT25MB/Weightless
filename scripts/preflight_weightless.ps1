@@ -84,7 +84,7 @@ foreach ($probe in '.gguf', '.safetensors', '.bin', '.pt') {
 }
 
 # 4. Teacher config.
-$teacherPath = Join-Path $RepoRoot 'configs\teacher.yaml'
+$teacherPath = Join-Path $RepoRoot 'configs/teacher.yaml'
 $teacherOk = $false
 $teacherDetail = "missing $teacherPath"
 if (Test-Path -LiteralPath $teacherPath) {
@@ -99,7 +99,7 @@ if (Test-Path -LiteralPath $teacherPath) {
 Write-Check 'teacher config' $teacherOk $teacherDetail
 
 # 5. Ledger: pending/unmeasured rows must still be present.
-$ledgerPath = Join-Path $RepoRoot 'docs\data\benchmarks.json'
+$ledgerPath = Join-Path $RepoRoot 'docs/data/benchmarks.json'
 $pendingOk = $false
 $pendingDetail = "missing $ledgerPath"
 if (Test-Path -LiteralPath $ledgerPath) {
@@ -142,8 +142,8 @@ if (-not $SkipGates) {
     try {
         $gates = @(
             @('pytest', 'python', @('-m', 'pytest', '-q')),
-            @('sync check', 'python', @('scripts\sync_site.py', '--check')),
-            @('quality', 'python', @('scripts\check_quality.py'))
+            @('sync check', 'python', @('scripts/sync_site.py', '--check')),
+            @('quality', 'python', @('scripts/check_quality.py'))
         )
         foreach ($gate in $gates) {
             $name = $gate[0]

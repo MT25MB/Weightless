@@ -58,7 +58,7 @@ if ([string]::IsNullOrEmpty($RepoRoot)) {
 $LedgerPath = Join-Path $RepoRoot 'docs/data/benchmarks.json'
 $ManifestDir = Join-Path $WeightlessHome 'reports'
 $ManifestPath = Join-Path $ManifestDir 'release-manifest.json'
-$ArtifactDir = Join-Path $WeightlessHome 'artifacts\student-multi-v6'
+$ArtifactDir = Join-Path $WeightlessHome 'artifacts/student-multi-v6'
 $script:problems = 0
 
 function Write-Check {
@@ -149,7 +149,7 @@ foreach ($probe in '.gguf', '.safetensors', '.bin', '.pt') {
 if (-not $SkipCommands) {
     # 3. Explicit sync only - a bare sync would overwrite measured data.
     if ((-not [string]::IsNullOrEmpty($BenchmarkReport)) -and (-not [string]::IsNullOrEmpty($EvalReport))) {
-        Invoke-Native 'sync' 'python' @('scripts\sync_site.py', '--benchmark', $BenchmarkReport, '--eval', $EvalReport, '--out-dir', 'docs\data')
+        Invoke-Native 'sync' 'python' @('scripts/sync_site.py', '--benchmark', $BenchmarkReport, '--eval', $EvalReport, '--out-dir', 'docs/data')
     }
     else {
         Write-Host 'NOTE  no -BenchmarkReport/-EvalReport given; skipping the sync (bare sync is forbidden)'
@@ -160,7 +160,7 @@ if (-not $SkipCommands) {
         if (-not (Test-Path -LiteralPath $ManifestDir)) {
             New-Item -ItemType Directory -Path $ManifestDir | Out-Null
         }
-        Invoke-Native 'manifest' 'python' @('scripts\build_release_manifest.py', '--artifact-dir', $ArtifactDir, '--benchmark-dir', 'artifacts\benchmarks', '--out', $ManifestPath)
+        Invoke-Native 'manifest' 'python' @('scripts/build_release_manifest.py', '--artifact-dir', $ArtifactDir, '--benchmark-dir', 'artifacts/benchmarks', '--out', $ManifestPath)
     }
     else {
         Write-Host ("NOTE  artifact dir missing, manifest not refreshed: {0}" -f $ArtifactDir)
@@ -168,8 +168,8 @@ if (-not $SkipCommands) {
 
     # 5. Offline gates.
     Invoke-Native 'gate pytest' 'python' @('-m', 'pytest', '-q')
-    Invoke-Native 'gate sync check' 'python' @('scripts\sync_site.py', '--check')
-    Invoke-Native 'gate quality' 'python' @('scripts\check_quality.py')
+    Invoke-Native 'gate sync check' 'python' @('scripts/sync_site.py', '--check')
+    Invoke-Native 'gate quality' 'python' @('scripts/check_quality.py')
 }
 else {
     Write-Host 'SKIP  sync, manifest and gates (-SkipCommands)'

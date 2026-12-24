@@ -76,7 +76,7 @@ try {
     Invoke-Gate 'pytest' { python -m pytest }
 
     if ($IncludeDistillGates) {
-        $distill = Join-Path $RepoRoot 'scripts\invoke_distill_gates.ps1'
+        $distill = Join-Path $RepoRoot 'scripts/invoke_distill_gates.ps1'
         if (-not (Test-Path -LiteralPath $distill)) {
             Write-Host ("FAIL  distill gates: missing {0}" -f $distill) -ForegroundColor Red
             exit 1
@@ -119,7 +119,7 @@ try {
             }
         }
         Write-Host '==> contamination audit'
-        $auditArguments = @('.\scripts\audit_contamination.py', '--inputs') + $ContaminationInputs + @('--output', 'local_outputs\quarantine.jsonl')
+        $auditArguments = @('./scripts/audit_contamination.py', '--inputs') + $ContaminationInputs + @('--output', 'local_outputs/quarantine.jsonl')
         python @auditArguments
         $code = $LASTEXITCODE
         if ($code -ne 0) {
@@ -130,7 +130,7 @@ try {
     }
 
     if ($InstallHook) {
-        $hooksDir = Join-Path $RepoRoot '.git\hooks'
+        $hooksDir = Join-Path $RepoRoot '.git/hooks'
         if (-not (Test-Path -LiteralPath $hooksDir)) {
             Write-Host ("FAIL  not a git checkout: {0}" -f $RepoRoot) -ForegroundColor Red
             exit 1

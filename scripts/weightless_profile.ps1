@@ -54,7 +54,7 @@ function Invoke-WeightlessDryRun {
         [string[]]$Arguments = @(),
         [switch]$Execute
     )
-    $cli = Join-Path $script:WeightlessRepoRoot 'scripts\weightless_cli.py'
+    $cli = Join-Path $script:WeightlessRepoRoot 'scripts/weightless_cli.py'
     if (-not (Test-Path -LiteralPath $cli)) {
         Write-Error ("weightless_cli.py not found at {0}" -f $cli)
         return 1
@@ -80,7 +80,7 @@ function Invoke-WeightlessPreCommitGate {
     <# Opt-in pre-commit gate: weight audit, then the three offline gates. #>
     [CmdletBinding()]
     param([switch]$InstallHook)
-    $gate = Join-Path $script:WeightlessRepoRoot 'scripts\pre_commit_gate.ps1'
+    $gate = Join-Path $script:WeightlessRepoRoot 'scripts/pre_commit_gate.ps1'
     if (-not (Test-Path -LiteralPath $gate)) {
         Write-Error ("pre_commit_gate.ps1 not found at {0}" -f $gate)
         return 1

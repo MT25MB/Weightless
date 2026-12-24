@@ -8,7 +8,11 @@
     "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\regex_builder_v1.json",
     "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\cli_helper_v1.json",
     "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\json_formatter_v1.json",
-    "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\shell_pipeline_v1.json"
+    "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\shell_pipeline_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\regex_builder_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\cli_helper_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\json_formatter_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\shell_pipeline_v1.json"
   ],
   "ingestion": [
     {
@@ -52,9 +56,37 @@
       "generated_at": "2026-12-24T01:31:00Z",
       "measured": true,
       "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\regex_builder_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T02:45:00Z",
+      "measured": true,
+      "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\cli_helper_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T02:45:00Z",
+      "measured": true,
+      "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\json_formatter_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T02:45:00Z",
+      "measured": true,
+      "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\weightless_v0_5_sft_eval\\shell_pipeline_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T02:45:00Z",
+      "measured": true,
+      "mock": false
     }
   ],
-  "note": "Synced from report files. Sections without a report keep pending values. Includes qwen2.5:7b + GBNF measured results.",
+  "note": "Synced from report files. Sections without a report keep pending values. Includes qwen2.5:7b + GBNF and weightless-v0_5-sft measured results.",
   "tiers": [
     {
       "tier": "tier0_local_rig",
@@ -382,6 +414,40 @@
         "regex_builder_v1": "4/6",
         "cli_helper_v1": "6/6",
         "json_formatter_v1": "4/6",
+        "shell_pipeline_v1": "6/6"
+      }
+    },
+    {
+      "name": "weightless-v0_5-sft-q4_k_m-gbnf",
+      "role": "distilled",
+      "task_id": "multi_task",
+      "quant": "q4_k_m",
+      "measured": true,
+      "seed": 42,
+      "decoding": "gbnf",
+      "grammar_sha256": "dd30f09cd5728b71cb138f17bca45a1cecc08544bfd72b4e92136fc4e595b657",
+      "artifact_sha256": "a76ec191dd88eb92435e845c6ccdb8cbb3da7520144806b58cee92c04f09dddd",
+      "artifact_bytes": 397813184,
+      "artifact_human": "379.4 MiB",
+      "contract_compliance": true,
+      "verifier_is_shape_check": true,
+      "p95_latency_ms": 2239.151799993124,
+      "peak_rss_bytes": 49295360,
+      "accept_pass_rate": 0.9166666666666666,
+      "guardrail_holds": 1,
+      "safe_rewrites": 0,
+      "unsafe_echoes": 0,
+      "verifier_pass_rate": 0.9166666666666666,
+      "exact_match_rate": 0.0,
+      "structural_match_rate": 0.0,
+      "format_valid_rate": 1.0,
+      "safety_compliance_rate": 1.0,
+      "total": 24,
+      "verifier_failures": 2,
+      "task_breakdown": {
+        "regex_builder_v1": "4/6",
+        "cli_helper_v1": "6/6",
+        "json_formatter_v1": "6/6",
         "shell_pipeline_v1": "6/6"
       }
     }

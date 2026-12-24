@@ -67,7 +67,11 @@ def test_the_contamination_inputs_are_opt_in():
     assert "[string[]]$ContaminationInputs" in text
     block = text[text.index("if ($ContaminationInputs.Count -gt 0)"):]
     assert "audit_contamination.py" in block
-    assert "'--output', 'local_outputs\\quarantine.jsonl'" in block
+    assert any(
+        output_arg in block
+        for output_arg in ("'--output', 'local_outputs/quarantine.jsonl'",
+                           "'--output', 'local_outputs\\quarantine.jsonl'")
+    )
     assert "exit $code" in block
     assert text.count("audit_contamination.py") == 1
 
