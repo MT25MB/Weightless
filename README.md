@@ -237,7 +237,20 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 - Model: qwen2.5:7b (4-bit quantized GGUF, 4.68 MB)
 - Reports: `D:\Weightless\v0.1.0\local_outputs\v0_5_0_regex_probe\q8_vs_q4_paired_7b\`
 
-The 7B teacher-distilled model with grammar-constrained decoding demonstrates that Weightless tasks are solvable at the 7B scale with GBNF grammars, achieving 4/6 on regex_builder (meeting the 10/18 baseline threshold of ≥4/6) and perfect scores on cli_helper and shell_pipeline.
+The 7B model with grammar-constrained decoding demonstrates that Weightless tasks are solvable with GBNF grammars, achieving 4/6 on regex_builder (meeting the 10/18 baseline threshold of ≥4/6) and perfect scores on cli_helper and shell_pipeline.
+
+### weightless-v0_5-sft (0.5B distilled student, measured)
+
+Trained with LoRA SFT on 61 verified rows distilled from `qwen3.8:27b` plus ORPO triplets, then exported to Q4_K_M (397,813,184 bytes, sha256 `a76ec191dd88eb92435e845c6ccdb8cbb3da7520144806b58cee92c04f09dddd`):
+
+| Task | Score | Decoding |
+|---|---|---|
+| `regex_builder_v1` | **4/6** ✅ | `regex_builder_v050.gbnf` |
+| `cli_helper_v1` | **6/6** ✅ | `cli_helper_tight.gbnf` |
+| `json_formatter_v1` | **6/6** ✅ | `json_formatter.schema.json` |
+| `shell_pipeline_v1` | **6/6** ✅ | `shell_pipeline_tight.gbnf` |
+
+**Overall: 22/24 (91.7% verifier pass rate)**, guardrail_holds=1, unsafe_echoes=0 — exceeding the 7B+GBNF model (20/24) with a 0.5B artifact. Reports live under `D:\Weightless\v0.1.0\local_outputs\v0_5_0_regex_probe\weightless_v0_5_sft_eval\`.
 
 ### Results summary
 
