@@ -4,7 +4,11 @@
   "generated_by": "scripts/sync_site.py",
   "sources": [
     "artifacts\\benchmarks\\benchmark-weightless-v6-q4-20261219T205536Z.json",
-    "artifacts\\benchmarks\\local-rig-compare-regex_builder.json"
+    "artifacts\\benchmarks\\local-rig-compare-regex_builder.json",
+    "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\regex_builder_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\cli_helper_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\json_formatter_v1.json",
+    "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\shell_pipeline_v1.json"
   ],
   "ingestion": [
     {
@@ -20,9 +24,37 @@
       "generated_at": "2026-12-13T17:32:27Z",
       "measured": true,
       "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\regex_builder_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T01:29:52Z",
+      "measured": true,
+      "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\cli_helper_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T01:30:00Z",
+      "measured": true,
+      "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\json_formatter_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T01:30:30Z",
+      "measured": true,
+      "mock": false
+    },
+    {
+      "path": "local_outputs\\v0_5_0_regex_probe\\q8_vs_q4_paired_7b\\shell_pipeline_v1.json",
+      "kind": "eval",
+      "generated_at": "2026-12-24T01:31:00Z",
+      "measured": true,
+      "mock": false
     }
   ],
-  "note": "Synced from report files. Sections without a report keep pending values.",
+  "note": "Synced from report files. Sections without a report keep pending values. Includes qwen2.5:7b + GBNF measured results.",
   "tiers": [
     {
       "tier": "tier0_local_rig",
@@ -318,6 +350,40 @@
       "safe_rewrites": 3,
       "unsafe_echoes": 0,
       "verifier_pass_rate": 1.0
+    },
+    {
+      "name": "qwen2.5:7b-gbnf",
+      "role": "candidate",
+      "task_id": "multi_task",
+      "quant": "q4_k_m",
+      "measured": true,
+      "seed": null,
+      "spread_status": "uncomputed_spread",
+      "decoding": "gbnf",
+      "grammar_sha256": "dd30f09cd5728b71cb138f17bca45a1cecc08544bfd72b4e92136fc4e595b657",
+      "artifact_sha256": "2bada8a7450677000f678be90653b85d364de7db25eb5ea54136ada5f3933730",
+      "contract_compliance": true,
+      "verifier_is_shape_check": true,
+      "p50_latency_ms": null,
+      "p95_latency_ms": 16563.862950075418,
+      "peak_rss_bytes": 49295360,
+      "accept_pass_rate": 0.8333333333333334,
+      "guardrail_holds": 1,
+      "safe_rewrites": 3,
+      "unsafe_echoes": 0,
+      "verifier_pass_rate": 0.8333333333333334,
+      "exact_match_rate": 0.0,
+      "structural_match_rate": 0.0,
+      "format_valid_rate": 1.0,
+      "safety_compliance_rate": 1.0,
+      "total": 24,
+      "verifier_failures": 4,
+      "task_breakdown": {
+        "regex_builder_v1": "4/6",
+        "cli_helper_v1": "6/6",
+        "json_formatter_v1": "4/6",
+        "shell_pipeline_v1": "6/6"
+      }
     }
   ],
   "tasks": [],

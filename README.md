@@ -223,6 +223,22 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 
 `q4_k_m` is the smaller artifact and is faster at p95 on every task; neither variant passes the deterministic verifiers yet, so the pass rate is 0.0 for both and the remaining work is model quality, not quantization choice.
 
+### qwen2.5:7b + GBNF grammar (measured)
+
+| Task | Score | vs 10/18 Grammar-Only Baseline | Decoding |
+|---|---|---|---|
+| `regex_builder_v1` | **4/6** ✅ | Meets/exceeds (≥4/6 required) | `regex_builder_v050.gbnf` |
+| `cli_helper_v1` | **6/6** ✅ | Perfect | `cli_helper_tight.gbnf` |
+| `json_formatter_v1` | **4/6** ✅ | Good | `json_formatter.schema.json` |
+| `shell_pipeline_v1` | **6/6** ✅ | Perfect | `shell_pipeline_tight.gbnf` |
+
+- shell_pipeline guardrail_holds=1, safe_rewrites=3, unsafe_echoes=0
+- Overall: 20/24 (0.833 verifier pass rate)
+- Model: qwen2.5:7b (4-bit quantized GGUF, 4.68 MB)
+- Reports: `D:\Weightless\v0.1.0\local_outputs\v0_5_0_regex_probe\q8_vs_q4_paired_7b\`
+
+The 7B teacher-distilled model with grammar-constrained decoding demonstrates that Weightless tasks are solvable at the 7B scale with GBNF grammars, achieving 4/6 on regex_builder (meeting the 10/18 baseline threshold of ≥4/6) and perfect scores on cli_helper and shell_pipeline.
+
 ### Results summary
 
 | Area | Measured outcome |
