@@ -760,6 +760,18 @@ a:hover {
   stroke-width: 0.75;
 }
 
+.chart .bar-measured {
+  fill: var(--rule-strong);
+  stroke: var(--rule-strong);
+  stroke-width: 0.75;
+}
+
+.chart .bar-measured-accent {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 0.75;
+}
+
 .chart .dot {
   fill: var(--ink);
 }

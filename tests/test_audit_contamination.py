@@ -15,8 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 QUARANTINE = REPO_ROOT / "local_outputs" / "test_quarantine.jsonl"
 REFERENCE = REPO_ROOT / "local_outputs" / "test_reference.jsonl"
 # The guard rejects absolute C: paths; the CLI is given the repo-relative form.
-OUTPUT_ARG = r"local_outputs\test_quarantine.jsonl"
-REFERENCE_ARG = r"local_outputs\test_reference.jsonl"
+# Use forward slashes so these resolve on both Windows and POSIX runners.
+OUTPUT_ARG = (Path("local_outputs") / "test_quarantine.jsonl").as_posix()
+REFERENCE_ARG = (Path("local_outputs") / "test_reference.jsonl").as_posix()
 
 
 @pytest.fixture(autouse=True)
@@ -127,7 +128,7 @@ def test_a_missing_reference_corpus_fails(tmp_path):
     assert (
         ac.main(
             ["--inputs", str(path), "--output", OUTPUT_ARG,
-             "--reference-corpus", r"local_outputs\missing_reference.jsonl"]
+             "--reference-corpus", (Path("local_outputs") / "missing_reference.jsonl").as_posix()]
         )
         == 1
     )

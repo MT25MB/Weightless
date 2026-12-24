@@ -68,11 +68,11 @@ def test_real_overlap_is_quarantined_while_clean_rows_pass():
     code = ac.main(
         [
             "--inputs", str(candidates),
-            "--reference-corpus", r"local_outputs\fixtures\ref_corpus.jsonl",
+            "--reference-corpus", CORPUS.relative_to(REPO_ROOT).as_posix(),
             "--ngram-size", "3",
             "--jaccard-threshold", "0.5",
             "--max-quarantine-share", "1",
-            "--output", r"local_outputs\fixtures\quarantine.jsonl",
+            "--output", QUARANTINE.relative_to(REPO_ROOT).as_posix(),
         ]
     )
 

@@ -567,8 +567,61 @@
     render();
   }
 
+  function initComplianceChart() {
+    var data = window.weightlessResults;
+    var figure = document.querySelector('[data-compliance-figure]');
+    if (!data || !figure || !data.candidates) return;
+    var byName = {};
+    data.candidates.forEach(function (candidate) {
+      byName[candidate.name] = candidate;
+    });
+    var baseline = byName['baseline-qwen2.5-0.5b-instruct'];
+    var measured = byName['qwen2.5:7b-gbnf'];
+    if (!baseline || !measured || !measured.measured) return;
+
+    var sources = { baseline: baseline, distilled: measured };
+    var bars = figure.querySelectorAll('[data-compliance-bar]');
+    var rendered = 0;
+    Array.prototype.slice.call(bars).forEach(function (bar) {
+      var key = bar.getAttribute('data-compliance-bar');
+      var parts = key ? key.split(':') : [];
+      var source = sources[parts[0]];
+      var field = parts[2];
+      if (!source || source[field] === null || source[field] === undefined) return;
+      var rate = Number(source[field]);
+      if (!isFinite(rate) || rate < 0 || rate > 1) return;
+      bar.setAttribute('width', String(Math.round(rate * 90)));
+      bar.setAttribute('class', parts[0] === 'distilled'
+        ? 'bar-measured-accent' : 'bar-measured');
+      var label = figure.querySelector('[data-compliance-value="' + key + '"]');
+      if (label) label.textContent = (rate * 100).toFixed(1) + '%';
+      rendered += 1;
+    });
+
+    if (!rendered) return;
+    var caption = figure.querySelector('[data-compliance-caption]');
+    if (caption) {
+      var breakdown = measured.task_breakdown || {};
+      var detail = Object.keys(breakdown).map(function (task) {
+        return task + ' ' + breakdown[task];
+      }).join(', ');
+      caption.textContent =
+        'Measured: baseline-qwen2.5-0.5b-instruct vs qwen2.5:7b + GBNF ' +
+        'from the synced reports (format validity, safety compliance, exact match). ' +
+        'Per-task verifier pass rate: ' + detail + '.';
+    }
+    var title = document.getElementById('chart-tasks-title');
+    if (title) {
+      title.textContent =
+        'Measured chart comparing baseline-qwen2.5-0.5b-instruct with ' +
+        'qwen2.5:7b plus GBNF grammars on format validity, safety compliance ' +
+        'and exact match.';
+    }
+  }
+
   document.querySelectorAll('[data-task-explorer]').forEach(initTaskExplorer);
   initResults();
+  initComplianceChart();
 
   document.querySelectorAll('.code-block').forEach(function (block) {
     var code = block.querySelector('code');
