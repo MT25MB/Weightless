@@ -603,8 +603,20 @@
       var parts = key ? key.split(':') : [];
       var source = sources[parts[0]];
       var field = parts[2];
-      if (!source || source[field] === null || source[field] === undefined) return;
-      var rate = Number(source[field]);
+      var task = parts[1];
+      if (!source) return;
+      var rate = null;
+      if (field === 'exact_match_rate' && source.task_breakdown) {
+        var breakdown = source.task_breakdown[task + '_v1'] || source.task_breakdown[task];
+        if (breakdown && typeof breakdown === 'string') {
+          var m = breakdown.match(/(\d+)\s*\/\s*(\d+)/);
+          if (m) rate = Number(m[1]) / Number(m[2]);
+        }
+      }
+      if (rate === null) {
+        if (source[field] === null || source[field] === undefined) return;
+        rate = Number(source[field]);
+      }
       if (!isFinite(rate) || rate < 0 || rate > 1) return;
       bar.setAttribute('width', String(Math.round(rate * 90)));
       bar.setAttribute('class', parts[0] === 'distilled'
