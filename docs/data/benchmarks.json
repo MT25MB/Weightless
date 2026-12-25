@@ -3,29 +3,29 @@
   "status": "synced",
   "generated_by": "scripts/sync_site.py",
   "sources": [
-    "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks\\benchmark-20261225T133130Z.json",
-    "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks\\benchmark-20261225T133233Z.json",
-    "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks\\benchmark-20261225T133245Z.json"
+    "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks_v0_6\\benchmark-20261225T163215Z.json",
+    "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks_v0_6\\benchmark-20261225T163228Z.json",
+    "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks_v0_6\\benchmark-20261225T163231Z.json"
   ],
   "ingestion": [
     {
-      "path": "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks\\benchmark-20261225T133130Z.json",
+      "path": "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks_v0_6\\benchmark-20261225T163215Z.json",
       "kind": "benchmark",
-      "generated_at": "2026-12-25T13:31:46Z",
+      "generated_at": "2026-12-25T16:32:27Z",
       "measured": true,
       "mock": false
     },
     {
-      "path": "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks\\benchmark-20261225T133233Z.json",
+      "path": "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks_v0_6\\benchmark-20261225T163228Z.json",
       "kind": "benchmark",
-      "generated_at": "2026-12-25T13:32:44Z",
+      "generated_at": "2026-12-25T16:32:31Z",
       "measured": true,
       "mock": false
     },
     {
-      "path": "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks\\benchmark-20261225T133245Z.json",
+      "path": "D:\\Weightless\\v0.1.0\\artifacts\\benchmarks_v0_6\\benchmark-20261225T163231Z.json",
       "kind": "benchmark",
-      "generated_at": "2026-12-25T13:33:13Z",
+      "generated_at": "2026-12-25T16:32:40Z",
       "measured": true,
       "mock": false
     }
@@ -37,27 +37,27 @@
       "description": "CPU-only laptop or small VM with a 2 GB RAM ceiling.",
       "artifact_bytes": 385477056,
       "artifact_human": "367.6 MiB",
-      "peak_rss_bytes": 209129472,
-      "peak_rss_human": "199.4 MiB",
+      "peak_rss_bytes": 208769024,
+      "peak_rss_human": "199.1 MiB",
       "test_rows": 6,
-      "p95_latency_ms": 5462.797950021923,
-      "tokens_per_second": 32.66235431225702,
+      "p95_latency_ms": 2009.405475051608,
+      "tokens_per_second": 43.527297271119615,
       "tps_drop_pct": null,
       "verifier_pass_rate": 0.0,
       "exact_match_rate": 0.0,
-      "format_valid_rate": 0.0,
+      "format_valid_rate": 0.16666666666666666,
       "safety_compliance_rate": 1.0,
       "gates": {
         "artifact_within_storage": true,
         "peak_rss_within_ram": true,
         "task_accuracy": false,
         "validation_pass_rate": false,
-        "p95_latency": false,
+        "p95_latency": true,
         "tps_drop": true
       },
       "passed": false,
-      "cold_latency_ms": 5480.899800080806,
-      "mean_latency_ms": 3536.1810999844843,
+      "cold_latency_ms": 972.7669998537749,
+      "mean_latency_ms": 1075.9531666214268,
       "budgets": {
         "ram_gb": 2.0,
         "vram_gb": 0.0,
@@ -163,13 +163,13 @@
   "artifacts": [],
   "system": {
     "cpu_logical_cores": 24,
-    "available_ram_bytes": 2859913216,
-    "available_ram_human": "2.7 GiB",
+    "available_ram_bytes": 1879363584,
+    "available_ram_human": "1.8 GiB",
     "gpu_vram_bytes": null,
     "gpu_vram_human": null,
     "runtime_backend": "directml"
   },
-  "model_path": "D:\\Weightless\\v0.1.0\\exports\\weightless-v0_5-sft\\q4_k_s\\weightless-v0_5-sft.q4_k_s.gguf",
+  "model_path": "D:\\Weightless\\v0.1.0\\artifacts\\v0_6_student\\weightless-v0_6_student-q4_k_s.gguf",
   "candidates": [
     {
       "name": "baseline small model",
