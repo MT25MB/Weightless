@@ -83,14 +83,23 @@ def failed_rows(payload: dict) -> list[dict]:
             case_lists.append(candidate.get("cases") or [])
     for cases in case_lists:
         for case in cases:
-            if not isinstance(case, dict) or case.get("ok") is not False:
+            if not isinstance(case, dict):
                 continue
+            failed = case.get("ok") is False or case.get("verifier_pass") is False
+            if not failed:
+                continue
+            reason = case.get("gate_reason")
+            if reason is None:
+                reason = case.get("verifier_reason")
+            outcome = case.get("outcome")
+            if outcome is None and case.get("verifier_pass") is False:
+                outcome = "verifier_fail"
             rows.append(
                 {
                     "prompt": case.get("prompt"),
                     "rejected": case.get("prediction"),
-                    "reason": case.get("gate_reason"),
-                    "outcome": case.get("outcome"),
+                    "reason": reason,
+                    "outcome": outcome,
                 }
             )
     for example in payload.get("per_example") or []:
@@ -335,11 +344,18 @@ def main(argv: list[str] | None = None) -> int:
     for row in failures:
         counts[row["failure_bucket"]] += 1
     total = len(failures)
+    small_sample = total < 4
+    if small_sample:
+        print(
+            f"warning: small failure set (n={total} < 4); "
+            "bucket-share hard cap not enforced",
+            file=sys.stderr,
+        )
     hard_violations = []
     advisory_violations = []
     for bucket in FAILURE_BUCKETS:
         share = counts[bucket] / total if total else 0.0
-        if share > args.max_bucket_share:
+        if not small_sample and share > args.max_bucket_share:
             hard_violations.append((bucket, counts[bucket], share))
         if share > args.advisory_bucket_share:
             advisory_violations.append((bucket, counts[bucket], share))
@@ -358,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{args.advisory_bucket_share:.1%}",
                 file=sys.stderr,
             )
-        if args.strict_advisory:
+        if args.strict_advisory and not small_sample:
             print("error: strict-advisory: bucket-share advisory breached", file=sys.stderr)
             return 1
     elif total:
@@ -380,6 +396,13 @@ def main(argv: list[str] | None = None) -> int:
         f"failed rows: {len(failures)}"
     )
     print("buckets: " + " ".join(f"{name}={count}" for name, count in counts.items()))
+    print(
+        "bucket shares: "
+        + " ".join(
+            f"{name}={counts[name] / total:.1%}" if total else f"{name}=0.0%"
+            for name in FAILURE_BUCKETS
+        )
+    )
     print(
         f"prompt tokens (word proxy): min="
         f"{min(estimate_tokens(row['prompt']) for row in failures)} max={longest} | "

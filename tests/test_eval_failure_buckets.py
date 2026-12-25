@@ -26,7 +26,7 @@ ANSWERS = {
     # A lone closing tag survives stripping, so the wrapper leak is real.
     "list logs": THINK_CLOSE + "find . -name '*.log' | sort | head",
     "count files": "find . -type f | sudo tee x",  # policy_violation
-    "disk usage": "multi\nline answer",  # schema_syntax_error
+    "disk usage": "find . -type f",  # schema_syntax_error (not_a_pipeline)
 }
 
 

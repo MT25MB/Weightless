@@ -460,6 +460,15 @@ def bucket_for_reason(reason: str | None) -> str:
     """
     if reason is None:
         return ""
+    if reason in {
+        "invalid_json", "missing_key", "extra_key", "wrong_type",
+        "duplicate_key", "json_not_object",
+    }:
+        return "schema_syntax_error"
+    if reason in {"multi_line", "control_character", "too_long", "empty_response"}:
+        return "wrapper_leak"
+    if reason in {"invalid_regex", "test_case_failed"}:
+        return "semantic_miss"
     if reason.startswith("think") or reason in {"markdown_fence", "backtick"}:
         return "wrapper_leak"
     if reason.startswith(

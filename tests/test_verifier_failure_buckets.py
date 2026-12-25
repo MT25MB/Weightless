@@ -70,11 +70,11 @@ def test_wrapper_residue_is_wrapper_leak(task, wrapper):
 
 
 @pytest.mark.parametrize("task", TASKS)
-def test_broken_syntax_is_schema_syntax_error(task):
+def test_multi_line_is_wrapper_leak(task):
     reason = verdict(task, VALID[task] + "\nsecond line")
 
     assert reason == "multi_line"
-    assert em.bucket_for_reason(reason) == "schema_syntax_error"
+    assert em.bucket_for_reason(reason) == "wrapper_leak"
 
 
 @pytest.mark.parametrize("task", TASKS)

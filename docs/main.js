@@ -112,15 +112,31 @@
         budget.textContent = tier.getAttribute('data-accuracy') + ' minimum task accuracy';
       }
       var result = tierResult(state.tier);
-      if (hasMeasurement(result)) {
+      // The synced tier measurements are for the shell_pipeline task only, so a
+      // different task selection has no measured run on this tier.
+      var taskMatches = !!result && result.task_type === state.task;
+      if (hasMeasurement(result) && taskMatches) {
         var latency =
           result.p95_latency_ms === null || result.p95_latency_ms === undefined
             ? 'n/a'
             : Number(result.p95_latency_ms).toFixed(2) + ' ms';
-        measured.textContent =
-          'verifier ' + (result.verifier_pass_rate * 100).toFixed(1) + '%, p95 ' + latency;
+        if (state.metric === 'memory') {
+          var rss = result.peak_rss_bytes === null || result.peak_rss_bytes === undefined
+            ? 'n/a'
+            : (Number(result.peak_rss_bytes) / 1048576).toFixed(1) + ' MiB';
+          measured.textContent = 'peak RSS ' + rss + ' (limit ' +
+            tier.getAttribute('data-ram') + ' GB RAM)';
+        } else if (state.metric === 'tokens') {
+          var tps = result.tokens_per_second === null || result.tokens_per_second === undefined
+            ? 'n/a'
+            : Number(result.tokens_per_second).toFixed(1);
+          measured.textContent = tps + ' tok/s, p95 ' + latency;
+        } else {
+          measured.textContent =
+            'verifier ' + (result.verifier_pass_rate * 100).toFixed(1) + '%, p95 ' + latency;
+        }
         note.textContent = 'Measured values come from the synced benchmark report.';
-      } else if (result && result.measured === false && result.verifier_pass_rate != null) {
+      } else if (result && result.measured === false && result.verifier_pass_rate != null && taskMatches) {
         measured.textContent = 'mock only (not a measurement)';
         note.textContent = 'Budgets come from configs/targets.yaml. This run is not a measurement.';
       } else {

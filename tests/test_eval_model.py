@@ -1540,7 +1540,7 @@ def test_a_raw_completion_endpoint_rejects_a_malformed_payload(monkeypatch):
         ("disallowed_first_token", "policy_violation"),
         ("redirection", "policy_violation"),
         ("invalid_json", "schema_syntax_error"),
-        ("multi_line", "schema_syntax_error"),
+        ("multi_line", "wrapper_leak"),
         ("positive_sample_failed:abc", "semantic_miss"),
         (None, ""),
     ],

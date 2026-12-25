@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Weightless · a compact distilled model for narrow tasks</title>
+  <title>Weightless Â· a compact distilled model for narrow tasks</title>
   <meta name="description" content="A compact open-source model distilled from a local teacher for shell commands, strict JSON and regex. Filtered, quantized and built for constrained hardware.">
   <link rel="stylesheet" href="styles.css">
   <script>document.documentElement.classList.add('js');</script>
@@ -238,7 +238,7 @@
           <text x="56" y="412" class="step-title">Hardware-tiered execution</text>
           <text x="56" y="430" class="step-detail">bench_targets.py (32 GB, 2 GB, 512 MB)</text>
         </svg>
-        <figcaption>Teacher output becomes training data only after the deterministic filter accepts it. The exported artifact is then judged against each tier’s budget.</figcaption>
+        <figcaption>Teacher output becomes training data only after the deterministic filter accepts it. The exported artifact is then judged against each tierâ€™s budget.</figcaption>
       </figure>
 
       <div class="tabs" data-tabs>
@@ -257,7 +257,7 @@
             <div>
             <h3>generate</h3>
             <p class="script">scripts/generate_data.py</p>
-            <p>Expands the task’s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped. <code>--all-tasks</code> runs every task config in one seeded batch, each with its own checkpoint.</p>
+            <p>Expands the taskâ€™s seed prompts through variation templates, asks the teacher, strips reasoning blocks, and retries with backoff on timeouts or throttling. Rows are flushed and checkpointed as they arrive, so an interrupted run resumes where it stopped. <code>--all-tasks</code> runs every task config in one seeded batch, each with its own checkpoint.</p>
             <p class="output">Output: <code>raw.jsonl</code> and a checkpoint sidecar</p>
             </div>
             <aside class="io-card">
@@ -347,7 +347,7 @@
             <div>
             <h3>benchmark</h3>
             <p class="script">scripts/bench_targets.py</p>
-            <p>Runs the artifact against each hardware tier and records the machine summary (logical cores, available RAM, runtime backend), cold versus warm latency, artifact size, peak RSS, tokens per second and task pass rate against that tier’s budget. Every tier reports PASS or FAIL per gate.</p>
+            <p>Runs the artifact against each hardware tier and records the machine summary (logical cores, available RAM, runtime backend), cold versus warm latency, artifact size, peak RSS, tokens per second and task pass rate against that tierâ€™s budget. Every tier reports PASS or FAIL per gate.</p>
             <p class="output">Output: <code>reports/benchmark.json</code>, <code>reports/benchmark.md</code></p>
             </div>
             <aside class="io-card">
@@ -561,7 +561,7 @@
             <div>
             <h3>What is measured</h3>
             <p>Each benchmark pass records the machine it ran on (logical cores, available RAM, GPU VRAM where reported, runtime backend), the size of the exported artifact and each GGUF variant, cold and warm inference latency, the peak resident memory of the process, an approximate tokens-per-second figure, and the share of test rows that pass the verifier and match the reference exactly, with format validity and safety compliance reported separately.</p>
-            <p>The report also lists each tier’s budget, meaning its RAM, VRAM, storage, accuracy and p95 latency ceilings, so a result can be read against the envelope it was judged on.</p>
+            <p>The report also lists each tierâ€™s budget, meaning its RAM, VRAM, storage, accuracy and p95 latency ceilings, so a result can be read against the envelope it was judged on.</p>
             <p>Several artifacts can be compared in one pass, for example a sub-0.5B student against a 0.5B-1.5B one, or f16 against q4 and int8 exports, with size, memory, latency and pass rate side by side.</p>
             <p>Latency and throughput use a word-count token proxy, so they need no tokenizer at runtime. That makes them cheap and reproducible, and also makes them an estimate rather than a claim about a specific inference stack.</p>
             <p>Runs write timestamped JSON and Markdown reports under <code>artifacts/benchmarks/</code>. <code>scripts/sync_site.py</code> reads the latest one into this page, tagging each row as measured or leaving it as a labelled placeholder.</p>
@@ -621,7 +621,7 @@
 
             <figure class="chart" data-compliance-figure>
               <svg viewBox="0 0 440 240" role="img" aria-labelledby="chart-tasks-title" xmlns="http://www.w3.org/2000/svg">
-                <title id="chart-tasks-title">Placeholder chart comparing a baseline tiny model with the distilled Weightless model on format validity, safety compliance and exact match. The bars are hatched placeholders with no measured values.</title>
+                <title id="chart-tasks-title">Measured chart comparing baseline-qwen2.5-0.5b-instruct with the distilled Weightless model on format validity, safety compliance and exact match, from the synced reports.</title>
                 <defs>
                   <pattern id="chart-a-neutral" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                     <line x1="0" y1="0" x2="0" y2="6" class="hatch"></line>
