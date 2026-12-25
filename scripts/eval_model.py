@@ -125,6 +125,7 @@ def make_http_predictor(
     num_ctx: int | None = None,
     max_tokens: int | None = None,
     stop: list[str] | None = None,
+    think: bool = False,
 ) -> Predictor:
     """Predict with an OpenAI-compatible or Ollama local endpoint."""
 
@@ -137,6 +138,7 @@ def make_http_predictor(
             num_ctx=num_ctx,
             max_tokens=max_tokens,
             stop=stop,
+            enable_thinking=False if not think else None,
         )
         return gd.clean_response(gd.extract_response(gd.request_completion(url, payload)))
 

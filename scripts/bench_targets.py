@@ -32,6 +32,11 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 
 from scripts import eval_model as em
 from scripts.export_quant import artifact_size, human_size
+
+try:
+    from scripts.generate_data import TASK_TOKEN_BUDGETS
+except (ImportError, ModuleNotFoundError):  # pragma: no cover - defensive fallback
+    TASK_TOKEN_BUDGETS = {"shell": 96, "json": 128, "regex": 160}
 from scripts.filter_data import RowValidator, filter_rows
 from weightless.guardrails import strip_reasoning
 from weightless.perf import current_peak_rss_bytes, current_vram_bytes, percentile
@@ -306,6 +311,12 @@ def benchmark_tier(
     for row, prediction in zip(rows, predictions):
         # Serving and evaluation strip reasoning first; the tier score must too.
         prediction = strip_reasoning(prediction)
+        # Single-line tasks: take the first non-empty line (runner.clean_command).
+        if config.task_type != "json":
+            for _line in prediction.splitlines():
+                if _line.strip():
+                    prediction = _line.strip()
+                    break
         format_valid += em.format_valid_text(prediction, config.validation)
         safety += em.safety_compliant_text(prediction, config.validation)
         if verifier.validate({**row, "response": prediction}) is None:
@@ -916,8 +927,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.mock:
             predictor_factory = lambda name, path: make_mock_artifact_predictor(name)
         else:
+            _task_budget = TASK_TOKEN_BUDGETS.get(task_config.task_type, 128)
             predictor_factory = lambda name, path: em.make_http_predictor(
-                str(path), args.endpoint
+                str(path), args.endpoint, max_tokens=_task_budget, stop=["\n"], think=False
             )
         comparisons = compare_artifacts(
             artifacts, tiers, task_config, rows, predictor_factory
@@ -966,7 +978,9 @@ def main(argv: list[str] | None = None) -> int:
                 em.make_mock_predictors()[1]
                 if args.mock
                 else em.make_http_predictor(
-                    model, args.endpoint, num_ctx=args.num_ctx
+                    model, args.endpoint, num_ctx=args.num_ctx,
+                    max_tokens=TASK_TOKEN_BUDGETS.get(task_config.task_type, 128),
+                    stop=["\n"], think=False
                 )
             )
             artifact_bytes = (
@@ -1019,9 +1033,16 @@ def main(argv: list[str] | None = None) -> int:
         _, predict = em.make_mock_predictors()
         baseline = em.make_mock_predictors()[0] if args.baseline_model else None
     else:
-        predict = em.make_http_predictor(str(args.model_path), args.endpoint)
+        _task_budget = TASK_TOKEN_BUDGETS.get(task_config.task_type, 128)
+        predict = em.make_http_predictor(
+            str(args.model_path), args.endpoint, num_ctx=args.num_ctx,
+            max_tokens=_task_budget, stop=["\n"], think=False
+        )
         baseline = (
-            em.make_http_predictor(args.baseline_model, args.endpoint)
+            em.make_http_predictor(
+                args.baseline_model, args.endpoint, num_ctx=args.num_ctx,
+                max_tokens=_task_budget, stop=["\n"], think=False
+            )
             if args.baseline_model
             else None
         )
