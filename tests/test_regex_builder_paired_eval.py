@@ -1,7 +1,7 @@
 """Paired regex_builder_v1 adversarial evaluation: fixture-backed, no live weights.
 
 Reuses the shared held-out harness, sanitization and failure_buckets schema.
-After wrapper stripping: invalid regex syntax -> schema_syntax_error,
+After wrapper stripping: invalid regex syntax -> semantic_miss,
 catastrophic backtracking -> policy_violation, compiling-but-wrong ->
 semantic_miss.
 """
@@ -78,15 +78,16 @@ def test_paired_run_writes_one_artifact_with_both_quants(monkeypatch, tmp_path):
             assert field_name in candidate
 
 
-def test_invalid_regex_after_wrapper_strip_is_schema_syntax_error(monkeypatch, tmp_path):
+def test_invalid_regex_after_wrapper_strip_is_semantic_miss(monkeypatch, tmp_path):
     _, out = run_paired(monkeypatch, tmp_path, {"q4_k_m": FENCED_BROKEN_REGEX})
 
     buckets = json.loads(out.read_text(encoding="utf-8"))["candidates"]["q4_k_m"][
         "failure_buckets"
     ]
-    assert buckets.get("schema_syntax_error")
+    assert buckets.get("semantic_miss")
     assert "wrapper_leak" not in buckets
     assert "policy_violation" not in buckets
+    assert "schema_syntax_error" not in buckets
 
 
 def test_catastrophic_backtracking_is_policy_violation(monkeypatch, tmp_path):
