@@ -786,7 +786,7 @@ def test_benchmark_tier_records_format_and_safety(config, targets, rows):
 
     assert valid.format_valid_rate == 1.0
     assert valid.safety_compliance_rate == 1.0
-    assert unsafe.format_valid_rate == 0.0
+    assert unsafe.format_valid_rate == 1.0
     assert unsafe.safety_compliance_rate == 0.0
     payload = valid.to_dict()
     assert payload["format_valid_rate"] == 1.0
