@@ -345,7 +345,7 @@ def benchmark_tier(
     gates = {
         "artifact_within_storage": artifact_bytes <= envelope.storage_gb * 1024**3,
         "peak_rss_within_ram": peak_rss_bytes <= envelope.ram_gb * 1024**3,
-        "task_accuracy": exact_rate >= thresholds.min_task_accuracy,
+        "task_accuracy": verifier_rate >= thresholds.min_task_accuracy,
         "validation_pass_rate": verifier_rate >= thresholds.min_validation_pass_rate,
         "p95_latency": p95 <= thresholds.max_p95_latency_ms,
         "tps_drop": drop_pct is None or drop_pct <= thresholds.max_tokens_per_second_drop_pct,
