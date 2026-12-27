@@ -65,9 +65,7 @@ def resolved_context() -> dict:
     """The stores and model settings every subcommand resolves first."""
     return {
         "weightless_home": str(Path(os.environ.get("WEIGHTLESS_HOME") or DEFAULT_HOME)),
-        "ollama_models": str(
-            Path(os.environ.get("OLLAMA_MODELS") or DEFAULT_OLLAMA_MODELS)
-        ),
+        "ollama_models": DEFAULT_OLLAMA_MODELS,
         "teacher_model": load_teacher_config().model,
         "num_ctx": NUM_CTX,
     }
