@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Weightless Ollama GGUF manifest template",
+  "description": "Template for declaring an external GGUF host URL, expected byte size, and SHA-256 digest. Fill in all placeholders before use; none of the values below are measurements.",
+  "type": "object",
+  "required": ["manifest_version", "model", "artifacts"],
+  "properties": {
+    "manifest_version": {
+      "type": "string",
+      "description": "Schema version of this manifest template.",
+      "example": "1.0.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Placeholder timestamp; replaced at manifest generation time. Not a measurement.",
+      "example": "2026-12-28T00:00:00Z"
+    },
+    "model": {
+      "type": "object",
+      "required": ["task_id", "student_config", "quant"],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "description": "Weightless task ID the student was trained on.",
+          "example": "shell_pipeline_v1"
+        },
+        "student_config": {
+          "type": "string",
+          "description": "Path to the student config used for training.",
+          "example": "configs/student.yaml"
+        },
+        "quant": {
+          "type": "string",
+          "description": "GGUF quantization level exported by scripts/export_quant.py.",
+          "example": "Q4_K_M"
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "description": "One entry per GGUF artifact. Each entry declares an external host URL, expected byte size, and SHA-256 digest for verification.",
+      "items": {
+        "type": "object",
+        "required": ["url", "expected_bytes", "sha256_digest", "local_output_path"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "External GGUF host URL. Placeholder only; no weights are committed to this repository.",
+            "example": "https://example.host/weightless/student-v6/Q4_K_M/student-v6.Q4_K_M.gguf"
+          },
+          "expected_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Expected byte size of the GGUF artifact, for pre-download size validation.",
+            "example": 0
+          },
+          "sha256_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Expected SHA-256 digest of the GGUF artifact. Verify after download and before loading into Ollama.",
+            "example": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "local_output_path": {
+            "type": "string",
+            "description": "Resolved local path under D:\\Weightless\\v0.1.0\\artifacts where the artifact is staged.",
+            "example": "D:\\Weightless\\v0.1.0\\artifacts\\student-multi-v6\\Q4_K_M\\student-v6.Q4_K_M.gguf"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional notes about quantization caveat or tier targeting.",
+            "example": "Experimental quantized export; validate against artifacts/benchmarks/ before serving."
+          }
+        }
+      }
+    },
+    "caveats": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Experimental / quantization caveats. Quantized GGUF exports are lossy; measured benchmark figures under artifacts/benchmarks/ take precedence over any template values.",
+      "example": [
+        "No weight files are tracked or committed in this repository.",
+        "FROM placeholder must be resolved to a real GGUF path or URL before use.",
+        "SHA-256 digest must be verified after download.",
+        "Quantization may reduce task accuracy vs. the unquantized checkpoint."
+      ]
+    }
+  }
+}

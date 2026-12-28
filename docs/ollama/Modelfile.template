@@ -1,0 +1,50 @@
+# Ollama Modelfile template for Weightless student GGUF exports.
+#
+# This template is intentionally non-intrusive: it contains no embedded weights
+# and no local weight file paths are committed. The `FROM` placeholder must be
+# replaced at deploy time with an absolute path to a quantized GGUF artifact
+# produced by `scripts/export_quant.py` under the D:\Weightless\v0.1.0 artifacts
+# tree (or an external host URL resolved by the sha256-manifest.template.json
+# manifest). No weight files (*.gguf, *.safetensors, *.bin, *.pt, *.pth, *.ckpt)
+# are tracked or committed in this repository.
+#
+# EXPERIMENTAL / QUANTIZATION CAVEAT:
+# - Quantized GGUF exports (Q8_0, Q4_K_M) are lossy compressions of the student
+#   LoRA adapter. Perplexity and task accuracy may drop relative to the unquant
+#   checkpoint; always validate against the measured benchmark reports under
+#   artifacts/benchmarks/ before serving production traffic.
+# - Ollama's GGUF loader applies its own quantization-aware handling; the
+#   effective parameter count and RAM envelope may differ from the declared
+#   student config. Verify against configs/targets.yaml tier thresholds before
+#   promoting to any hardware tier.
+# - This template does not enforce a RAM cap; use `OLLAMA_*` env limits or the
+#   host's resource controls to bound memory for tier2_extreme_edge (0.5 GB RAM)
+#   class targets.
+
+FROM __PLACEHOLDER_GGUF_PATH_OR_URL__
+
+# SYSTEM prompt: set a fixed, task-aware system message so student behavior is
+# reproducible across serves. Adjust to match the training prompt wrapper exactly
+# (see src/weightless/prompts.py) — a mismatch silently degrades answers.
+SYSTEM __PLACEHOLDER_SYSTEM_PROMPT__
+
+# TEMPLATE: controls how user/assistant turns are rendered. Must match the shape
+# used during training; otherwise the student may misparse the conversation.
+TEMPLATE __PLACEHOLDER_CHAT_TEMPLATE__
+
+# PARAMETER: tuning knobs for inference. Start from the training defaults and
+# only adjust after measuring on the validation split.
+PARAMETER temperature __PLACEHOLDER_TEMPERATURE__
+PARAMETER top_p __PLACEHOLDER_TOP_P__
+PARAMETER top_k __PLACEHOLDER_TOP_K__
+PARAMETER num_ctx __PLACEHOLDER_NUM_CTX__
+PARAMETER seed __PLACEHOLDER_SEED__
+
+# MESSAGE examples (few-shot): optional, used to anchor output format.
+# MESSAGE user __PLACEHOLDER_USER_MESSAGE__
+# MESSAGE assistant __PLACEHOLDER_ASSISTANT_MESSAGE__
+
+# Manifest schema (companion file): docs/ollama/sha256-manifest.template.json
+# declares the external GGUF host URL, expected byte size, and SHA-256 digest
+# used to verify the FROM artifact before loading. Always verify the digest
+# after downloading and before creating the Ollama model.
