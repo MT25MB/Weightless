@@ -13,7 +13,7 @@
       "local_root": "D:\\Weightless\\v0.1.0",
       "expected_bytes": 397807584,
       "sha256_digest": "F67762016E71D5772631E47F2F9BE9A0632F6E36797D59ED5A8504B2B1052CE9",
-      "external_host_url_placeholder": "https://example.host/weightless/student-multi-v6/Q4_K_M/student-multi-v6.q4_k_m.gguf",
+      "external_host_url": "https://huggingface.co/MT-25/weightless-v0.18.0-gguf",
       "notes": "Quantized GGUF export (Q4_K_M). Validate against artifacts/benchmarks/ before serving."
     }
   ],
