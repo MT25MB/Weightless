@@ -1,0 +1,27 @@
+{
+  "manifest_version": "1.0.0",
+  "generated_at": "2026-12-28T00:00:00Z",
+  "model": {
+    "task_id": "shell_pipeline_v1",
+    "student_config": "configs/student.yaml",
+    "quant": "Q4_K_M"
+  },
+  "artifacts": [
+    {
+      "filename": "student-multi-v6.q4_k_m.gguf",
+      "relative_path": "artifacts\\student-multi-v6\\q4_k_m\\student-multi-v6.q4_k_m.gguf",
+      "local_root": "D:\\Weightless\\v0.1.0",
+      "expected_bytes": 397807584,
+      "sha256_digest": "F67762016E71D5772631E47F2F9BE9A0632F6E36797D59ED5A8504B2B1052CE9",
+      "external_host_url_placeholder": "https://example.host/weightless/student-multi-v6/Q4_K_M/student-multi-v6.q4_k_m.gguf",
+      "notes": "Quantized GGUF export (Q4_K_M). Validate against artifacts/benchmarks/ before serving."
+    }
+  ],
+  "caveats": [
+    "No weight files are tracked or committed in this repository.",
+    "FROM path in docs/ollama/Modelfile references a local D:\Weightless\v0.1.0 artifact.",
+    "SHA-256 digest must be verified after download and before loading into Ollama.",
+    "Quantization may reduce task accuracy vs. the unquantized checkpoint."
+  ],
+  "repo_baseline_commit": "291e470"
+}

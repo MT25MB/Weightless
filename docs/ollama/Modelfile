@@ -1,0 +1,46 @@
+# Ollama Modelfile for Weightless student GGUF export: student-multi-v6 Q4_K_M
+#
+# Generated from docs/ollama/Modelfile.template by resolving placeholders to a
+# concrete, on-disk GGUF artifact. No weight files are committed in this repo;
+# the FROM path references a local artifact under D:\Weightless\v0.1.0.
+#
+# EXPERIMENTAL / QUANTIZATION CAVEAT:
+# - This GGUF is a quantized (Q4_K_M) export of the student-multi-v6 LoRA
+#   adapter. Quantization is lossy; perplexity and task accuracy may drop
+#   relative to the unquantized checkpoint. Always validate against the
+#   measured benchmark reports under artifacts/benchmarks/ before serving
+#   production traffic.
+# - Ollama's GGUF loader applies its own quantization-aware handling; the
+#   effective parameter count and RAM envelope may differ from the declared
+#   student config. Verify against configs/targets.yaml tier thresholds before
+#   promoting to any hardware tier.
+# - This Modelfile does not enforce a RAM cap; use OLLAMA_* env limits or the
+#   host's resource controls to bound memory for tier2_extreme_edge class
+#   targets (0.5 GB RAM).
+
+FROM D:\Weightless\v0.1.0\artifacts\student-multi-v6\q4_k_m\student-multi-v6.q4_k_m.gguf
+
+# SYSTEM prompt: fixed, task-aware system message for reproducible behavior.
+# Must match the training prompt wrapper (src/weightless/prompts.py) exactly;
+# a mismatch silently degrades answers.
+SYSTEM You are a helpful assistant that converts natural-language requests into strict, single-line JSON objects with exactly the keys: event, user, ip, timestamp. All values are strings. Use an empty string for missing values. Output only the JSON object, no prose, no markdown fences, no backticks.
+
+# TEMPLATE: controls how user/assistant turns are rendered. Must match the
+# shape used during training.
+TEMPLATE {{ if .System }}system: {{ .System }}
+{{ end }}{{ if .Prompt }}user: {{ .Prompt }}
+{{ end }}assistant:
+
+# PARAMETER defaults: start from training defaults; adjust only after measuring
+# on the validation split.
+PARAMETER temperature 0.0
+PARAMETER top_p 1.0
+PARAMETER top_k 40
+PARAMETER num_ctx 2048
+PARAMETER seed 42
+PARAMETER repeat_penalty 1.1
+
+# Manifest (companion file): docs/ollama/sha256-manifest.json records the
+# selected GGUF filename, relative path, byte size, SHA-256 digest, external
+# host placeholder, and repo baseline commit. Verify the digest after download
+# and before loading into Ollama.
