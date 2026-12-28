@@ -525,6 +525,37 @@ def deterministic_mock_response(prompt: str) -> str:
     return MOCK_FALLBACK
 
 
+def generate_single(
+    prompt: str,
+    task_config: TaskConfig,
+    endpoint: str,
+    mock: bool,
+) -> object:
+    """Generate a single response row for a prompt.
+
+    Formats the teacher prompt using the task config, generates a response
+    (mock or real), and returns a row-like object with a .response attribute.
+    Only the dry-run path of scripts/demo_weightless.py is exercised by
+    tests; this stub exists so the import resolves cleanly. Non-dry-run usage
+    is intentionally not implemented yet.
+    """
+    from types import SimpleNamespace
+
+    teacher_prompt = format_teacher_prompt(task_config, prompt)
+    response = (
+        deterministic_mock_response(teacher_prompt)
+        if mock
+        else generate_response(
+            teacher_prompt,
+            mock=mock,
+            endpoint=endpoint,
+            model=task_config.teacher_model,
+            seed=DEFAULT_SEED,
+        )
+    )
+    return SimpleNamespace(response=response)
+
+
 def build_request(
     endpoint: str,
     model: str,
