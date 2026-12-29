@@ -1,15 +1,15 @@
-# Ollama Modelfile for Weightless student GGUF export: student-multi-v6 Q4_K_M
+# Ollama Modelfile for Weightless Tier 2 GGUF export
 #
 # Generated from docs/ollama/Modelfile.template by resolving placeholders to a
 # concrete, on-disk GGUF artifact. No weight files are committed in this repo;
 # the FROM path references a local artifact under D:\Weightless\v0.1.0.
 #
 # EXPERIMENTAL / QUANTIZATION CAVEAT:
-# - This GGUF is a quantized (Q4_K_M) export of the student-multi-v6 LoRA
-#   adapter. Quantization is lossy; perplexity and task accuracy may drop
-#   relative to the unquantized checkpoint. Always validate against the
-#   measured benchmark reports under artifacts/benchmarks/ before serving
-#   production traffic.
+# - This GGUF is a quantized (Q4_K_M) export of the Weightless Tier 2 LoRA
+#   adapter (qwen2.5-0.5b-instruct). Quantization is lossy; perplexity and task
+#   accuracy may drop relative to the unquantized checkpoint. Always validate
+#   against the measured benchmark reports under artifacts/benchmarks/ before
+#   serving production traffic.
 # - Ollama's GGUF loader applies its own quantization-aware handling; the
 #   effective parameter count and RAM envelope may differ from the declared
 #   student config. Verify against configs/targets.yaml tier thresholds before
@@ -18,7 +18,7 @@
 #   host's resource controls to bound memory for tier2_extreme_edge class
 #   targets (0.5 GB RAM).
 
-FROM D:\Weightless\v0.1.0\artifacts\student-multi-v6\q4_k_m\student-multi-v6.q4_k_m.gguf
+FROM D:\Weightless\v0.1.0\artifacts\weightless-tier-2\q4_k_m\weightless-tier-2.q4_k_m.gguf
 
 # SYSTEM prompt: fixed, task-aware system message for reproducible behavior.
 # Must match the training prompt wrapper (src/weightless/prompts.py) exactly;

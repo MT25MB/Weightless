@@ -8,8 +8,8 @@
   },
   "artifacts": [
     {
-      "filename": "student-multi-v6.q4_k_m.gguf",
-      "relative_path": "artifacts\\student-multi-v6\\q4_k_m\\student-multi-v6.q4_k_m.gguf",
+      "filename": "weightless-tier-2.q4_k_m.gguf",
+      "relative_path": "artifacts\\weightless-tier-2\\q4_k_m\\weightless-tier-2.q4_k_m.gguf",
       "local_root": "D:\\Weightless\\v0.1.0",
       "expected_bytes": 397807584,
       "sha256_digest": "F67762016E71D5772631E47F2F9BE9A0632F6E36797D59ED5A8504B2B1052CE9",

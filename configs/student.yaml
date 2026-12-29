@@ -10,6 +10,7 @@ students:
     model_id: "Qwen/Qwen2.5-0.5B-Instruct"
     params_b: 0.5
     family: Qwen2.5
+    tier: 2
     max_seq_len: 256
     notes: "Default. Half a billion parameters, comfortable on CPU."
 
@@ -17,6 +18,7 @@ students:
     model_id: "HuggingFaceTB/SmolLM2-360M-Instruct"
     params_b: 0.36
     family: SmolLM2
+    tier: 1
     max_seq_len: 256
     notes: "The smallest option, for tight memory."
 
@@ -24,5 +26,6 @@ students:
     model_id: "Qwen/Qwen3.5-0.8B"
     params_b: 0.8
     family: Qwen3.5
+    tier: 3
     max_seq_len: 256
     notes: "Largest of the three. Confirm the exact Hugging Face id before pulling; availability changes."
