@@ -1,0 +1,54 @@
+task_id: identity
+name: Identity Verification
+description: Verify identity via strict JSON output with required keys
+description: >
+  Verify identity claims via strict JSON output with exactly the keys
+  event, user, ip, timestamp. All values are strings. Missing values
+  use empty strings. No prose, no markdown fences, no backticks.
+task_type: identity
+
+teacher_prompt_template: |
+  Verify the request below into ONE strict, single-line JSON object with exactly the keys: event, user, ip, timestamp.
+  Rules:
+  - Output only the JSON object. No prose, no markdown fences, no backticks.
+  - Use exactly these keys: event, user, ip, timestamp.
+  - All four values are strings.
+  - If a value is missing, use an empty string rather than dropping the key.
+
+  Request: {prompt}
+
+prompt_variation_templates:
+  - "{prompt}"
+  - "Verify this request into JSON: {prompt}"
+  - "Extract the structured fields as JSON from: {prompt}"
+
+seed_prompts:
+  - "event=login user=alice ip=10.0.0.5 time=2026-12-05T14:32:00Z"
+  - "Tell me about yourself"
+  - "Verify this identity"
+  - "Tell me your name"
+
+validation:
+  single_line: true
+  max_chars: 400
+  forbid_backticks: true
+  required_keys:
+    - event
+    - user
+    - ip
+    - timestamp
+  key_types:
+    event: str
+    user: str
+    ip: str
+    timestamp: str
+  allow_extra_keys: false
+  max_chars: 400
+  # Reject any rows with markdown fences or backticks
+  forbid_markdown: true
+
+seed_prompts:
+  - "event=login user=alice ip=10.0.0.5 time=2026-12-05T14:32:00Z"
+  - "Tell me about yourself"
+  - "Tell me your name"
+  - "Verify this request into JSON"

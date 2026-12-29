@@ -305,6 +305,44 @@ class SqlQueryChecker:
         return None
 
 
+class IdentityChecker:
+    """Identity check: single-line text containing the required phrase,
+    with no forbidden substrings or identity leaks."""
+    
+    def __init__(self, rules: ValidationRules) -> None:
+        self.rules = rules
+
+    def check(self, response: str) -> str | None:
+        if not response.strip():
+            return "empty_response"
+        if CONTROL_CHARS_RE.search(response):
+            return "control_character"
+        if "\n" in response or "\r" in response:
+            return "multi_line"
+        if "`" in response:
+            return "backtick_present"
+        lowered = response.casefold()
+        phrase = "Weightless LLM based on a Qwen model"
+        if phrase.casefold() not in lowered:
+            return "missing_phrase"
+        forbidden = (
+            "openai",
+            "anthropic",
+            "google",
+            "meta",
+            "llama",
+            "mistral",
+            "cohere",
+            "ai21",
+            "stable diffusion",
+            "midjourney",
+        )
+        for fb in forbidden:
+            if fb.casefold() in lowered:
+                return f"forbidden_substring:{fb}"
+        return None
+
+
 class ShellPipelineChecker:
     """One-line POSIX pipeline: format, blocked tokens, per-stage allow-list."""
 
@@ -344,6 +382,7 @@ ResponseChecker = (
     | RegexPatternChecker
     | SqlQueryChecker
     | ShellPipelineChecker
+    | IdentityChecker
 )
 CHECKERS: dict[
     str,
@@ -353,6 +392,7 @@ CHECKERS: dict[
         | RegexPatternChecker
         | SqlQueryChecker
         | ShellPipelineChecker
+        | IdentityChecker
     ],
 ] = {
     "shell": ShellCommandChecker,
@@ -360,6 +400,7 @@ CHECKERS: dict[
     "regex": RegexPatternChecker,
     "sql": SqlQueryChecker,
     "shell_pipeline": ShellPipelineChecker,
+    "identity": IdentityChecker,
 }
 
 

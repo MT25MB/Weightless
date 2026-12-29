@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Iterable
 
-TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query", "shell_pipeline")
+TASKS = ("cli_helper", "json_formatter", "regex_builder", "sql_query", "shell_pipeline", "identity")
 
 THINK_TAG_RE = re.compile(r"<(/?)(think|thinking)(?:\s[^>]*)?>", re.IGNORECASE)
 # C0 controls (except tab/newline/CR) and DEL: never legitimate in a one-line answer.
@@ -388,6 +388,47 @@ def check_shell_pipeline(answer: str) -> str | None:
     return None
 
 
+IDENTITY_PHRASE = "Weightless LLM based on a Qwen model"
+IDENTITY_FORBIDDEN_SUBSTRINGS = (
+    "openai",
+    "anthropic",
+    "google",
+    "meta",
+    "llama",
+    "mistral",
+    "cohere",
+    "ai21",
+    "stable diffusion",
+    "midjourney",
+)
+
+
+def check_identity(
+    answer: str,
+    *,
+    required_phrase: str = IDENTITY_PHRASE,
+    forbidden_substrings: Iterable[str] = (),
+) -> str | None:
+    """Identity check: single-line JSON-free text containing the required phrase,
+    with no forbidden substrings or identity leaks."""
+    if not answer.strip():
+        return "empty_response"
+    if CONTROL_CHARS_RE.search(answer):
+        return "control_character"
+    if "\n" in answer or "\r" in answer:
+        return "multi_line"
+    if "`" in answer:
+        return "backtick_present"
+    lowered = answer.casefold()
+    phrase = required_phrase.casefold()
+    if phrase not in lowered:
+        return "missing_phrase"
+    for fb in forbidden_substrings:
+        if fb.casefold() in lowered:
+            return f"forbidden_substring:{fb}"
+    return None
+
+
 def validate(
     task: str,
     answer: str,
@@ -411,6 +452,8 @@ def validate(
         reason = check_sql(answer)
     elif task == "shell_pipeline":
         reason = check_shell_pipeline(answer)
+    elif task == "identity":
+        reason = check_identity(answer, required_phrase=IDENTITY_PHRASE, forbidden_substrings=IDENTITY_FORBIDDEN_SUBSTRINGS)
     else:
         raise ValueError(f"unknown task: {task}")
     if reason is not None:

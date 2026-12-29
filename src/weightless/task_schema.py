@@ -76,6 +76,7 @@ class ValidationRules(StrictModel):
     single_line: bool
     max_chars: int = Field(gt=0)
     forbid_backticks: bool
+    forbid_markdown: bool = False
     blocked_substrings: list[str] = Field(default_factory=list)
     allowed_first_tokens: list[str] = Field(default_factory=list)
     required_keys: list[str] = Field(default_factory=list)
@@ -105,7 +106,7 @@ class TaskConfig(StrictModel):
     description: str
     # "shell" keeps cli_helper.yaml working unchanged; "json", "regex",
     # "sql" and "shell_pipeline" select their own response checkers.
-    task_type: Literal["shell", "json", "regex", "sql", "shell_pipeline"] = "shell"
+    task_type: Literal["shell", "json", "regex", "sql", "shell_pipeline", "identity"] = "shell"
     teacher_prompt_template: str
     seed_prompts: list[str] = Field(min_length=1)
     prompt_variation_templates: list[str] = Field(
@@ -127,6 +128,14 @@ class TaskConfig(StrictModel):
         elif self.task_type == "json":
             if not self.validation.required_keys:
                 raise ValueError("json tasks need validation.required_keys")
+            unknown = sorted(set(self.validation.key_types) - set(self.validation.required_keys))
+            if unknown:
+                raise ValueError(
+                    f"key_types references keys missing from required_keys: {unknown}"
+                )
+        elif self.task_type == "identity":
+            if not self.validation.required_keys:
+                raise ValueError("identity tasks need validation.required_keys")
             unknown = sorted(set(self.validation.key_types) - set(self.validation.required_keys))
             if unknown:
                 raise ValueError(
