@@ -1,4 +1,4 @@
-<img src="docs/assets/Weightless_Logo.png" alt="Weightless" width="200" align="left" />
+<img src="docs/assets/Weightless_Logo.png" alt="Weightless" width="150" style="display: block; margin-bottom: 1rem;" />
 
 # Weightless
 
