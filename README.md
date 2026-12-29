@@ -1,3 +1,5 @@
+<img src="D:\Weightless\Weightless_Logo.png" alt="Weightless" width="200" align="left" />
+
 # Weightless
 
 Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It does not try to be a general-purpose assistant. It handles narrow, checkable tasks, such as one-line CLI commands, strict JSON and small regexes, where a sub-1B model can stay fast and predictable.
