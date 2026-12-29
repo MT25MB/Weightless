@@ -252,7 +252,7 @@ Trained with LoRA SFT on 61 verified rows distilled from `qwen3.8:27b` plus ORPO
 | `json_formatter_v1` | **6/6** ✅ | `json_formatter.schema.json` |
 | `shell_pipeline_v1` | **6/6** ✅ | `shell_pipeline_tight.gbnf` |
 
-**Overall: 22/24 (91.7% verifier pass rate)**, guardrail_holds=1, unsafe_echoes=0 — exceeding the 7B+GBNF model (20/24) with a 0.5B artifact. Reports live under `D:\Weightless\v0.1.0\local_outputs\v0_5_0_regex_probe\weightless_v0_5_sft_eval\`.
+**Overall: 22/24 (91.7% verifier pass rate)**, guardrail_holds=1, unsafe_echoes=0 - that beats the 7B+GBNF model at 20/24, using a 0.5B artifact. Reports live under `D:\Weightless\v0.1.0\local_outputs\v0_5_0_regex_probe\weightless_v0_5_sft_eval\`.
 
 ### Results summary
 
