@@ -4,7 +4,7 @@ Weightless is a compact, open-source language model distilled from a stronger lo
 
 Five tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, `regex_builder_v1` turns a pattern request into one Python regular expression, `sql_query_v1` turns a question into one read-only SQL statement, and `shell_pipeline_v1` turns a request into one staged POSIX pipeline. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
-[Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Technical write-up](docs/technical_writeup.md) · [Repository](https://github.com/MT25MB/Weightless) · [GGUF on Hugging Face](https://huggingface.co/MT-25/weightless-v0.18.0-gguf)
+[Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Technical write-up](docs/technical_writeup.md) · [Repository](https://github.com/MT25MB/Weightless) · [GGUF on Hugging Face](https://huggingface.co/MT-25/Weightless)
 
 ## What it does
 
@@ -241,7 +241,7 @@ The 7B model with grammar-constrained decoding demonstrates that Weightless task
 
 ### weightless-v0_5-sft (0.5B distilled student, measured)
 
-Trained with LoRA SFT on 61 verified rows distilled from `qwen3.8:27b` plus ORPO triplets, then exported to Q4_K_M (397,813,184 bytes, sha256 `a76ec191dd88eb92435e845c6ccdb8cbb3da7520144806b58cee92c04f09dddd`). The exported artifact is also hosted on Hugging Face: https://huggingface.co/MT-25/weightless-v0.18.0-gguf
+Trained with LoRA SFT on 61 verified rows distilled from `qwen3.8:27b` plus ORPO triplets, then exported to Q4_K_M (397,813,184 bytes, sha256 `a76ec191dd88eb92435e845c6ccdb8cbb3da7520144806b58cee92c04f09dddd`). The exported artifact is also hosted on Hugging Face: https://huggingface.co/MT-25/Weightless
 
 | Task | Score | Decoding |
 |---|---|---|
