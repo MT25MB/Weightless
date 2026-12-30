@@ -4,6 +4,12 @@ Weightless is a compact, open-source language model distilled from a stronger lo
 
 This card describes the model the pipeline produces. The repository currently ships the pipeline, configs and tests, not trained weights. One small experimental run has been measured, and the site reports it with its limits; treat it as a wiring check, not a capability claim.
 
+## The Weightless Manifesto
+
+We are in the "Netflix without ads" / "cheap Uber" era of AI. Frontier chat feels effortless and free today because venture capital subsidizes compute-heavy, unprofitable LLMs to build habit and dependency. Once those models become necessary and deeply wired into daily workflows, the bill arrives: ads, metered paywalls, rate limits, silent model deprecation, and inescapable corporate gatekeeping.
+
+Durable access does not come from renting a frontier model by the token. It comes from good, lightweight, local open-source models that run on consumer hardware, with evaluation, quantization, and safety gates you can audit yourself. Weightless exists for that: distill narrow, checkable tasks into sub-1B students, keep every filter and gate deterministic and offline, and ship artifacts you can run without a network or a subscription.
+
 ## Intended use
 
 - Turning a plain-English request into a single POSIX/Linux shell command (`cli_helper_v1`).
