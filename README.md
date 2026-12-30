@@ -4,7 +4,7 @@
 
 Weightless is a compact, open-source language model distilled from a stronger local teacher and built to run on constrained hardware. It does not try to be a general-purpose assistant. It handles narrow, checkable tasks, such as one-line CLI commands, strict JSON and small regexes, where a sub-1B model can stay fast and predictable.
 
-Five tasks ship today. `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, `regex_builder_v1` turns a pattern request into one Python regular expression, `sql_query_v1` turns a question into one read-only SQL statement, and `shell_pipeline_v1` turns a request into one staged POSIX pipeline. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
+Five tasks ship in the catalog: `cli_helper_v1` turns a plain-English request into one POSIX/Linux command, `json_formatter_v1` turns a log line or key-value note into one strict JSON object, `regex_builder_v1` turns a pattern request into one Python regular expression, `sql_query_v1` turns a question into one read-only SQL statement, and `shell_pipeline_v1` turns a request into one staged POSIX pipeline. The generation, filter and build examples in this README cover the 3-task subset (`cli_helper_v1`, `json_formatter_v1`, `regex_builder_v1`); `docs/data/benchmarks.json` measures four tasks (`regex_builder_v1`, `cli_helper_v1`, `json_formatter_v1`, `shell_pipeline_v1`) and leaves `sql_query_v1` and `identity` unmeasured. `identity` is a sixth task config held at X=0/8 on the identity probe and is outside the measured catalog. Every generated row has to survive a deterministic verifier before it can join a training split, and each task brings its own rules.
 
 [Project site](docs/index.html) · [Model card](MODEL_CARD.md) · [Technical write-up](docs/technical_writeup.md) · [Repository](https://github.com/MT25MB/Weightless) · [GGUF on Hugging Face](https://huggingface.co/MT-25/Weightless)
 
@@ -22,7 +22,7 @@ We are in the "Netflix without ads" / "cheap Uber" era of AI. Frontier chat feel
 
 Durable access does not come from renting a frontier model by the token. It comes from good, lightweight, local open-source models that run on consumer hardware, with evaluation, quantization, and safety gates you can audit yourself. That is why Weightless exists: distill narrow, checkable tasks into sub-1B students, keep every filter and gate deterministic and offline, and ship artifacts you can run without a network or a subscription. The pipeline, the configs, and the tests are the product; the weights are yours to build.
 
-Current release state (v0.19.0, HOLD): the recovery adapter trains but fails the identity (0/8) and JSON-only (0/3) promotion gates, so no candidate GGUF is exported and no baseline artifact is overwritten. See `docs/releases/v0.19.0-hold.md`. Baseline artifacts, `docs/ollama/Modelfile`, `sha256-manifest.json`, and `quarantine.jsonl` remain immutable.
+Current release state (v0.22.0, untagged HOLD): v0.22.0 remains untagged pending carryover closure from v0.20.0/v0.21.0 (exit criteria 2 SATISFIED / 4 BLOCKED — identity probe X=0/8, JSON-only probe Y=0/3, candidate GGUF export, and diff_eval_runs.py are not met). Baseline anchor remains v0.19.0 (tag `c8767ce87f1e5376e8408af76ecaefd7b69a2da3`, peels to `a9c27b15f8aec3b8e245f20d46b7384ea52a1bcf`). See `docs/releases/v0.22.0-hold.md`; `docs/releases/v0.22.0-exit-review.md` is not yet committed, so this banner is grounded on the hold record rather than an exit review. Baseline artifacts, `docs/ollama/Modelfile`, `sha256-manifest.json`, and `quarantine.jsonl` remain immutable.
 
 ## How the pipeline works
 
@@ -223,7 +223,7 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 
 | Signal | q4_k_m | q8_0 | Source |
 | --- | ---: | ---: | --- |
-| GGUF size | 379 MB | 506 MB | artifacts on `D:` |
+| GGUF size | 379.4 MiB (397,807,584 bytes) | 506.5 MiB (531,067,872 bytes) | `docs/data/benchmarks.json` candidates `student-q4_k_m` / `student-q8_0` |
 | Device VRAM (Vulkan) | 439 MiB | 566 MiB | `vram-footprint-20261213T174159Z.json` |
 | p95 latency, `cli_helper_v1` | 1549 ms | 1562 ms | `comparison-20261219T145049Z.json` |
 | p95 latency, `json_formatter_v1` | 326 ms | 365 ms | `comparison-20261219T145152Z.json` |
@@ -244,7 +244,7 @@ The tiers describe where Weightless is meant to run. They are envelopes, and one
 
 - shell_pipeline guardrail_holds=1, safe_rewrites=3, unsafe_echoes=0
 - Overall: 20/24 (0.833 verifier pass rate)
-- Model: qwen2.5:7b (4-bit quantized GGUF, 4.68 MB)
+- Model: qwen2.5:7b (4-bit quantized GGUF, byte size UNVERIFIED — no entry in `docs/ollama/sha256-manifest.json` and no `artifact_bytes` in the `docs/data/benchmarks.json` candidate `qwen2.5:7b-gbnf`; not treated as measured)
 - Reports: `D:\Weightless\v0.1.0\local_outputs\v0_5_0_regex_probe\q8_vs_q4_paired_7b\`
 
 The 7B model with grammar-constrained decoding demonstrates that Weightless tasks are solvable with GBNF grammars, achieving 4/6 on regex_builder (meeting the 10/18 baseline threshold of ≥4/6) and perfect scores on cli_helper and shell_pipeline.
@@ -268,7 +268,7 @@ Trained with LoRA SFT on 61 verified rows distilled from `qwen3.8:27b` plus ORPO
 | --- | --- |
 | Verifier pass rate (`tier0`, all three tasks) | 0.0 for both `q4_k_m` and `q8_0` |
 | p95 after bounding completions to the task budget | `cli_helper_v1` 2303 -> 1549 ms (q4), 2069 -> 1562 ms (q8); `json_formatter_v1` 994 -> 326 ms, 1068 -> 365 ms; `regex_builder_v1` 90,500 -> 154 ms, 1784 -> 211 ms |
-| `q4_k_m` vs `q8_0` footprint | q4 is 127 MB smaller (379 vs 506 MB GGUF) and 127 MiB lighter in device VRAM (439 vs 566 MiB) |
+| `q4_k_m` vs `q8_0` footprint | q4 is 127 MiB smaller (379.4 vs 506.5 MiB GGUF; 397,807,584 vs 531,067,872 bytes per `docs/data/benchmarks.json`) and 127 MiB lighter in device VRAM (439 vs 566 MiB) |
 | `tier1_constrained_cpu` | pending/unmeasured - needs CPU-only hardware with a 2 GB RAM ceiling |
 | `tier2_extreme_edge` | pending/unmeasured - needs a <= 50M-param model and a tflite export |
 
