@@ -855,7 +855,7 @@ ollama pull qwen3.8:27b
 python scripts/generate_data.py --out data/raw.jsonl --count 500
 python scripts/filter_data.py --in data/raw.jsonl --out data/clean.jsonl --rejected data/rejected.jsonl</code></pre>
           </div>
-          <p class="code-note">The teacher config lives in <code>configs/teacher.yaml</code>. CLI flags override it.</p>
+          <p class="code-note">The teacher config lives in <code>configs/teacher.yaml</code>. CLI flags override it. External GGUF hosting is declared in <a href="ollama/sha256-manifest.json">sha256-manifest.json</a> (see the <a href="ollama/sha256-manifest.template.json">manifest template</a> and the <a href="ollama/Modelfile">Modelfile</a>).</p>
         </div>
 
         <div>

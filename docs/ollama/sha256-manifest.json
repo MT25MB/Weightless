@@ -19,7 +19,7 @@
   ],
   "caveats": [
     "No weight files are tracked or committed in this repository.",
-    "FROM path in docs/ollama/Modelfile references a local D:\Weightless\v0.1.0 artifact.",
+    "FROM path in docs/ollama/Modelfile references a local D:\\Weightless\\v0.1.0 artifact.",
     "SHA-256 digest must be verified after download and before loading into Ollama.",
     "Quantization may reduce task accuracy vs. the unquantized checkpoint."
   ],

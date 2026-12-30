@@ -16,6 +16,8 @@ INDEX = SITE_DIR / "index.html"
 STYLES = SITE_DIR / "styles.css"
 SCRIPT = SITE_DIR / "main.js"
 REPO_URL = "https://github.com/MT25MB/Weightless"
+HF_URL = "https://huggingface.co/MT-25/Weightless"
+ALLOWED_EXTERNAL_URLS = (REPO_URL, HF_URL)
 
 
 class SiteParser(HTMLParser):
@@ -118,7 +120,7 @@ def test_local_asset_links_exist(parser):
     ]
     for ref in local_refs:
         if ref.startswith(("http://", "https://")):
-            assert ref.startswith(REPO_URL), f"unexpected external link: {ref}"
+            assert ref.startswith(ALLOWED_EXTERNAL_URLS), f"unexpected external link: {ref}"
             continue
         assert (SITE_DIR / ref).is_file(), f"missing local asset: {ref}"
 
