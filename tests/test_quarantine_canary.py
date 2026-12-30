@@ -14,6 +14,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from scripts.audit_contamination import audit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -114,6 +116,8 @@ def test_two_reruns_have_identical_sha256():
     """
     run_a_path = Path(r"D:\Weightless\v0.1.0\local_outputs\parity_run_a.json")
     run_b_path = Path(r"D:\Weightless\v0.1.0\local_outputs\parity_run_b.json")
+    if not (run_a_path.is_file() and run_b_path.is_file()):
+        pytest.skip("the D: parity sidecar artifacts are not available here")
 
     payload_a = json.loads(run_a_path.read_bytes())
     payload_b = json.loads(run_b_path.read_bytes())
