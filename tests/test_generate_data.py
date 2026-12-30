@@ -90,6 +90,18 @@ def test_build_request_supports_both_endpoint_styles(config):
     assert gd.extract_response({"response": "ps aux"}) == "ps aux"
 
 
+def test_generate_response_rejects_non_loopback_endpoint(config):
+    """SSRF defense: a non-loopback teacher endpoint is refused before any network call."""
+    with pytest.raises(gd.GenerationError, match="local-first policy"):
+        gd.generate_response(
+            "some prompt",
+            mock=False,
+            endpoint="http://evil.example.com/api/chat",
+            model="teacher",
+            seed=42,
+        )
+
+
 def test_teacher_config_defaults_and_cli_overrides():
     teacher = load_teacher_config()
     args = argparse.Namespace(endpoint=None, model=None, seed=None)

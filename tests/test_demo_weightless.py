@@ -7,7 +7,6 @@ nothing is written to D:\Weightless\v0.1.0\local_outputs.
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +19,7 @@ def test_demo_dry_run_exits_zero_and_prints_summary():
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--dry-run"],
         capture_output=True,
+        check=False,
         text=True,
         timeout=60,
     )
@@ -38,6 +38,7 @@ def test_demo_dry_run_writes_nothing():
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--dry-run"],
         capture_output=True,
+        check=False,
         text=True,
         timeout=60,
     )

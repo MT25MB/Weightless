@@ -20,6 +20,7 @@ MOCK_RESPONSES = {
     "regex_builder": r"^[a-z]+$",
     "sql_query": "SELECT id, name FROM users WHERE active = 1 ORDER BY name LIMIT 10",
     "shell_pipeline": "find . -type f -name '*.log' | sort | head -10",
+    "identity": "I am a Weightless LLM based on a Qwen model",
 }
 
 

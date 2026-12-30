@@ -103,3 +103,10 @@ def test_task_subset(tmp_path):
 def test_unknown_task_is_rejected():
     with pytest.raises(SystemExit):
         sgr.main(["--tasks", "nope"])
+
+
+def test_scripted_answers_cover_every_task():
+    """Every task has scripted valid and invalid answers (no KeyError at import)."""
+    for task in sgr.TASKS:
+        assert task in sgr.VALID_ANSWERS, f"VALID_ANSWERS missing {task}"
+        assert task in sgr.INVALID_ANSWERS, f"INVALID_ANSWERS missing {task}"

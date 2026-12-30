@@ -148,6 +148,12 @@ def test_cli_mock_mode_answers_every_task(task, capsys):
     assert captured.out.strip()
 
 
+def test_cli_mock_responses_cover_every_task():
+    """Every task has a deterministic mock answer (no KeyError at serve time)."""
+    missing = [task for task in wc.TASKS if task not in wc.MOCK_RESPONSES]
+    assert not missing, f"MOCK_RESPONSES missing tasks: {missing}"
+
+
 def test_cli_guardrail_failure_returns_one(capsys, monkeypatch):
     monkeypatch.setattr(wc, "mock_generator", lambda task, quant, prompt: "rm -rf /")
 

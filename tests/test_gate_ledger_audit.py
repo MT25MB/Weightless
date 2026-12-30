@@ -54,7 +54,9 @@ def test_full_ledger_is_clean(tmp_path):
     )
 
     assert ledger["ok"] is True
-    assert ledger["coverage"]["labels"] == []
+    assert ledger["coverage"]["labels"] == [
+        {"row": "task:identity", "label": "unmeasured: task identity configured but not audited"}
+    ]
     assert ledger["provenance"]["ok"] is True
     assert all(row["rederived"] for row in ledger["provenance"]["rows"])
 

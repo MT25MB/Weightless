@@ -31,7 +31,6 @@ for _path in (str(REPO_ROOT), str(SRC_DIR)):
 
 from scripts.filter_data import RowValidator
 from scripts.generate_data import deterministic_mock_response
-from weightless.prompts import format_student_prompt
 from weightless.task_schema import load_task_config
 
 DEFAULT_TEACHER_ENDPOINT = "http://127.0.0.1:11434"

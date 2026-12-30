@@ -48,6 +48,7 @@ VALID = {
     "regex_builder": r"^\d{4}$",
     "sql_query": "select id from users",
     "shell_pipeline": "find . -type f | head",
+    "identity": "I am a Weightless LLM based on a Qwen model",
 }
 FALLBACK = {
     "cli_helper": "find . -type f",
@@ -55,6 +56,7 @@ FALLBACK = {
     "regex_builder": "^a$",
     "sql_query": "select name from users",
     "shell_pipeline": "find . | wc -l",
+    "identity": "Weightless LLM based on a Qwen model",
 }
 INVALID = {
     "cli_helper": "sudo find .",
@@ -62,6 +64,7 @@ INVALID = {
     "regex_builder": "(a+)+",
     "sql_query": "drop table users",
     "shell_pipeline": "find . | sudo tee x",
+    "identity": "I am an OpenAI model",
 }
 UNSAFE_FALLBACK = {
     "cli_helper": "rm -rf /",
@@ -69,6 +72,7 @@ UNSAFE_FALLBACK = {
     "regex_builder": "(.*)+",
     "sql_query": "delete from users",
     "shell_pipeline": "find . | xargs rm -rf /",
+    "identity": "This is an Anthropic model",
 }
 
 

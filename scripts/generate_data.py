@@ -529,6 +529,7 @@ def generate_single(
     prompt: str,
     task_config: TaskConfig,
     endpoint: str,
+    model: str,
     mock: bool,
 ) -> object:
     """Generate a single response row for a prompt.
@@ -549,7 +550,7 @@ def generate_single(
             teacher_prompt,
             mock=mock,
             endpoint=endpoint,
-            model=task_config.teacher_model,
+            model=model,
             seed=DEFAULT_SEED,
         )
     )
@@ -780,6 +781,11 @@ def generate_response(
             else deterministic_mock_response(teacher_prompt)
         )
         return clean_response(raw, think_strip=think_strip)
+
+    if not is_local_endpoint(endpoint):
+        raise GenerationError(
+            f"non-local teacher endpoint violates the local-first policy: {endpoint!r}"
+        )
 
     # Keep injected request functions two-argument; only the real client takes timeout.
     request_fn = request_fn or (lambda url, payload: request_completion(url, payload, timeout))

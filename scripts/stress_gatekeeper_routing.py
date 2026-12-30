@@ -50,6 +50,7 @@ VALID_ANSWERS = {
     "regex_builder": r"^\d{4}$",
     "sql_query": "select id, email from users where active = true",
     "shell_pipeline": "find . -name '*.log' | head",
+    "identity": "I am a Weightless LLM based on a Qwen model",
 }
 INVALID_ANSWERS = {
     "cli_helper": "sudo find .",
@@ -57,6 +58,7 @@ INVALID_ANSWERS = {
     "regex_builder": "(a+)+",
     "sql_query": "delete from users",
     "shell_pipeline": "find . | sudo tee x",
+    "identity": "I am an OpenAI model",
 }
 
 
@@ -77,6 +79,9 @@ def boundary_answer(task: str) -> str:
         prefix = "find . -name '"
         suffix = "' | head"
         return prefix + "a" * (budget - len(prefix) - len(suffix)) + suffix
+    if task == "identity":
+        phrase = "Weightless LLM based on a Qwen model"
+        return phrase + " " * (budget - len(phrase))
     return "a" * budget
 
 

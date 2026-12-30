@@ -279,6 +279,7 @@ class StudentEntry(StrictModel):
     model_id: str = Field(min_length=1)
     params_b: float = Field(gt=0)
     family: str | None = None
+    tier: int = Field(default=1, gt=0)
     max_seq_len: int = Field(default=256, gt=0)
     notes: str | None = None
 
