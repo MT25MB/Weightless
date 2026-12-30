@@ -115,6 +115,46 @@
           <p>We are in the "Netflix without ads" / "cheap Uber" era of AI. Frontier chat feels effortless and free today because venture capital subsidizes compute-heavy, unprofitable LLMs to build habit and dependency. Once those models become necessary and deeply wired into daily workflows, the bill arrives: ads, metered paywalls, rate limits, silent model deprecation, and inescapable corporate gatekeeping.</p>
           <p>Durable access does not come from renting a frontier model by the token. It comes from good, lightweight, local open-source models that run on consumer hardware, with evaluation, quantization, and safety gates you can audit yourself. Weightless exists for that: distill narrow, checkable tasks into sub-1B students, keep every filter and gate deterministic and offline, and ship artifacts you can run without a network or a subscription.</p>
         </div>
+        <aside class="aside-visual" aria-label="Rented versus owned">
+          <svg viewBox="0 0 360 290" role="img" aria-labelledby="glyph-manifesto-title" xmlns="http://www.w3.org/2000/svg">
+            <title id="glyph-manifesto-title">Rented frontier path leads to paywalls; local open-source path stays on your machine</title>
+            <defs>
+              <marker id="glyph-manifesto-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 Z" class="glyph-head"></path>
+              </marker>
+            </defs>
+            <rect class="glyph-box" x="14" y="16" width="156" height="42" rx="6"></rect>
+            <text x="28" y="34" class="glyph-note glyph-reject">rented frontier</text>
+            <text x="28" y="50" class="glyph-note">cloud, VC-funded</text>
+            <path class="glyph-arrow" d="M92 58 V78" marker-end="url(#glyph-manifesto-head)"></path>
+            <rect class="glyph-box" x="14" y="82" width="156" height="42" rx="6"></rect>
+            <text x="28" y="100" class="glyph-note">feels free today</text>
+            <text x="28" y="116" class="glyph-note">builds dependency</text>
+            <path class="glyph-arrow" d="M92 124 V144" marker-end="url(#glyph-manifesto-head)"></path>
+            <rect class="glyph-box" x="14" y="148" width="156" height="42" rx="6"></rect>
+            <text x="28" y="166" class="glyph-note glyph-reject">bill arrives</text>
+            <text x="28" y="182" class="glyph-note">ads, paywalls, limits</text>
+            <path class="glyph-arrow" d="M92 190 V210" marker-end="url(#glyph-manifesto-head)"></path>
+            <rect class="glyph-box" x="14" y="214" width="156" height="42" rx="6"></rect>
+            <text x="28" y="232" class="glyph-note glyph-reject">gatekeeping</text>
+            <text x="28" y="248" class="glyph-note">no exit ramp</text>
+            <rect class="glyph-box-accent" x="190" y="16" width="156" height="42" rx="6"></rect>
+            <text x="204" y="34" class="glyph-note glyph-pass">local teacher</text>
+            <text x="204" y="50" class="glyph-note">on your hardware</text>
+            <path class="glyph-arrow" d="M268 58 V78" marker-end="url(#glyph-manifesto-head)"></path>
+            <rect class="glyph-box-accent" x="190" y="82" width="156" height="42" rx="6"></rect>
+            <text x="204" y="100" class="glyph-note">distill + verify</text>
+            <text x="204" y="116" class="glyph-note">deterministic gates</text>
+            <path class="glyph-arrow" d="M268 124 V144" marker-end="url(#glyph-manifesto-head)"></path>
+            <rect class="glyph-box-accent" x="190" y="148" width="156" height="42" rx="6"></rect>
+            <text x="204" y="166" class="glyph-note">quantize (Q4_K_M)</text>
+            <text x="204" y="182" class="glyph-note">under 400 MB</text>
+            <path class="glyph-arrow" d="M268 190 V210" marker-end="url(#glyph-manifesto-head)"></path>
+            <rect class="glyph-box-accent" x="190" y="214" width="156" height="42" rx="6"></rect>
+            <text x="204" y="232" class="glyph-note glyph-pass">run offline</text>
+            <text x="204" y="248" class="glyph-note">no network, no sub</text>
+          </svg>
+        </aside>
       </div>
     </section>
 
