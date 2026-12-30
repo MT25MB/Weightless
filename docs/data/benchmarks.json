@@ -476,5 +476,48 @@
   "promotion": {
     "rows_merged": 3,
     "provenance_gated": true
+  },
+  "m5_provenance": {
+    "status": "unpromoted",
+    "teacher_model": "qwen3.8:27b",
+    "enable_thinking": false,
+    "datasets": {
+      "m4_baseline": {
+        "records": 5,
+        "sha256": "3fd7b3b6e475e91a49744fe67cf60f055cacc59a0a9ce416703d183f41ddb6c4",
+        "bytes": 3444
+      },
+      "smoke_shard": {
+        "records": 15,
+        "sha256": "0ba7e1abef07927ee0cb37a04d9395ce861b3979315f8317ce5b255eb0d85b2f",
+        "bytes": 10776
+      },
+      "calibration_shard": {
+        "records": 25,
+        "sha256": "00eba6123750faf682f63828767c42400b9fde5c931b0673bd5b975fb5c3cd62",
+        "bytes": 18966
+      },
+      "total_records": 45
+    },
+    "gguf_tiers": {
+      "q4_k_m": {
+        "status": "built",
+        "bytes": 397813184,
+        "sha256": "a15db1c0a7a522d51c20f56a45c54fe10b829d95efbce9c2aca7b525468fe5b3"
+      },
+      "q8_0": {
+        "status": "built",
+        "bytes": 531073472,
+        "sha256": "9ab939e02a59f7255fd79eeff2fc3eede8790f1edf9916e3c2c78dc0bee97701"
+      }
+    },
+    "pending_tiers": [
+      "iq4_xs",
+      "iq2_m",
+      "int8",
+      "onnx"
+    ],
+    "student_training": "not run / missing",
+    "gguf_export": "not run / missing"
   }
 }
