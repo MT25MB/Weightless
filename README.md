@@ -16,6 +16,14 @@ The pipeline talks to a teacher model running locally. It asks for shell command
 
 Nothing here calls a paid API. Generation talks to Ollama or any OpenAI-compatible server on localhost. Everything else runs offline, including the test suite, and mock mode is how most of the suite runs.
 
+## The Weightless Manifesto
+
+We are in the "Netflix without ads" / "cheap Uber" era of AI. Frontier chat feels effortless and free today because venture capital subsidizes compute-heavy, unprofitable LLMs to build habit and dependency. Once those models become necessary and deeply wired into daily workflows, the bill arrives: ads, metered paywalls, rate limits, silent model deprecation, and inescapable corporate gatekeeping.
+
+Durable access does not come from renting a frontier model by the token. It comes from good, lightweight, local open-source models that run on consumer hardware, with evaluation, quantization, and safety gates you can audit yourself. That is why Weightless exists: distill narrow, checkable tasks into sub-1B students, keep every filter and gate deterministic and offline, and ship artifacts you can run without a network or a subscription. The pipeline, the configs, and the tests are the product; the weights are yours to build.
+
+Current release state (v0.19.0, HOLD): the recovery adapter trains but fails the identity (0/8) and JSON-only (0/3) promotion gates, so no candidate GGUF is exported and no baseline artifact is overwritten. See `docs/releases/v0.19.0-hold.md`. Baseline artifacts, `docs/ollama/Modelfile`, `sha256-manifest.json`, and `quarantine.jsonl` remain immutable.
+
 ## How the pipeline works
 
 ```
