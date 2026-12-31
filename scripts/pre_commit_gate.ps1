@@ -71,8 +71,8 @@ try {
     Write-Host 'PASS  weight audit' -ForegroundColor Green
 
     # 2-4. The three offline gates, in the documented order.
-    Invoke-Gate 'sync_site --check' { python scripts\sync_site.py --check }
-    Invoke-Gate 'check_quality' { python scripts\check_quality.py }
+    Invoke-Gate 'sync_site --check' { python scripts/sync_site.py --check }
+    Invoke-Gate 'check_quality' { python scripts/check_quality.py }
     Invoke-Gate 'pytest' { python -m pytest }
 
     if ($IncludeDistillGates) {
@@ -97,7 +97,7 @@ try {
             exit 1
         }
         Write-Host '==> training config validation'
-        python .\scripts\validate_training_config.py --config $TrainingConfigPath --format json
+        python scripts/validate_training_config.py --config $TrainingConfigPath --format json
         $code = $LASTEXITCODE
         if ($code -ne 0) {
             Write-Host ("FAIL  training config (exit {0})" -f $code) -ForegroundColor Red
@@ -119,7 +119,8 @@ try {
             }
         }
         Write-Host '==> contamination audit'
-        $auditArguments = @('./scripts/audit_contamination.py', '--inputs') + $ContaminationInputs + @('--output', 'local_outputs/quarantine.jsonl')
+        $normalizedInputs = @($ContaminationInputs | ForEach-Object { $_.Replace('\', '/') })
+        $auditArguments = @('./scripts/audit_contamination.py', '--inputs') + $normalizedInputs + @('--output', 'local_outputs/quarantine.jsonl')
         python @auditArguments
         $code = $LASTEXITCODE
         if ($code -ne 0) {
