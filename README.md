@@ -403,3 +403,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\pre_commit_gate.ps
 Golden regression rows live in `tests/fixtures/golden/`. Score them with `python scripts/eval_model.py --golden tests/fixtures/golden/cli_helper.jsonl --mock` (use the matching `--task-config` for the JSON and regex sets); `--fail-on-regression` turns verifier failures into a non-zero exit.
 
 The suite is offline by design: stub predictors, stub training backends, injected clocks and samplers. No GPU, model server or API key is needed. Real PEFT training and quantization tool execution are not covered by the tests.
+
+## Release Status (M1-M8 & `m1-t1-eval`)
+
+Repository anchor: `origin/main` at `4fe5d3876a7df0fcc366e71aaae948ee7f5fa85e` (ancestor `9baf624b8e6eaba99b7f299c03aa3baae3b3af0c`, `0\t0` rev-list parity, `v0.19.0` intact, `v0.20.0-v0.27.0` absent, `0` tracked Git weights). Volatile caches (`TEMP`, `TMP`, `HF_HOME`, `TORCH_HOME`) are routed off `C:\` onto `D:\` (live free space omitted; check `PSDrive` at run time).
+
+| Tier / Artifact | Scope | Status | Reference / Notes |
+| :--- | :--- | :--- | :--- |
+| **M1-M4** | Baseline, distillation, eval, docs | Verified | `quarantine.jsonl`: `AE3DAAA319A0DB57699219362592B3538A848877490F6E1A8122DCEEE109C4E2` |
+| **M5 (`q4_k_m`, `q8_0`)** | Quantized GGUFs | Published / LFS-verified | `A15DB1C0A7A522D51C20F56A45C54FE10B829D95EFBCE9C2ACA7B525468FE5B3` / `9AB939E02A59F7255FD79EEFF2FC3EEDE8790F1EDF9916E3C2C78DC0BEE97701` |
+| **M6 / M7** | `iq4_xs`, `iq2_m`, `q4_k_s` | Published / reconciled | Matched in `SHA256SUMS.txt` and HF LFS |
+| **M8 SFT** | `f16`, `q4_k_m`, `q8_0` GGUFs | Published / reconciled | Matched in `SHA256SUMS.txt` and HF LFS |
+| **M8 `pref-r1`** | Preference-tuned GGUFs & eval | Absent / pending export | `gguf\pref-r1\SHA256SUMS.txt`, `pref_eval_report.json`, and HF uploads not present |
+| **Candidate (`m1-t1-eval`)** | Baseline comparison | Passed (`regressions: 0`) | `wrapper_leak` delta `null` (baseline bucket absent); candidate `wrapper_leak = 5` |
+| **`int8`, `onnx`** | Quantized / graph exports | `pending_unexported` (`BLOCKED_TOOLING`) | Excluded; zero uploaded blobs |
+
+* **Quarantined Mock:** `D:\Weightless\experiments\tab2-distill` frozen at `12/30/2026 2:13:12 PM` (20 files recursively; 11 top-level entries, 5 directories).
+* **Baseline Gates:** `pytest` suite (`tests/test_bench_targets.py`, `tests/test_run_benchmark_suite.py`, `tests/test_quarantine_canary.py`) and `python scripts/sync_site.py --check` passing.
