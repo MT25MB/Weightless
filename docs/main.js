@@ -82,6 +82,19 @@
       return null;
     }
 
+    function taskTierResult(task, tierName) {
+      var results = window.weightlessResults;
+      if (!results || !results.tier_task_runs) return null;
+      for (var index = 0; index < results.tier_task_runs.length; index += 1) {
+        var run = results.tier_task_runs[index];
+        if (run.task === task && run.tier === tierName &&
+            run.measured === true && run.mock === false) {
+          return run;
+        }
+      }
+      return null;
+    }
+
     function hasMeasurement(result) {
       return !!result &&
         result.measured !== false &&
@@ -111,10 +124,11 @@
       } else {
         budget.textContent = tier.getAttribute('data-accuracy') + ' minimum task accuracy';
       }
-      var result = tierResult(state.tier);
-      // The synced tier measurements are for the shell_pipeline task only, so a
-      // different task selection has no measured run on this tier.
-      var taskMatches = !!result && result.task_type === state.task;
+      var taskRun = taskTierResult(state.task, state.tier);
+      var result = taskRun || tierResult(state.tier);
+      // Prefer measured per-task tier runs from tier_task_runs; fall back to
+      // legacy tier-level rows only when their task_type matches the selection.
+      var taskMatches = !!taskRun || (!!result && result.task_type === state.task);
       if (hasMeasurement(result) && taskMatches) {
         var latency =
           result.p95_latency_ms === null || result.p95_latency_ms === undefined
@@ -140,9 +154,13 @@
         measured.textContent = 'mock only (not a measurement)';
         note.textContent = 'Budgets come from configs/targets.yaml. This run is not a measurement.';
       } else {
-        measured.textContent = 'pending';
-        note.textContent =
-          'Budgets come from configs/targets.yaml. No measured run exists for this selection yet.';
+        var blocked = window.weightlessResults &&
+          window.weightlessResults.blocked_tiers &&
+          window.weightlessResults.blocked_tiers[state.tier];
+        measured.textContent = blocked ? 'pending (' + blocked + ')' : 'pending';
+        note.textContent = blocked
+          ? 'Budgets come from configs/targets.yaml. No measured run exists for this blocked tier.'
+          : 'Budgets come from configs/targets.yaml. No measured run exists for this selection yet.';
       }
     }
 
