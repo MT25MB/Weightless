@@ -573,6 +573,54 @@ window.weightlessResults = {
       "onnx"
     ],
     "pending_markers": "pending_unexported (BLOCKED_TOOLING)"
+  },
+  "m9_r1_provenance": {
+    "status": "verified",
+    "track": "m9-pretrain",
+    "run": "r1",
+    "prep": {
+      "manifest": "D:\\Weightless\\artifacts\\m9-prep\\manifest.json",
+      "data": {
+        "m9_train.jsonl": {
+          "rows": 131,
+          "sha256": "31e36523c918319781838d9b8d791f81830648f83aa81135d8ef0cacdf8bbd98"
+        },
+        "m9_val.jsonl": {
+          "rows": 8,
+          "sha256": "da5c63dbbfb106048d1f1d011edfe012547e17ddd407601ed03f39adbafbfb5d"
+        }
+      },
+      "report_sha256": "06a4ec9e8417162401e2d62c15569cb6ef73741f4255a381b44d6f45bdc95250"
+    },
+    "pretrain": {
+      "telemetry": "D:\\Weightless\\artifacts\\m9-pretrain\\logs\\pretrain_r1_run.json",
+      "telemetry_sha256": "103877de9907aa150f66f0799a2fe7fe34bc79d33e0267d6a78a3429a78523e7",
+      "checkpoint_dir": "D:\\Weightless\\artifacts\\m9-pretrain\\checkpoints\\r1",
+      "checkpoint_sha256": {
+        "adapter_model.safetensors": "66148241826f39eaa79ab0215c4a385dee53b9e57b96892aef1dfb72afa083f1",
+        "adapter_config.json": "d01de6d8d8631187d148950314cf0efe3d213f75e2abc399cf623dc9953745b7"
+      },
+      "steps_completed": 8,
+      "seed": 42,
+      "train_loss": 0.4676,
+      "val_loss": 0.290428
+    },
+    "eval": {
+      "report": "D:\\Weightless\\artifacts\\m9-pretrain\\eval\\r1\\m9_eval_report.json",
+      "report_sha256": "c92505ff8a926125d4c8383b7a0614f70e9d517f3a347ddd2838e97c8d9bf17b",
+      "shards_sha256": "68079fa1fe7370bd4758575545258e57e1d30a871ed8012c94d09e458c732c3d",
+      "wrapper_leaks": 0,
+      "structured_pass_rate": 0.875,
+      "structured_pass_rate_basis": "val general_chat schema check; diagnostic structured slice pass rate: 1.0",
+      "val_loss": 0.34029,
+      "val_ppl": 1.4054,
+      "win_rate": 0.75
+    },
+    "pending_tiers": [
+      "int8",
+      "onnx"
+    ],
+    "pending_markers": "pending_unexported (BLOCKED_TOOLING)"
   }
 }
 ;
