@@ -404,9 +404,9 @@ Golden regression rows live in `tests/fixtures/golden/`. Score them with `python
 
 The suite is offline by design: stub predictors, stub training backends, injected clocks and samplers. No GPU, model server or API key is needed. Real PEFT training and quantization tool execution are not covered by the tests.
 
-## Release Status (M1-M8 & `m1-t1-eval`)
+## Release Status (M1-M9 & `m1-t1-eval`)
 
-Repository anchor: `origin/main` at `888dd479a0c93b6c35cab8e0d2d1bbdd48b17220` (ancestor `9baf624b8e6eaba99b7f299c03aa3baae3b3af0c`, `0\t0` rev-list parity, `v0.19.0` intact, `v0.20.0-v0.27.0` absent, `0` tracked Git weights). Volatile caches (`TEMP`, `TMP`, `HF_HOME`, `TORCH_HOME`) are routed off `C:\` onto `D:\` (live free space omitted; check `PSDrive` at run time).
+Repository anchor: `origin/main` at `8f5a4a44d0c5d4fbdaeeea95bdbb9f830e9c5d2a` (ancestors `888dd479a0c93b6c35cab8e0d2d1bbdd48b17220` and `9baf624b8e6eaba99b7f299c03aa3baae3b3af0c`, `0\t0` rev-list parity, `v0.19.0` intact, `v0.20.0-v0.27.0` absent, `0` tracked Git weights). Volatile caches (`TEMP`, `TMP`, `HF_HOME`, `TORCH_HOME`) are routed off `C:\` onto `D:\` (live free space omitted; check `PSDrive` at run time).
 
 | Tier / Artifact | Scope | Status | Reference / Notes |
 | :--- | :--- | :--- | :--- |
@@ -415,6 +415,7 @@ Repository anchor: `origin/main` at `888dd479a0c93b6c35cab8e0d2d1bbdd48b17220` (
 | **M6 / M7** | `iq4_xs`, `iq2_m`, `q4_k_s` | Published / reconciled | Matched in `SHA256SUMS.txt` and HF LFS |
 | **M8 SFT** | `f16`, `q4_k_m`, `q8_0` GGUFs | Published / reconciled | Matched in `SHA256SUMS.txt` and HF LFS |
 | **M8 `pref-r1`** | Preference-tuned GGUFs & eval | Published / LFS-verified | HF `056454fa5dd60db98e6b51b1e66253e04262af00`; f16 `ae68f383f9dd60138b068539a52421b640236d326661ca1582248d8bb2cd9d76`, q4_k_m `163d1bc871e7c425f9b09b1cdc5abb5fbc6448f02c10aadbd3aa48e98179ae43`, q8_0 `482ce205421f9b3a665719864d3fc53e490ae5885cb08da16a6084219296120f`; `wrapper_leaks: 0`, `win_rate 0.75`, `multi_turn_score 1.0` |
+| **M9 pretrain `r1`** | Prep shards, checkpoint, telemetry, eval | Verified | Checkpoint `adapter_model.safetensors` `66148241826f39eaa79ab0215c4a385dee53b9e57b96892aef1dfb72afa083f1`; telemetry `103877de9907aa150f66f0799a2fe7fe34bc79d33e0267d6a78a3429a78523e7`; eval report `c92505ff8a926125d4c8383b7a0614f70e9d517f3a347ddd2838e97c8d9bf17b`; `wrapper_leaks: 0`, `structured_pass_rate 0.875`, `val_loss 0.34029`, `val_ppl 1.4054` |
 | **Candidate (`m1-t1-eval`)** | Baseline comparison | Passed (`regressions: 0`) | `wrapper_leak` delta `null` (baseline bucket absent); candidate `wrapper_leak = 5` |
 | **`int8`, `onnx`** | Quantized / graph exports | `pending_unexported` (`BLOCKED_TOOLING`) | Excluded; zero uploaded blobs |
 
