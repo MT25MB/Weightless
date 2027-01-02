@@ -406,7 +406,7 @@ The suite is offline by design: stub predictors, stub training backends, injecte
 
 ## Release Status (M1-M8 & `m1-t1-eval`)
 
-Repository anchor: `origin/main` at `4fe5d3876a7df0fcc366e71aaae948ee7f5fa85e` (ancestor `9baf624b8e6eaba99b7f299c03aa3baae3b3af0c`, `0\t0` rev-list parity, `v0.19.0` intact, `v0.20.0-v0.27.0` absent, `0` tracked Git weights). Volatile caches (`TEMP`, `TMP`, `HF_HOME`, `TORCH_HOME`) are routed off `C:\` onto `D:\` (live free space omitted; check `PSDrive` at run time).
+Repository anchor: `origin/main` at `888dd479a0c93b6c35cab8e0d2d1bbdd48b17220` (ancestor `9baf624b8e6eaba99b7f299c03aa3baae3b3af0c`, `0\t0` rev-list parity, `v0.19.0` intact, `v0.20.0-v0.27.0` absent, `0` tracked Git weights). Volatile caches (`TEMP`, `TMP`, `HF_HOME`, `TORCH_HOME`) are routed off `C:\` onto `D:\` (live free space omitted; check `PSDrive` at run time).
 
 | Tier / Artifact | Scope | Status | Reference / Notes |
 | :--- | :--- | :--- | :--- |
@@ -414,7 +414,7 @@ Repository anchor: `origin/main` at `4fe5d3876a7df0fcc366e71aaae948ee7f5fa85e` (
 | **M5 (`q4_k_m`, `q8_0`)** | Quantized GGUFs | Published / LFS-verified | `A15DB1C0A7A522D51C20F56A45C54FE10B829D95EFBCE9C2ACA7B525468FE5B3` / `9AB939E02A59F7255FD79EEFF2FC3EEDE8790F1EDF9916E3C2C78DC0BEE97701` |
 | **M6 / M7** | `iq4_xs`, `iq2_m`, `q4_k_s` | Published / reconciled | Matched in `SHA256SUMS.txt` and HF LFS |
 | **M8 SFT** | `f16`, `q4_k_m`, `q8_0` GGUFs | Published / reconciled | Matched in `SHA256SUMS.txt` and HF LFS |
-| **M8 `pref-r1`** | Preference-tuned GGUFs & eval | Absent / pending export | `gguf\pref-r1\SHA256SUMS.txt`, `pref_eval_report.json`, and HF uploads not present |
+| **M8 `pref-r1`** | Preference-tuned GGUFs & eval | Published / LFS-verified | HF `056454fa5dd60db98e6b51b1e66253e04262af00`; f16 `ae68f383f9dd60138b068539a52421b640236d326661ca1582248d8bb2cd9d76`, q4_k_m `163d1bc871e7c425f9b09b1cdc5abb5fbc6448f02c10aadbd3aa48e98179ae43`, q8_0 `482ce205421f9b3a665719864d3fc53e490ae5885cb08da16a6084219296120f`; `wrapper_leaks: 0`, `win_rate 0.75`, `multi_turn_score 1.0` |
 | **Candidate (`m1-t1-eval`)** | Baseline comparison | Passed (`regressions: 0`) | `wrapper_leak` delta `null` (baseline bucket absent); candidate `wrapper_leak = 5` |
 | **`int8`, `onnx`** | Quantized / graph exports | `pending_unexported` (`BLOCKED_TOOLING`) | Excluded; zero uploaded blobs |
 

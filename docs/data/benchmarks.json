@@ -519,5 +519,58 @@
     ],
     "student_training": "not run / missing",
     "gguf_export": "not run / missing"
+  },
+  "m8_pref_provenance": {
+    "status": "verified_candidate",
+    "hf_commit_ref": "056454fa5dd60db98e6b51b1e66253e04262af00",
+    "pref_r1_gguf_tiers": {
+      "f16": {
+        "bytes": 994156576,
+        "sha256": "ae68f383f9dd60138b068539a52421b640236d326661ca1582248d8bb2cd9d76"
+      },
+      "q4_k_m": {
+        "bytes": 397813248,
+        "sha256": "163d1bc871e7c425f9b09b1cdc5abb5fbc6448f02c10aadbd3aa48e98179ae43"
+      },
+      "q8_0": {
+        "bytes": 531073536,
+        "sha256": "482ce205421f9b3a665719864d3fc53e490ae5885cb08da16a6084219296120f"
+      }
+    },
+    "eval": {
+      "wrapper_leaks": 0,
+      "win_rate": 0.75,
+      "mean_policy_logprob_margin": 15.1522,
+      "wins": 6,
+      "pairs": 8,
+      "multi_turn_score": 1.0,
+      "structured_pass_rate": 1.0,
+      "structured_pass_rate_basis": "diagnostic train slice (val.jsonl has no structured_regression rows; not held-out)"
+    },
+    "pref_datasets": {
+      "prefs_train.jsonl": {
+        "rows": 144,
+        "sha256": "a8870a49c3da963bb3cc19bf12e7e59160462317090ea1caff0d66f86323dabc"
+      },
+      "prefs_val.jsonl": {
+        "rows": 8,
+        "sha256": "99470fb9c0d0cf6e27793ba874ae21b76f3596aeae4de090065121dbe4a16158"
+      }
+    },
+    "preserved": {
+      "m5_q4_k_m": "a15db1c0a7a522d51c20f56a45c54fe10b829d95efbce9c2aca7b525468fe5b3",
+      "m5_q8_0": "9ab939e02a59f7255fd79eeff2fc3eede8790f1edf9916e3c2c78dc0bee97701",
+      "m7_q4_k_s": "32f4420d0e9296b2011970da70299ee886b9de5e7e1af2d44608ab32788c599d",
+      "m6_iq4_xs": "dacf38b38b7d8d968bd63061e6e3722c59d07696aa2e3a6eb758d1dab9c846d1",
+      "m6_iq2_m": "670a6e24e55e5ddfeaf230fc34b4241207a7fe37b268f7c2ab3bd8413e831cf5",
+      "m8_sft_f16": "71e24c37ddc5c9bb27cd84c8284df717633ba0249045a8fe7d04657460cb5b20",
+      "m8_sft_q4_k_m": "4caff1f8e2408dde62f36ff6093ecf1320680ffb52355765f297139dd7a87e33",
+      "m8_sft_q8_0": "6f33d7824904e7be61a730a04e0c87f711f475f35b9ff214c7038f35d2242e7e"
+    },
+    "pending_tiers": [
+      "int8",
+      "onnx"
+    ],
+    "pending_markers": "pending_unexported (BLOCKED_TOOLING)"
   }
 }
